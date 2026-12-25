@@ -4,8 +4,10 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use opensubsonic::data::{AlbumId3, Child};
 use opensubsonic::{
-    AlbumListOptions, AlbumListType, Auth, Client, Error, StreamOptions, SubsonicErrorCode,
+    AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, StreamOptions,
+    SubsonicErrorCode,
 };
 use reqwest::Url;
 use serde_json::Value;
@@ -54,6 +56,31 @@ pub enum AlbumOrder {
 }
 
 #[derive(Clone, Debug)]
+pub enum AlbumSource {
+    Library(AlbumOrder),
+    Artist(Artist),
+}
+
+#[derive(Clone, Debug)]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct SearchResults {
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub songs: Vec<Arc<Song>>,
+}
+
+impl SearchResults {
+    pub fn is_empty(&self) -> bool {
+        self.artists.is_empty() && self.albums.is_empty() && self.songs.is_empty()
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Album {
     pub id: String,
     pub name: String,
@@ -67,6 +94,7 @@ pub struct Song {
     pub id: String,
     pub title: String,
     pub artist: String,
+    pub album: String,
     pub disc: i32,
     pub track: Option<i32>,
     pub duration: Duration,
@@ -184,31 +212,28 @@ impl Subsonic {
 
     pub fn albums(
         &self,
-        order: AlbumOrder,
+        source: &AlbumSource,
         offset: usize,
     ) -> impl Future<Output = Result<Vec<Album>>> + use<> {
         let client = self.client.clone();
+        let source = source.clone();
         spawn(async move {
-            let options = AlbumListOptions::new()
-                .size(ALBUM_PAGE as i32)
-                .offset(offset as i32);
-            let order = match order {
-                AlbumOrder::Name => AlbumListType::AlphabeticalByName,
-                AlbumOrder::Added => AlbumListType::Newest,
-                AlbumOrder::Played => AlbumListType::Recent,
-                AlbumOrder::MostPlayed => AlbumListType::Frequent,
+            let albums = match source {
+                AlbumSource::Artist(artist) => request(client.get_artist(&artist.id)).await?.album,
+                AlbumSource::Library(order) => {
+                    let options = AlbumListOptions::new()
+                        .size(ALBUM_PAGE as i32)
+                        .offset(offset as i32);
+                    let order = match order {
+                        AlbumOrder::Name => AlbumListType::AlphabeticalByName,
+                        AlbumOrder::Added => AlbumListType::Newest,
+                        AlbumOrder::Played => AlbumListType::Recent,
+                        AlbumOrder::MostPlayed => AlbumListType::Frequent,
+                    };
+                    request(client.get_album_list2(order, &options)).await?
+                }
             };
-            let albums = request(client.get_album_list2(order, &options)).await?;
-            Ok(albums
-                .into_iter()
-                .map(|album| Album {
-                    id: album.id,
-                    name: album.name,
-                    artist: album.display_artist.or(album.artist).unwrap_or_default(),
-                    year: album.year.filter(|year| *year > 0),
-                    cover: album.cover_art,
-                })
-                .collect())
+            Ok(albums.into_iter().map(Album::from).collect())
         })
     }
 
@@ -220,19 +245,38 @@ impl Subsonic {
             Ok(album
                 .song
                 .into_iter()
-                .map(|song| {
-                    Arc::new(Song {
-                        id: song.id,
-                        title: song.title,
-                        artist: song.artist.unwrap_or_default(),
-                        disc: song.disc_number.unwrap_or(1),
-                        track: song.track,
-                        duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
-                        cover: song.cover_art,
-                        suffix: song.suffix,
-                    })
-                })
+                .map(Song::from)
+                .map(Arc::new)
                 .collect())
+        })
+    }
+
+    pub fn search(&self, query: &str) -> impl Future<Output = Result<SearchResults>> + use<> {
+        let client = self.client.clone();
+        let query = query.to_owned();
+        spawn(async move {
+            let options = Search3Options::new()
+                .artist_count(8)
+                .album_count(16)
+                .song_count(50);
+            let results = request(client.search3(&query, &options)).await?;
+            Ok(SearchResults {
+                artists: results
+                    .artist
+                    .into_iter()
+                    .map(|artist| Artist {
+                        id: artist.id,
+                        name: artist.name,
+                    })
+                    .collect(),
+                albums: results.album.into_iter().map(Album::from).collect(),
+                songs: results
+                    .song
+                    .into_iter()
+                    .map(Song::from)
+                    .map(Arc::new)
+                    .collect(),
+            })
         })
     }
 
@@ -259,6 +303,34 @@ impl Subsonic {
                 extension,
             })
         })
+    }
+}
+
+impl From<AlbumId3> for Album {
+    fn from(album: AlbumId3) -> Self {
+        Self {
+            id: album.id,
+            name: album.name,
+            artist: album.display_artist.or(album.artist).unwrap_or_default(),
+            year: album.year.filter(|year| *year > 0),
+            cover: album.cover_art,
+        }
+    }
+}
+
+impl From<Child> for Song {
+    fn from(song: Child) -> Self {
+        Self {
+            id: song.id,
+            title: song.title,
+            artist: song.artist.unwrap_or_default(),
+            album: song.album.unwrap_or_default(),
+            disc: song.disc_number.unwrap_or(1),
+            track: song.track,
+            duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
+            cover: song.cover_art,
+            suffix: song.suffix,
+        }
     }
 }
 

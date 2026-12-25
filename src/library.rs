@@ -4,6 +4,7 @@ use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Icon,
+        input::{InputEvent, InputState},
         slider::{SliderEvent, SliderState},
     },
     prelude::FluentBuilder as _,
@@ -11,13 +12,14 @@ use gpui_kit::{
 };
 
 use crate::{
-    browse::{AlbumPage, Grid},
+    browse::Grid,
     config::Account,
     covers::Covers,
+    pages::{Page, Pages},
     player::{Player, Snapshot, Source},
     queue::{Entry, Queue},
     sidebar::SIDEBAR_WIDTH,
-    subsonic::{Server, Song, Subsonic},
+    subsonic::{AlbumOrder, AlbumSource, Server, Song, Subsonic},
 };
 
 const TICK: Duration = Duration::from_millis(100);
@@ -34,8 +36,8 @@ pub struct Library {
     pub account: Account,
     pub host: SharedString,
     pub covers: Covers,
-    pub grid: Grid,
-    pub album: Option<AlbumPage>,
+    pub pages: Pages,
+    pub search: Entity<InputState>,
     pub queue: Queue,
     pub show_queue: bool,
     pub queue_scroll: UniformListScrollHandle,
@@ -50,7 +52,7 @@ pub struct Library {
     next: Option<u64>,
     next_failed: bool,
     dropped: Option<u64>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -74,7 +76,13 @@ impl Library {
         };
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
+            cx.subscribe(&search, |this, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.search_changed(cx);
+                }
+            }),
             cx.subscribe(&progress, |this, _, event, cx| match event {
                 SliderEvent::Change(_) => this.scrubbing = true,
                 SliderEvent::Release(value) => {
@@ -110,8 +118,10 @@ impl Library {
             host: Server::from_url(&account.url).host().into(),
             account,
             covers: Covers::default(),
-            grid: Grid::default(),
-            album: None,
+            pages: Pages::new(Page::Albums(Grid::new(AlbumSource::Library(
+                AlbumOrder::Name,
+            )))),
+            search,
             queue: Queue::default(),
             show_queue: false,
             queue_scroll: UniformListScrollHandle::new(),
@@ -127,7 +137,8 @@ impl Library {
             dropped: None,
             _subscriptions: subscriptions,
         };
-        this.load_albums(cx);
+        let (root, _) = this.pages.current();
+        this.load_albums(root, cx);
         this
     }
 
@@ -374,10 +385,10 @@ impl Render for Library {
         if self.show_queue {
             width -= crate::playing::QUEUE_WIDTH;
         }
-        let page = if self.album.is_some() {
-            self.album_page(cx).into_any_element()
-        } else {
-            self.album_grid(width, cx).into_any_element()
+        let page = match self.pages.current() {
+            (id, Page::Albums(_)) => self.album_grid(id, width, cx),
+            (id, Page::Album(_)) => self.album_page(id, cx),
+            (_, Page::Search(_)) => self.search_results(width, cx),
         };
         div()
             .flex()

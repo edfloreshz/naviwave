@@ -1,14 +1,19 @@
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
+        input::Input,
         sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
     },
     *,
 };
 
-use crate::{library::Library, subsonic::AlbumOrder};
+use crate::{
+    library::Library,
+    pages::Page,
+    subsonic::{AlbumOrder, AlbumSource},
+};
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 
@@ -34,14 +39,32 @@ impl AlbumOrder {
     }
 }
 
+impl AlbumSource {
+    pub fn title(&self) -> &str {
+        match self {
+            Self::Library(order) => order.title(),
+            Self::Artist(artist) => &artist.name,
+        }
+    }
+}
+
 impl Library {
     pub fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let selected = self.album_order();
+        let searching = !self.search.read(cx).value().trim().is_empty();
+        let selected = match self.pages.root() {
+            Page::Albums(grid) => match grid.source {
+                AlbumSource::Library(order) => order,
+                AlbumSource::Artist(_) => AlbumOrder::Name,
+            },
+            _ => AlbumOrder::Name,
+        };
         let items = AlbumOrder::ALL.map(|order| {
             SidebarMenuItem::new(order.title())
                 .icon(order.icon())
-                .active(order == selected)
-                .on_click(cx.listener(move |this, _, _, cx| this.show_albums(order, cx)))
+                .active(!searching && order == selected)
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.show_albums(order, window, cx)),
+                )
         });
         let account = div()
             .flex()
@@ -78,6 +101,15 @@ impl Library {
         Sidebar::new("sidebar")
             .collapsible(SidebarCollapsible::None)
             .w(SIDEBAR_WIDTH)
+            .header(
+                Input::new(&self.search)
+                    .prefix(
+                        Icon::new(IconName::Search)
+                            .small()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .cleanable(true),
+            )
             .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
             .footer(account)
     }

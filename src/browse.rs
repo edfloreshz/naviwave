@@ -13,18 +13,17 @@ use gpui_kit::{
 
 use crate::{
     library::{Library, clock},
-    subsonic::{ALBUM_PAGE, Album, AlbumOrder, Song},
+    pages::Page,
+    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Song},
 };
 
-const MARGIN: Pixels = px(24.);
-const GAP: Pixels = px(20.);
+pub const MARGIN: Pixels = px(24.);
+pub const GAP: Pixels = px(20.);
 const MIN_CELL: Pixels = px(150.);
 const CAPTION: Pixels = px(64.);
 
-#[derive(Default)]
 pub struct Grid {
-    order: AlbumOrder,
-    version: usize,
+    pub source: AlbumSource,
     albums: Vec<Album>,
     complete: bool,
     loading: bool,
@@ -35,53 +34,75 @@ pub struct Grid {
 }
 
 pub struct AlbumPage {
-    album: Album,
+    pub album: Album,
     songs: Option<Vec<Arc<Song>>>,
     error: Option<SharedString>,
     scroll: UniformListScrollHandle,
 }
 
-impl Library {
-    pub fn album_order(&self) -> AlbumOrder {
-        self.grid.order
+impl Grid {
+    pub fn new(source: AlbumSource) -> Self {
+        Self {
+            source,
+            albums: Vec::new(),
+            complete: false,
+            loading: false,
+            error: None,
+            columns: 1,
+            cell: MIN_CELL,
+            scroll: UniformListScrollHandle::new(),
+        }
     }
+}
 
-    pub fn show_albums(&mut self, order: AlbumOrder, cx: &mut Context<Self>) {
-        let returning = self.album.take().is_some() && self.grid.order == order;
-        if !returning {
-            self.grid = Grid {
-                order,
-                version: self.grid.version + 1,
-                ..Default::default()
-            };
-            self.load_albums(cx);
+impl Library {
+    pub fn show_albums(&mut self, order: AlbumOrder, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+        let same = matches!(
+            self.pages.root(),
+            Page::Albums(Grid { source: AlbumSource::Library(current), .. }) if *current == order
+        );
+        if same && !self.pages.is_root() {
+            self.pages.keep(0);
+        } else {
+            let grid = Grid::new(AlbumSource::Library(order));
+            let id = self.pages.reset(Page::Albums(grid));
+            self.load_albums(id, cx);
         }
         cx.notify();
     }
 
-    pub fn load_albums(&mut self, cx: &mut Context<Self>) {
-        if self.grid.loading || self.grid.complete {
+    pub fn open_albums(&mut self, source: AlbumSource, cx: &mut Context<Self>) {
+        let id = self.pages.push(Page::Albums(Grid::new(source)));
+        self.load_albums(id, cx);
+        cx.notify();
+    }
+
+    pub fn load_albums(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(grid) = self.pages.grid(id) else {
+            return;
+        };
+        if grid.loading || grid.complete {
             return;
         }
-        self.grid.loading = true;
-        self.grid.error = None;
-        let albums = self
-            .subsonic
-            .albums(self.grid.order, self.grid.albums.len());
-        let version = self.grid.version;
+        grid.loading = true;
+        grid.error = None;
+        let albums = self.subsonic.albums(&grid.source, grid.albums.len());
         cx.spawn(async move |this, cx| {
             let albums = albums.await;
             this.update(cx, |this, cx| {
-                if this.grid.version != version {
+                let Some(grid) = this.pages.grid(id) else {
                     return;
-                }
-                this.grid.loading = false;
+                };
+                grid.loading = false;
                 match albums {
                     Ok(albums) => {
-                        this.grid.complete = albums.len() < ALBUM_PAGE;
-                        this.grid.albums.extend(albums);
+                        grid.complete = albums.len() < ALBUM_PAGE
+                            || matches!(grid.source, AlbumSource::Artist(_));
+                        grid.albums.extend(albums);
                     }
-                    Err(error) => this.grid.error = Some(error.to_string().into()),
+                    Err(error) => grid.error = Some(error.to_string().into()),
                 }
                 cx.notify();
             })
@@ -90,26 +111,25 @@ impl Library {
     }
 
     fn open_album(&mut self, album: Album, cx: &mut Context<Self>) {
-        self.album = Some(AlbumPage {
+        let id = self.pages.push(Page::Album(AlbumPage {
             album,
             songs: None,
             error: None,
             scroll: UniformListScrollHandle::new(),
-        });
-        self.load_songs(cx);
+        }));
+        self.load_songs(id, cx);
     }
 
-    fn load_songs(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.album else {
+    fn load_songs(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(page) = self.pages.album(id) else {
             return;
         };
         page.error = None;
-        let id = page.album.id.clone();
-        let songs = self.subsonic.songs(&id);
+        let songs = self.subsonic.songs(&page.album.id);
         cx.spawn(async move |this, cx| {
             let songs = songs.await;
             this.update(cx, |this, cx| {
-                let Some(page) = this.album.as_mut().filter(|page| page.album.id == id) else {
+                let Some(page) = this.pages.album(id) else {
                     return;
                 };
                 match songs {
@@ -123,56 +143,74 @@ impl Library {
         cx.notify();
     }
 
-    pub fn album_grid(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
-        let inner = width - MARGIN * 2.;
-        self.grid.columns = (((inner + GAP) / (MIN_CELL + GAP)) as usize).max(1);
-        let gaps = GAP * (self.grid.columns - 1) as f32;
-        self.grid.cell = (inner - gaps) / self.grid.columns as f32;
-        let rows = self.grid.albums.len().div_ceil(self.grid.columns);
+    fn back_button(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let title = self.pages.previous()?.title();
+        Some(
+            div().flex().px(MARGIN).pt_4().child(
+                Button::new("back")
+                    .icon(IconName::ArrowLeft)
+                    .label(title)
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pages.pop();
+                        cx.notify();
+                    })),
+            ),
+        )
+    }
+
+    pub fn album_grid(&mut self, id: u64, width: Pixels, cx: &mut Context<Self>) -> Div {
+        let back = self.back_button(cx);
+        let Some(grid) = self.pages.grid(id) else {
+            return div();
+        };
+        (grid.columns, grid.cell) = columns(width);
+        let rows = grid.albums.len().div_ceil(grid.columns);
+        let error = grid.error.clone();
+        let scroll = grid.scroll.clone();
+        let empty = match grid.source {
+            _ if !grid.complete => "Loading albums…",
+            AlbumSource::Artist(_) => "No albums by this artist.",
+            AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Added) => {
+                "No albums on this server yet."
+            }
+            AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed) => {
+                "Your server hasn't recorded any plays yet."
+            }
+        };
+        let title = grid.source.title().to_owned();
         let muted = cx.theme().muted_foreground;
 
         div()
             .flex()
             .flex_col()
             .size_full()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px(MARGIN)
-                    .py_4()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.grid.order.title()),
-                    ),
-            )
+            .children(back)
+            .child(heading(title))
             .when(rows > 0, |page| {
                 page.child(
                     div()
                         .flex_1()
                         .min_h_0()
                         .child(
-                            uniform_list("albums", rows, cx.processor(Self::album_rows))
-                                .size_full()
-                                .track_scroll(&self.grid.scroll),
+                            uniform_list(
+                                ("albums", id),
+                                rows,
+                                cx.processor(move |this, rows, _, cx| {
+                                    this.album_rows(id, rows, cx)
+                                }),
+                            )
+                            .size_full()
+                            .track_scroll(&scroll),
                         )
-                        .vertical_scrollbar(&self.grid.scroll),
+                        .vertical_scrollbar(&scroll),
                 )
             })
-            .when(rows == 0 && self.grid.error.is_none(), |page| {
-                let text = match self.grid.order {
-                    _ if !self.grid.complete => "Loading albums…",
-                    AlbumOrder::Name | AlbumOrder::Added => "No albums on this server yet.",
-                    AlbumOrder::Played | AlbumOrder::MostPlayed => {
-                        "Your server hasn't recorded any plays yet."
-                    }
-                };
-                page.child(message(text).text_color(muted))
+            .when(rows == 0 && error.is_none(), |page| {
+                page.child(message(empty).text_color(muted))
             })
-            .when_some(self.grid.error.clone(), |page, error| {
+            .when_some(error, |page, error| {
                 page.child(
                     div()
                         .flex()
@@ -185,8 +223,8 @@ impl Library {
                             Button::new("retry-albums")
                                 .label("Try again")
                                 .small()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.load_albums(cx);
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.load_albums(id, cx);
                                     cx.notify();
                                 })),
                         ),
@@ -194,57 +232,68 @@ impl Library {
             })
     }
 
-    fn album_rows(
-        &mut self,
-        rows: Range<usize>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<Div> {
-        let columns = self.grid.columns;
-        let cell = self.grid.cell;
-        if (rows.end + 4) * columns >= self.grid.albums.len() && self.grid.error.is_none() {
-            self.load_albums(cx);
+    fn album_rows(&mut self, id: u64, rows: Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
+        let Some(grid) = self.pages.grid(id) else {
+            return Vec::new();
+        };
+        let (columns, cell) = (grid.columns, grid.cell);
+        let start = rows.start * columns;
+        let end = (rows.end * columns).min(grid.albums.len());
+        let more = (rows.end + 4) * columns >= grid.albums.len() && grid.error.is_none();
+        let albums = grid.albums[start..end].to_vec();
+        if more {
+            self.load_albums(id, cx);
         }
-        rows.map(|row| {
-            let start = row * columns;
-            let end = (start + columns).min(self.grid.albums.len());
-            let albums = self.grid.albums[start..end].to_vec();
-            div().flex().gap(GAP).px(MARGIN).h(cell + CAPTION).children(
-                albums.into_iter().enumerate().map(|(offset, album)| {
-                    div()
-                        .id(start + offset)
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        .w(cell)
-                        .cursor_pointer()
-                        .hover(|cell| cell.opacity(0.85))
-                        .child(self.cover(album.cover.as_deref(), cell, cx))
-                        .child(
-                            div()
-                                .mt_2()
-                                .truncate()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(album.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(album.artist.clone()),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_album(album.clone(), cx);
-                        }))
-                }),
-            )
-        })
-        .collect()
+        albums
+            .chunks(columns)
+            .enumerate()
+            .map(|(row, albums)| {
+                div().flex().gap(GAP).px(MARGIN).h(cell + CAPTION).children(
+                    albums.iter().enumerate().map(|(column, album)| {
+                        let index = start + row * columns + column;
+                        self.album_card(index, album.clone(), cell, cx)
+                    }),
+                )
+            })
+            .collect()
     }
 
-    pub fn album_page(&mut self, cx: &mut Context<Self>) -> Div {
-        let Some(page) = &self.album else {
+    pub fn album_card(
+        &mut self,
+        index: usize,
+        album: Album,
+        cell: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(("album", index))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(cell)
+            .cursor_pointer()
+            .hover(|card| card.opacity(0.85))
+            .child(self.cover(album.cover.as_deref(), cell, cx))
+            .child(
+                div()
+                    .mt_2()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(album.name.clone()),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(album.artist.clone()),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.open_album(album.clone(), cx)))
+    }
+
+    pub fn album_page(&mut self, id: u64, cx: &mut Context<Self>) -> Div {
+        let back = self.back_button(cx);
+        let Some(page) = self.pages.album(id) else {
             return div();
         };
         let album = page.album.clone();
@@ -266,19 +315,7 @@ impl Library {
             .flex()
             .flex_col()
             .size_full()
-            .child(
-                div().flex().px(MARGIN).pt_4().child(
-                    Button::new("back-to-albums")
-                        .icon(IconName::ArrowLeft)
-                        .label(self.grid.order.title())
-                        .ghost()
-                        .small()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.album = None;
-                            cx.notify();
-                        })),
-                ),
-            )
+            .children(back)
             .child(
                 div()
                     .flex()
@@ -314,8 +351,9 @@ impl Library {
                                             .label("Play")
                                             .primary()
                                             .disabled(count == 0)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.play_all(&this.album_songs(), 0, cx);
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let songs = this.album_songs(id);
+                                                this.play_all(&songs, 0, cx);
                                             })),
                                     )
                                     .child(
@@ -323,8 +361,9 @@ impl Library {
                                             .icon(IconName::ListPlus)
                                             .label("Add to queue")
                                             .disabled(count == 0)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.enqueue(&this.album_songs(), cx);
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let songs = this.album_songs(id);
+                                                this.enqueue(&songs, cx);
                                             })),
                                     ),
                             ),
@@ -339,7 +378,7 @@ impl Library {
                         Button::new("retry-songs")
                             .label("Try again")
                             .small()
-                            .on_click(cx.listener(|this, _, _, cx| this.load_songs(cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.load_songs(id, cx))),
                     ),
                 )
             })
@@ -349,112 +388,146 @@ impl Library {
                         .flex_1()
                         .min_h_0()
                         .child(
-                            uniform_list("songs", count, cx.processor(Self::song_rows))
-                                .size_full()
-                                .track_scroll(&scroll),
+                            uniform_list(
+                                ("songs", id),
+                                count,
+                                cx.processor(move |this, range, _, cx| {
+                                    this.album_song_rows(id, range, cx)
+                                }),
+                            )
+                            .size_full()
+                            .track_scroll(&scroll),
                         )
                         .vertical_scrollbar(&scroll),
                 )
             })
     }
 
-    fn album_songs(&self) -> Vec<Arc<Song>> {
-        self.album
-            .as_ref()
+    fn album_songs(&mut self, id: u64) -> Vec<Arc<Song>> {
+        self.pages
+            .album(id)
             .and_then(|page| page.songs.clone())
             .unwrap_or_default()
     }
 
-    fn song_rows(
+    fn album_song_rows(
         &mut self,
+        id: u64,
         range: Range<usize>,
-        _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        let Some(page) = &self.album else {
-            return Vec::new();
-        };
-        let songs = page.songs.as_deref().unwrap_or_default();
+        let songs = self.album_songs(id);
         let discs = songs.last().is_some_and(|song| song.disc > 1);
-        let playing = self.queue.current().map(|entry| entry.song.id.as_str());
+        let artist = self
+            .pages
+            .album(id)
+            .map(|page| page.album.artist.clone())
+            .unwrap_or_default();
         let muted = cx.theme().muted_foreground;
         range
             .filter_map(|index| Some((index, songs.get(index)?)))
             .map(|(index, song)| {
-                let active = playing == Some(song.id.as_str());
-                let hover = cx.theme().list_hover;
                 let number = match song.track {
                     Some(track) if discs => format!("{}-{track}", song.disc),
                     Some(track) => track.to_string(),
                     None => String::new(),
                 };
-                let group = SharedString::from(format!("song-{index}"));
-                let added = song.clone();
-                div()
-                    .id(index)
-                    .group(group.clone())
-                    .flex()
-                    .items_center()
-                    .w_full()
-                    .h(px(44.))
-                    .px(MARGIN)
-                    .gap_4()
-                    .cursor_pointer()
-                    .hover(move |row| row.bg(hover))
-                    .when(active, |row| {
-                        row.bg(cx.theme().list_active)
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
+                let number = div()
+                    .w(px(36.))
+                    .flex_none()
+                    .text_right()
+                    .text_color(muted)
+                    .child(number);
+                let detail = (song.artist != artist).then(|| song.artist.clone());
+                self.song_row(index, song, number, detail, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.play_all(&this.album_songs(), index, cx);
+                        let songs = this.album_songs(id);
+                        this.play_all(&songs, index, cx);
                     }))
-                    .child(
-                        div()
-                            .w(px(36.))
-                            .flex_none()
-                            .text_right()
-                            .text_color(muted)
-                            .child(number),
-                    )
-                    .child(div().flex_1().truncate().child(song.title.clone()))
-                    .when(song.artist != page.album.artist, |row| {
-                        row.child(
-                            div()
-                                .flex_1()
-                                .truncate()
-                                .text_color(muted)
-                                .child(song.artist.clone()),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_none()
-                            .opacity(0.)
-                            .group_hover(group, |button| button.opacity(1.))
-                            .child(
-                                Button::new("enqueue")
-                                    .icon(IconName::ListPlus)
-                                    .ghost()
-                                    .small()
-                                    .tooltip("Add to queue")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.enqueue(std::slice::from_ref(&added), cx);
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(muted)
-                            .child(clock(song.duration)),
-                    )
             })
             .collect()
     }
+
+    pub fn song_row(
+        &self,
+        index: usize,
+        song: &Arc<Song>,
+        lead: Div,
+        detail: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let active = self
+            .queue
+            .current()
+            .is_some_and(|entry| entry.song.id == song.id);
+        let muted = cx.theme().muted_foreground;
+        let hover = cx.theme().list_hover;
+        let group = SharedString::from(format!("song-{index}"));
+        let added = song.clone();
+        div()
+            .id(("song", index))
+            .group(group.clone())
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(44.))
+            .px(MARGIN)
+            .gap_4()
+            .cursor_pointer()
+            .hover(move |row| row.bg(hover))
+            .when(active, |row| {
+                row.bg(cx.theme().list_active)
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .child(lead)
+            .child(div().flex_1().truncate().child(song.title.clone()))
+            .when_some(detail, |row, detail| {
+                row.child(div().flex_1().truncate().text_color(muted).child(detail))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .opacity(0.)
+                    .group_hover(group, |button| button.opacity(1.))
+                    .child(
+                        Button::new("enqueue")
+                            .icon(IconName::ListPlus)
+                            .ghost()
+                            .small()
+                            .tooltip("Add to queue")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.enqueue(std::slice::from_ref(&added), cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(muted)
+                    .child(clock(song.duration)),
+            )
+    }
 }
 
-fn message(text: impl IntoElement) -> Div {
+pub fn columns(width: Pixels) -> (usize, Pixels) {
+    let inner = width - MARGIN * 2.;
+    let columns = (((inner + GAP) / (MIN_CELL + GAP)) as usize).max(1);
+    let gaps = GAP * (columns - 1) as f32;
+    (columns, ((inner - gaps) / columns as f32).floor())
+}
+
+pub fn heading(title: impl Into<SharedString>) -> Div {
+    div()
+        .px(MARGIN)
+        .py_4()
+        .text_2xl()
+        .font_weight(FontWeight::SEMIBOLD)
+        .truncate()
+        .child(title.into())
+}
+
+pub fn message(text: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_1()

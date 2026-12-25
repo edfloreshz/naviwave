@@ -8,6 +8,7 @@ mod player;
 mod playing;
 mod queue;
 mod remote;
+mod sidebar;
 mod subsonic;
 mod welcome;
 
@@ -22,7 +23,7 @@ use gpui_kit::{
 use config::{Account, Config};
 use library::{Library, LibraryEvent};
 use player::Player;
-use subsonic::{Server, Subsonic};
+use subsonic::Subsonic;
 use welcome::{Connected, Welcome};
 
 enum Screen {
@@ -82,7 +83,7 @@ impl Shell {
             };
             let subsonic = Subsonic::connect(&account, &password).await;
             this.update_in(cx, |this, window, cx| match subsonic {
-                Ok(subsonic) => this.open(subsonic, window, cx),
+                Ok(subsonic) => this.open(account, subsonic, window, cx),
                 Err(error) => {
                     this.screen = Screen::Failed(error.to_string().into());
                     cx.notify();
@@ -101,7 +102,7 @@ impl Shell {
             config.save()?;
             account.set_password(&password)
         });
-        self.open(event.subsonic.clone(), window, cx);
+        self.open(event.account.clone(), event.subsonic.clone(), window, cx);
         cx.spawn(async move |this, cx| {
             let Err(error) = saved.await else {
                 return Ok(());
@@ -132,17 +133,17 @@ impl Shell {
         self.welcome(None, window, cx);
     }
 
-    fn open(&mut self, subsonic: Subsonic, window: &mut Window, cx: &mut Context<Self>) {
+    fn open(
+        &mut self,
+        account: Account,
+        subsonic: Subsonic,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.screen = match Player::open_default() {
             Ok(player) => {
-                let host = self
-                    .config
-                    .account
-                    .as_ref()
-                    .map(|account| Server::from_url(&account.url).host())
-                    .unwrap_or_default();
                 let volume = self.config.volume.unwrap_or(1.);
-                let view = cx.new(|cx| Library::new(subsonic, player, host, volume, window, cx));
+                let view = cx.new(|cx| Library::new(subsonic, player, account, volume, window, cx));
                 let subscription =
                     cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
                         LibraryEvent::SignOut => this.sign_out(window, cx),
@@ -220,8 +221,8 @@ fn main() {
         .run(|cx| {
             init(cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1080.), px(720.)), cx)),
-                window_min_size: Some(size(px(720.), px(480.))),
+                window_bounds: Some(WindowBounds::centered(None, size(px(1200.), px(760.)), cx)),
+                window_min_size: Some(size(px(960.), px(520.))),
                 ..Default::default()
             };
             open_window(options, cx, |window, cx| {

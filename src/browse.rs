@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use crate::{
     library::{Library, clock},
-    subsonic::{ALBUM_PAGE, Album, Song},
+    subsonic::{ALBUM_PAGE, Album, AlbumOrder, Song},
 };
 
 const MARGIN: Pixels = px(24.);
@@ -23,6 +23,8 @@ const CAPTION: Pixels = px(64.);
 
 #[derive(Default)]
 pub struct Grid {
+    order: AlbumOrder,
+    version: usize,
     albums: Vec<Album>,
     complete: bool,
     loading: bool,
@@ -40,16 +42,39 @@ pub struct AlbumPage {
 }
 
 impl Library {
+    pub fn album_order(&self) -> AlbumOrder {
+        self.grid.order
+    }
+
+    pub fn show_albums(&mut self, order: AlbumOrder, cx: &mut Context<Self>) {
+        let returning = self.album.take().is_some() && self.grid.order == order;
+        if !returning {
+            self.grid = Grid {
+                order,
+                version: self.grid.version + 1,
+                ..Default::default()
+            };
+            self.load_albums(cx);
+        }
+        cx.notify();
+    }
+
     pub fn load_albums(&mut self, cx: &mut Context<Self>) {
         if self.grid.loading || self.grid.complete {
             return;
         }
         self.grid.loading = true;
         self.grid.error = None;
-        let albums = self.subsonic.albums(self.grid.albums.len());
+        let albums = self
+            .subsonic
+            .albums(self.grid.order, self.grid.albums.len());
+        let version = self.grid.version;
         cx.spawn(async move |this, cx| {
             let albums = albums.await;
             this.update(cx, |this, cx| {
+                if this.grid.version != version {
+                    return;
+                }
                 this.grid.loading = false;
                 match albums {
                     Ok(albums) => {
@@ -121,23 +146,7 @@ impl Library {
                         div()
                             .text_2xl()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Albums"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .text_color(muted)
-                            .child(self.host.clone())
-                            .child(
-                                Button::new("sign-out")
-                                    .icon(IconName::LogOut)
-                                    .ghost()
-                                    .small()
-                                    .tooltip("Sign out")
-                                    .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
-                            ),
+                            .child(self.grid.order.title()),
                     ),
             )
             .when(rows > 0, |page| {
@@ -154,10 +163,12 @@ impl Library {
                 )
             })
             .when(rows == 0 && self.grid.error.is_none(), |page| {
-                let text = if self.grid.complete {
-                    "No albums on this server yet."
-                } else {
-                    "Loading albums…"
+                let text = match self.grid.order {
+                    _ if !self.grid.complete => "Loading albums…",
+                    AlbumOrder::Name | AlbumOrder::Added => "No albums on this server yet.",
+                    AlbumOrder::Played | AlbumOrder::MostPlayed => {
+                        "Your server hasn't recorded any plays yet."
+                    }
                 };
                 page.child(message(text).text_color(muted))
             })
@@ -259,7 +270,7 @@ impl Library {
                 div().flex().px(MARGIN).pt_4().child(
                     Button::new("back-to-albums")
                         .icon(IconName::ArrowLeft)
-                        .label("Albums")
+                        .label(self.grid.order.title())
                         .ghost()
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {

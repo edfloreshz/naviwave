@@ -44,6 +44,15 @@ pub struct Server {
     pub name: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum AlbumOrder {
+    #[default]
+    Name,
+    Added,
+    Played,
+    MostPlayed,
+}
+
 #[derive(Clone, Debug)]
 pub struct Album {
     pub id: String,
@@ -173,13 +182,22 @@ impl Subsonic {
         })
     }
 
-    pub fn albums(&self, offset: usize) -> impl Future<Output = Result<Vec<Album>>> + use<> {
+    pub fn albums(
+        &self,
+        order: AlbumOrder,
+        offset: usize,
+    ) -> impl Future<Output = Result<Vec<Album>>> + use<> {
         let client = self.client.clone();
         spawn(async move {
             let options = AlbumListOptions::new()
                 .size(ALBUM_PAGE as i32)
                 .offset(offset as i32);
-            let order = AlbumListType::AlphabeticalByName;
+            let order = match order {
+                AlbumOrder::Name => AlbumListType::AlphabeticalByName,
+                AlbumOrder::Added => AlbumListType::Newest,
+                AlbumOrder::Played => AlbumListType::Recent,
+                AlbumOrder::MostPlayed => AlbumListType::Frequent,
+            };
             let albums = request(client.get_album_list2(order, &options)).await?;
             Ok(albums
                 .into_iter()

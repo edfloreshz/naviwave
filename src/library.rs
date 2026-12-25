@@ -12,10 +12,12 @@ use gpui_kit::{
 
 use crate::{
     browse::{AlbumPage, Grid},
+    config::Account,
     covers::Covers,
     player::{Player, Snapshot, Source},
     queue::{Entry, Queue},
-    subsonic::{Song, Subsonic},
+    sidebar::SIDEBAR_WIDTH,
+    subsonic::{Server, Song, Subsonic},
 };
 
 const TICK: Duration = Duration::from_millis(100);
@@ -29,6 +31,7 @@ pub enum LibraryEvent {
 
 pub struct Library {
     pub subsonic: Subsonic,
+    pub account: Account,
     pub host: SharedString,
     pub covers: Covers,
     pub grid: Grid,
@@ -56,7 +59,7 @@ impl Library {
     pub fn new(
         subsonic: Subsonic,
         player: Player,
-        host: String,
+        account: Account,
         volume: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -104,7 +107,8 @@ impl Library {
         let mut this = Self {
             snapshot: player.snapshot(),
             subsonic,
-            host: host.into(),
+            host: Server::from_url(&account.url).host().into(),
+            account,
             covers: Covers::default(),
             grid: Grid::default(),
             album: None,
@@ -366,7 +370,7 @@ impl Library {
 
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut width = window.viewport_size().width;
+        let mut width = window.viewport_size().width - SIDEBAR_WIDTH;
         if self.show_queue {
             width -= crate::playing::QUEUE_WIDTH;
         }
@@ -384,6 +388,7 @@ impl Render for Library {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .child(self.sidebar(cx))
                     .child(div().flex_1().min_w_0().h_full().child(page))
                     .when(self.show_queue, |row| row.child(self.queue_panel(cx))),
             )

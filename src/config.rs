@@ -1,0 +1,68 @@
+use std::{fs, path::PathBuf};
+
+use anyhow::{Context as _, Result};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Account {
+    pub url: String,
+    pub username: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub account: Option<Account>,
+    pub volume: Option<f32>,
+}
+
+impl Config {
+    pub fn load() -> Self {
+        path()
+            .and_then(|path| Ok(fs::read(path)?))
+            .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let path = path()?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, serde_json::to_vec_pretty(self)?)?;
+        Ok(())
+    }
+}
+
+impl Account {
+    pub fn password(&self) -> Result<Option<String>> {
+        match self.entry()?.get_password() {
+            Ok(password) => Ok(Some(password)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => Err(error).context("couldn't read the saved password"),
+        }
+    }
+
+    pub fn set_password(&self, password: &str) -> Result<()> {
+        self.entry()?
+            .set_password(password)
+            .context("couldn't save your password")
+    }
+
+    pub fn forget_password(&self) -> Result<()> {
+        match self.entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error).context("couldn't remove the saved password"),
+        }
+    }
+
+    fn entry(&self) -> Result<keyring::Entry> {
+        let user = format!("{}@{}", self.username, self.url);
+        keyring::Entry::new("naviui", &user).context("couldn't open the keychain")
+    }
+}
+
+fn path() -> Result<PathBuf> {
+    let directory = dirs::config_dir().context("no configuration folder")?;
+    Ok(directory.join("naviui").join("config.json"))
+}

@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, LazyLock, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel},
     },
     thread,
@@ -57,7 +57,8 @@ pub struct Source {
 enum Command {
     Load(Source),
     Enqueue(Source),
-    Seek(Duration),
+    ClearQueue,
+    Seek(u64, Duration),
 }
 
 #[derive(Clone, Copy)]
@@ -70,6 +71,7 @@ struct Marker {
 #[derive(Default)]
 struct Shared {
     paused: AtomicBool,
+    gain: AtomicU32,
     consumed: AtomicU64,
     produced: AtomicU64,
     flush_to: AtomicU64,
@@ -116,6 +118,7 @@ impl Player {
     pub fn with_output(rate: u32) -> (Self, Output) {
         let shared = Arc::new(Shared {
             idle: AtomicBool::new(true),
+            gain: AtomicU32::new(1f32.to_bits()),
             ..Default::default()
         });
         let (producer, consumer) = RingBuffer::new(rate as usize * CHANNELS);
@@ -136,6 +139,7 @@ impl Player {
         let output = Output {
             consumer,
             shared: shared.clone(),
+            gain: 1.,
         };
         let player = Self {
             commands,
@@ -161,9 +165,18 @@ impl Player {
         self.commands.send(Command::Enqueue(input)).ok();
     }
 
-    pub fn seek(&self, position: Duration) {
+    pub fn clear_queue(&self) {
+        self.commands.send(Command::ClearQueue).ok();
+    }
+
+    pub fn seek(&self, track: u64, position: Duration) {
         self.shared.idle.store(false, Ordering::Release);
-        self.commands.send(Command::Seek(position)).ok();
+        self.commands.send(Command::Seek(track, position)).ok();
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        let gain = volume.clamp(0., 1.).powi(3);
+        self.shared.gain.store(gain.to_bits(), Ordering::Release);
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -220,6 +233,7 @@ impl Drop for Player {
 pub struct Output {
     consumer: Consumer<f32>,
     shared: Arc<Shared>,
+    gain: f32,
 }
 
 impl Output {
@@ -240,7 +254,13 @@ impl Output {
         }
 
         let frames = data.len() / channels;
+        let target = f32::from_bits(self.shared.gain.load(Ordering::Acquire));
+        let start = self.gain;
+        let step = (target - start) / frames.max(1) as f32;
+        self.gain = target;
         let taken = self.take(frames, |index, [left, right]| {
+            let gain = start + step * (index + 1) as f32;
+            let [left, right] = [left * gain, right * gain];
             let frame = &mut data[index * channels..][..channels];
             if channels == 1 {
                 frame[0] = (left + right) * 0.5;
@@ -329,13 +349,13 @@ impl Engine {
                 self.shared.error.lock().unwrap().take();
             }
             Command::Enqueue(input) => self.queue.push_back(input),
-            Command::Seek(position) => {
-                let Some(current) = &mut self.current else {
+            Command::ClearQueue => self.queue.clear(),
+            Command::Seek(track, position) => {
+                let Some(current) = self.current.as_mut().filter(|it| it.track == track) else {
                     return;
                 };
                 match current.seek(position) {
                     Ok(()) => {
-                        let track = current.track;
                         self.flush();
                         self.mark(track, position.as_secs_f64());
                     }
@@ -423,6 +443,7 @@ impl Engine {
             if count == 0 {
                 match self.commands.recv_timeout(Duration::from_millis(10)) {
                     Ok(Command::Enqueue(input)) => self.queue.push_back(input),
+                    Ok(Command::ClearQueue) => self.queue.clear(),
                     Ok(command) => return Err(Interrupt::Command(command)),
                     Err(RecvTimeoutError::Disconnected) => return Err(Interrupt::Closed),
                     Err(RecvTimeoutError::Timeout) => {}

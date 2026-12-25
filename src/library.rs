@@ -1,72 +1,92 @@
-use std::{ops::Range, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _,
-        button::{Button, ButtonVariants as _},
-        slider::{Slider, SliderEvent, SliderState},
+        ActiveTheme as _, Icon,
+        slider::{SliderEvent, SliderState},
     },
     prelude::FluentBuilder as _,
     *,
 };
 
 use crate::{
-    player::{self, Player, Snapshot},
+    browse::{AlbumPage, Grid},
+    covers::Covers,
+    player::{Player, Snapshot, Source},
+    queue::{Entry, Queue},
     subsonic::{Song, Subsonic},
 };
 
 const TICK: Duration = Duration::from_millis(100);
 const PREFETCH: Duration = Duration::from_secs(20);
+const RESTART_AFTER: Duration = Duration::from_secs(3);
+
+pub enum LibraryEvent {
+    SignOut,
+    Volume(f32),
+}
 
 pub struct Library {
-    subsonic: Subsonic,
+    pub subsonic: Subsonic,
+    pub host: SharedString,
+    pub covers: Covers,
+    pub grid: Grid,
+    pub album: Option<AlbumPage>,
+    pub queue: Queue,
+    pub show_queue: bool,
+    pub queue_scroll: UniformListScrollHandle,
+    pub progress: Entity<SliderState>,
+    pub volume: Entity<SliderState>,
+    pub error: Option<SharedString>,
     player: Player,
-    songs: Vec<Song>,
-    selected: Option<usize>,
-    queued: Option<usize>,
-    request: usize,
     snapshot: Snapshot,
-    progress: Entity<SliderState>,
     scrubbing: bool,
-    status: SharedString,
-    _subscription: Subscription,
+    loading: bool,
+    request: usize,
+    next: Option<u64>,
+    next_failed: bool,
+    dropped: Option<u64>,
+    _subscriptions: [Subscription; 2],
 }
+
+impl EventEmitter<LibraryEvent> for Library {}
 
 impl Library {
     pub fn new(
         subsonic: Subsonic,
         player: Player,
+        host: String,
+        volume: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let progress = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
-        let subscription = cx.subscribe_in(&progress, window, |this, _, event, _, _| match event {
-            SliderEvent::Change(_) => this.scrubbing = true,
-            SliderEvent::Release(value) => {
-                this.scrubbing = false;
-                if let Some(song) = this.current() {
-                    let position = song.duration as f64 * value.end() as f64;
-                    this.player.seek(Duration::from_secs_f64(position));
+        player.set_volume(volume);
+        let slider = |value: f32| {
+            SliderState::new()
+                .min(0.)
+                .max(1.)
+                .step(0.001)
+                .default_value(value)
+        };
+        let progress = cx.new(|_| slider(0.));
+        let volume = cx.new(|_| slider(volume));
+        let subscriptions = [
+            cx.subscribe(&progress, |this, _, event, cx| match event {
+                SliderEvent::Change(_) => this.scrubbing = true,
+                SliderEvent::Release(value) => {
+                    this.scrubbing = false;
+                    this.seek(value.end(), cx);
                 }
-            }
-        });
-
-        let songs = subsonic.songs();
-        cx.spawn(async move |this, cx| {
-            let songs = songs.await;
-            this.update(cx, |this, cx| {
-                match songs {
-                    Ok(songs) => {
-                        this.status = format!("{} songs", songs.len()).into();
-                        this.songs = songs;
-                    }
-                    Err(error) => this.status = format!("{error:#}").into(),
+            }),
+            cx.subscribe(&volume, |this, _, event, cx| match event {
+                SliderEvent::Change(value) => this.player.set_volume(value.end()),
+                SliderEvent::Release(value) => {
+                    this.player.set_volume(value.end());
+                    cx.emit(LibraryEvent::Volume(value.end()));
                 }
-                cx.notify();
-            })
-        })
-        .detach_and_log_err(cx);
+            }),
+        ];
 
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -81,234 +101,306 @@ impl Library {
         })
         .detach();
 
-        Self {
+        let mut this = Self {
             snapshot: player.snapshot(),
             subsonic,
-            player,
-            songs: Vec::new(),
-            selected: None,
-            queued: None,
-            request: 0,
+            host: host.into(),
+            covers: Covers::default(),
+            grid: Grid::default(),
+            album: None,
+            queue: Queue::default(),
+            show_queue: false,
+            queue_scroll: UniformListScrollHandle::new(),
             progress,
+            volume,
+            error: None,
+            player,
             scrubbing: false,
-            status: "Loading library…".into(),
-            _subscription: subscription,
+            loading: false,
+            request: 0,
+            next: None,
+            next_failed: false,
+            dropped: None,
+            _subscriptions: subscriptions,
+        };
+        this.load_albums(cx);
+        this
+    }
+
+    pub fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.covers.clear(cx);
+        cx.emit(LibraryEvent::SignOut);
+    }
+
+    pub fn play_all(&mut self, songs: &[Arc<Song>], start: usize, cx: &mut Context<Self>) {
+        if let Some(id) = self.queue.replace(songs, start) {
+            self.play(id, cx);
         }
     }
 
-    fn current(&self) -> Option<&Song> {
-        self.songs.get(self.selected?)
+    pub fn enqueue(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
+        let idle = self.queue.current().is_none();
+        self.edit_queue(cx, |queue| queue.append(songs));
+        if idle && let Some(id) = self.queue.entries().first().map(|entry| entry.id) {
+            self.play(id, cx);
+        }
     }
 
-    fn play(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.selected = Some(index);
-        self.queued = None;
-        self.request += 1;
-        self.open(index, cx, |player, source| player.load(source));
+    pub fn edit_queue(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Queue)) {
+        edit(&mut self.queue);
+        if self.next.is_some() && self.next != self.queue.following().map(|entry| entry.id) {
+            self.request += 1;
+            self.player.clear_queue();
+            self.dropped = self.next.take();
+        }
         cx.notify();
     }
 
-    fn open(
-        &mut self,
-        index: usize,
-        cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Player, player::Source) + 'static,
-    ) {
-        let Some(song) = self.songs.get(index) else {
+    pub fn play(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(entry) = self.queue.get(id).cloned() else {
             return;
         };
+        self.queue.select(id);
+        self.request += 1;
+        self.next = None;
+        self.dropped = None;
+        self.loading = true;
+        self.error = None;
+        self.player.set_paused(true);
+        self.fetch(&entry, cx, |this, source| {
+            this.loading = false;
+            if let Some(source) = source {
+                this.player.load(source);
+            }
+        });
+        cx.notify();
+    }
+
+    fn fetch(
+        &mut self,
+        entry: &Entry,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Option<Source>) + 'static,
+    ) {
         let request = self.request;
-        let source = self.subsonic.open(index as u64, song);
+        let source = self.subsonic.open(entry.id, &entry.song);
         cx.spawn(async move |this, cx| {
             let source = source.await;
             this.update(cx, |this, cx| {
                 if this.request != request {
-                    if let Ok(source) = source {
-                        drop(source);
-                    }
                     return;
                 }
-                match source {
-                    Ok(source) => then(&mut this.player, source),
-                    Err(error) => this.status = format!("{error:#}").into(),
-                }
+                let source = source
+                    .map_err(|error| this.error = Some(error.to_string().into()))
+                    .ok();
+                then(this, source);
                 cx.notify();
             })
         })
         .detach_and_log_err(cx);
     }
 
-    fn toggle(&mut self, cx: &mut Context<Self>) {
-        if self.selected.is_none() || self.snapshot.finished {
-            self.play(self.selected.unwrap_or_default(), cx);
+    fn is_loaded(&self) -> bool {
+        !self.loading
+            && self.snapshot.track.is_some()
+            && self.snapshot.track == self.queue.current().map(|entry| entry.id)
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.loading || (self.is_loaded() && !self.snapshot.finished && !self.player.is_paused())
+    }
+
+    pub fn position(&self) -> Duration {
+        if self.is_loaded() {
+            self.snapshot.position
         } else {
-            self.player.set_paused(!self.player.is_paused());
-            cx.notify();
+            Duration::ZERO
         }
     }
 
-    fn skip(&mut self, offset: isize, cx: &mut Context<Self>) {
-        let target = self
-            .selected
-            .and_then(|index| index.checked_add_signed(offset))
-            .filter(|index| *index < self.songs.len());
-        if let Some(index) = target {
-            self.play(index, cx);
+    pub fn toggle(&mut self, cx: &mut Context<Self>) {
+        if self.loading {
+            return;
+        }
+        if self.is_loaded() && !self.snapshot.finished {
+            self.player.set_paused(!self.player.is_paused());
+            cx.notify();
+        } else if let Some(id) = self.queue.current().map(|entry| entry.id) {
+            self.play(id, cx);
+        }
+    }
+
+    pub fn previous(&mut self, cx: &mut Context<Self>) {
+        let target = match self.queue.previous() {
+            Some(entry) if self.position() < RESTART_AFTER => Some(entry.id),
+            _ => self.queue.current().map(|entry| entry.id),
+        };
+        if let Some(id) = target {
+            self.play(id, cx);
+        }
+    }
+
+    pub fn skip(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.queue.following().map(|entry| entry.id) {
+            self.play(id, cx);
+        }
+    }
+
+    fn seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        if !self.is_loaded() {
+            return;
+        }
+        let Some(entry) = self.queue.current() else {
+            return;
+        };
+        let position = entry.song.duration.mul_f32(fraction.clamp(0., 1.));
+        if self.snapshot.finished {
+            self.play(entry.id, cx);
+        } else {
+            self.player.seek(entry.id, position);
         }
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(error) = self.player.take_error() {
-            self.status = error.into();
+            self.error = Some(error.into());
             cx.notify();
         }
-
         let snapshot = self.player.snapshot();
-        if snapshot == self.snapshot {
-            return;
+        if snapshot != self.snapshot {
+            self.snapshot = snapshot;
+            cx.notify();
         }
-        self.snapshot = snapshot;
+        self.advance(cx);
 
-        let playing = snapshot.track.map(|track| track as usize);
-        if playing.is_some() && playing == self.queued {
-            self.selected = self.queued.take();
-        }
-
-        if let Some(song) = self.current().filter(|_| playing == self.selected) {
-            let duration = Duration::from_secs(song.duration);
-            let next = self.selected.map(|index| index + 1);
-            if !self.scrubbing && !duration.is_zero() {
-                let value = snapshot.position.as_secs_f32() / duration.as_secs_f32();
-                self.progress.update(cx, |progress, cx| {
-                    progress.set_value(value.min(1.), window, cx)
-                });
-            }
-            if self.queued.is_none()
-                && next.is_some_and(|next| next < self.songs.len())
-                && duration.saturating_sub(snapshot.position) < PREFETCH
-            {
-                self.queued = next;
-                self.open(next.unwrap(), cx, |player, source| player.enqueue(source));
+        if !self.scrubbing {
+            let duration = self
+                .queue
+                .current()
+                .map_or(Duration::ZERO, |entry| entry.song.duration);
+            let value = if duration.is_zero() {
+                0.
+            } else {
+                (self.position().as_secs_f32() / duration.as_secs_f32()).min(1.)
+            };
+            if (self.progress.read(cx).value().end() - value).abs() > f32::EPSILON {
+                self.progress
+                    .update(cx, |progress, cx| progress.set_value(value, window, cx));
             }
         }
-        cx.notify();
     }
 
-    fn rows(
-        &mut self,
-        range: Range<usize>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
-        range
-            .map(|index| {
-                let song = &self.songs[index];
-                let selected = self.selected == Some(index);
-                let hover = cx.theme().list_hover;
-                div()
-                    .id(index)
-                    .flex()
-                    .items_center()
-                    .w_full()
-                    .h(px(44.))
-                    .px_4()
-                    .gap_4()
-                    .when(selected, |row| row.bg(cx.theme().list_active))
-                    .hover(move |row| row.bg(hover))
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
-                    .child(div().flex_1().truncate().child(song.title.clone()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("{} — {}", song.artist, song.album)),
-                    )
-                    .child(
-                        div()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(clock(Duration::from_secs(song.duration))),
-                    )
+    fn advance(&mut self, cx: &mut Context<Self>) {
+        let playing = self.snapshot.track;
+        if self.loading || playing.is_none() {
+            return;
+        }
+        if playing == self.next {
+            self.queue.select(self.next.take().unwrap_or_default());
+            cx.notify();
+        } else if playing == self.dropped {
+            self.dropped = None;
+            self.player.set_paused(true);
+            return self.skip(cx);
+        }
+        if !self.is_loaded() {
+            return;
+        }
+
+        let Some(next) = self.queue.following().cloned() else {
+            return;
+        };
+        if self.next == Some(next.id) {
+            if self.next_failed && self.snapshot.finished {
+                self.play(next.id, cx);
+            }
+            return;
+        }
+        let remaining = self
+            .queue
+            .current()
+            .map_or(Duration::ZERO, |entry| entry.song.duration)
+            .saturating_sub(self.snapshot.position);
+        if self.snapshot.finished {
+            if self.dropped.is_none() && !self.player.is_paused() {
+                self.play(next.id, cx);
+            }
+        } else if remaining < PREFETCH {
+            self.next = Some(next.id);
+            self.next_failed = false;
+            self.fetch(&next, cx, |this, source| match source {
+                Some(source) => this.player.enqueue(source),
+                None => this.next_failed = true,
+            });
+        }
+    }
+
+    pub fn cover(&mut self, id: Option<&str>, size: Pixels, cx: &mut Context<Self>) -> Div {
+        let image = id.and_then(|id| self.covers.get(id, &self.subsonic, cx));
+        div()
+            .flex_none()
+            .size(size)
+            .rounded(px(6.))
+            .overflow_hidden()
+            .bg(cx.theme().muted)
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(image.is_none(), |cover| {
+                cover.child(
+                    Icon::new(IconName::Music)
+                        .size(size * 0.3)
+                        .text_color(cx.theme().muted_foreground.opacity(0.5)),
+                )
             })
-            .collect()
+            .when_some(image, |cover, image| {
+                cover.child(
+                    img(ImageSource::Render(image))
+                        .size_full()
+                        .rounded(px(6.))
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
     }
 }
 
 impl Render for Library {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = self
-            .current()
-            .map_or(SharedString::default(), |song| song.title.clone().into());
-        let duration = self
-            .current()
-            .map_or(Duration::ZERO, |song| Duration::from_secs(song.duration));
-        let paused = self.selected.is_none() || self.snapshot.finished || self.player.is_paused();
-        let idle = self.songs.is_empty();
-
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut width = window.viewport_size().width;
+        if self.show_queue {
+            width -= crate::playing::QUEUE_WIDTH;
+        }
+        let page = if self.album.is_some() {
+            self.album_page(cx).into_any_element()
+        } else {
+            self.album_grid(width, cx).into_any_element()
+        };
         div()
             .flex()
             .flex_col()
             .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .text_sm()
-            .child(uniform_list("songs", self.songs.len(), cx.processor(Self::rows)).flex_1())
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_4()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        div().flex().justify_between().child(title).child(
-                            div()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(self.status.clone()),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                Button::new("previous")
-                                    .icon(IconName::SkipBack)
-                                    .ghost()
-                                    .small()
-                                    .disabled(idle)
-                                    .on_click(cx.listener(|this, _, _, cx| this.skip(-1, cx))),
-                            )
-                            .child(
-                                Button::new("toggle")
-                                    .icon(if paused {
-                                        IconName::Play
-                                    } else {
-                                        IconName::Pause
-                                    })
-                                    .primary()
-                                    .disabled(idle)
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
-                            )
-                            .child(
-                                Button::new("next")
-                                    .icon(IconName::SkipForward)
-                                    .ghost()
-                                    .small()
-                                    .disabled(idle)
-                                    .on_click(cx.listener(|this, _, _, cx| this.skip(1, cx))),
-                            )
-                            .child(clock(self.snapshot.position))
-                            .child(div().flex_1().child(Slider::new(&self.progress)))
-                            .child(clock(duration)),
-                    ),
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().flex_1().min_w_0().h_full().child(page))
+                    .when(self.show_queue, |row| row.child(self.queue_panel(cx))),
             )
+            .child(self.player_bar(cx))
     }
 }
 
-fn clock(duration: Duration) -> String {
+pub fn clock(duration: Duration) -> String {
     let seconds = duration.as_secs();
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
 }

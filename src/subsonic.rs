@@ -1,17 +1,27 @@
-use std::{sync::LazyLock, time::Duration};
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use opensubsonic::{Auth, Client, Error, Search3Options, StreamOptions, SubsonicErrorCode};
+use opensubsonic::{
+    AlbumListOptions, AlbumListType, Auth, Client, Error, StreamOptions, SubsonicErrorCode,
+};
 use reqwest::Url;
 use serde_json::Value;
 use tokio::{
     runtime::{Builder, Runtime},
+    sync::Semaphore,
     time::timeout,
 };
 
 use crate::{config::Account, player::Source, remote::RemoteFile};
 
+pub const ALBUM_PAGE: usize = 200;
+const COVER_SIZE: i32 = 400;
 const TIMEOUT: Duration = Duration::from_secs(15);
+
+static COVER_REQUESTS: Semaphore = Semaphore::const_new(6);
 
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     Builder::new_multi_thread()
@@ -35,13 +45,23 @@ pub struct Server {
 }
 
 #[derive(Clone, Debug)]
+pub struct Album {
+    pub id: String,
+    pub name: String,
+    pub artist: String,
+    pub year: Option<i32>,
+    pub cover: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 pub struct Song {
     pub id: String,
     pub title: String,
     pub artist: String,
-    pub album: String,
-    pub track: i32,
-    pub duration: u64,
+    pub disc: i32,
+    pub track: Option<i32>,
+    pub duration: Duration,
+    pub cover: Option<String>,
     pub suffix: Option<String>,
 }
 
@@ -153,29 +173,58 @@ impl Subsonic {
         })
     }
 
-    pub fn songs(&self) -> impl Future<Output = Result<Vec<Song>>> + use<> {
+    pub fn albums(&self, offset: usize) -> impl Future<Output = Result<Vec<Album>>> + use<> {
         let client = self.client.clone();
         spawn(async move {
-            let options = Search3Options::new()
-                .artist_count(0)
-                .album_count(0)
-                .song_count(500);
-            let mut songs: Vec<Song> = request(client.search3("", &options))
-                .await?
+            let options = AlbumListOptions::new()
+                .size(ALBUM_PAGE as i32)
+                .offset(offset as i32);
+            let order = AlbumListType::AlphabeticalByName;
+            let albums = request(client.get_album_list2(order, &options)).await?;
+            Ok(albums
+                .into_iter()
+                .map(|album| Album {
+                    id: album.id,
+                    name: album.name,
+                    artist: album.display_artist.or(album.artist).unwrap_or_default(),
+                    year: album.year.filter(|year| *year > 0),
+                    cover: album.cover_art,
+                })
+                .collect())
+        })
+    }
+
+    pub fn songs(&self, album: &str) -> impl Future<Output = Result<Vec<Arc<Song>>>> + use<> {
+        let client = self.client.clone();
+        let album = album.to_owned();
+        spawn(async move {
+            let album = request(client.get_album(&album)).await?;
+            Ok(album
                 .song
                 .into_iter()
-                .map(|song| Song {
-                    id: song.id,
-                    title: song.title,
-                    artist: song.artist.unwrap_or_default(),
-                    album: song.album.unwrap_or_default(),
-                    track: song.track.unwrap_or_default(),
-                    duration: song.duration.unwrap_or_default().max(0) as u64,
-                    suffix: song.suffix,
+                .map(|song| {
+                    Arc::new(Song {
+                        id: song.id,
+                        title: song.title,
+                        artist: song.artist.unwrap_or_default(),
+                        disc: song.disc_number.unwrap_or(1),
+                        track: song.track,
+                        duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
+                        cover: song.cover_art,
+                        suffix: song.suffix,
+                    })
                 })
-                .collect();
-            songs.sort_by(|a, b| (&a.album, a.track).cmp(&(&b.album, b.track)));
-            Ok(songs)
+                .collect())
+        })
+    }
+
+    pub fn cover(&self, id: &str) -> impl Future<Output = Result<Vec<u8>>> + use<> {
+        let client = self.client.clone();
+        let id = id.to_owned();
+        spawn(async move {
+            let _permit = COVER_REQUESTS.acquire().await?;
+            let bytes = request(client.get_cover_art(&id, Some(COVER_SIZE))).await?;
+            Ok(bytes.to_vec())
         })
     }
 

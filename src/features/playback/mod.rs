@@ -1,30 +1,42 @@
 mod bar;
+mod controls;
 mod queue;
 mod queue_panel;
+mod saved;
 mod song_row;
 
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui_kit::{
     component::slider::{SliderEvent, SliderState},
     *,
 };
+use souvlaki::{MediaControlEvent, SeekDirection};
 
 use super::covers::Covers;
 use crate::{
     audio::{Player, Snapshot, Source},
     subsonic::{Song, Subsonic},
 };
-use queue::{Entry, Queue};
+use controls::Controls;
+use queue::{Entry, Queue, Repeat};
+use saved::Place;
 
 pub use queue_panel::QUEUE_WIDTH;
 pub use song_row::song_row;
 
 const TICK: Duration = Duration::from_millis(100);
 const PREFETCH: Duration = Duration::from_secs(20);
+const SAVE_EVERY: Duration = Duration::from_secs(5);
 const RESTART_AFTER: Duration = Duration::from_secs(3);
 
 pub struct VolumeChanged(pub f32);
+
+struct Next {
+    track: u64,
+    entry: u64,
+    failed: bool,
+}
 
 pub struct Playback {
     subsonic: Subsonic,
@@ -40,10 +52,18 @@ pub struct Playback {
     scrubbing: bool,
     loading: bool,
     request: usize,
-    next: Option<u64>,
-    next_failed: bool,
+    track: u64,
+    last_track: u64,
+    resume: Duration,
+    next: Option<Next>,
     dropped: Option<u64>,
-    _subscriptions: [Subscription; 2],
+    repeat: Repeat,
+    folder: Option<PathBuf>,
+    unsaved: bool,
+    saving: bool,
+    saved_place: Option<Place>,
+    controls: Option<Controls>,
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<VolumeChanged> for Playback {}
@@ -52,6 +72,7 @@ impl Playback {
     pub fn new(
         subsonic: Subsonic,
         covers: Entity<Covers>,
+        folder: Option<PathBuf>,
         player: Player,
         volume: f32,
         window: &mut Window,
@@ -72,7 +93,10 @@ impl Playback {
                 SliderEvent::Change(_) => this.scrubbing = true,
                 SliderEvent::Release(value) => {
                     this.scrubbing = false;
-                    this.seek(value.end(), cx);
+                    if let Some(entry) = this.queue.current() {
+                        let fraction = value.end().clamp(0., 1.);
+                        this.seek(entry.song.duration.mul_f32(fraction), cx);
+                    }
                 }
             }),
             cx.subscribe(&volume, |this, _, event, cx| match event {
@@ -81,6 +105,11 @@ impl Playback {
                     this.player.set_volume(value.end());
                     cx.emit(VolumeChanged(value.end()));
                 }
+            }),
+            cx.on_release(|this, _| this.save_now()),
+            cx.on_app_quit(|this, _| {
+                this.save_now();
+                async {}
             }),
         ];
 
@@ -97,11 +126,24 @@ impl Playback {
         })
         .detach();
 
+        let controls = Controls::new().map(|(controls, mut events)| {
+            cx.spawn(async move |this, cx| {
+                while let Some(event) = events.recv().await {
+                    if this.update(cx, |this, cx| this.control(event, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            controls
+        });
+        let (queue, repeat, resume) = folder.as_deref().and_then(saved::load).unwrap_or_default();
+
         Self {
             snapshot: player.snapshot(),
             subsonic,
             covers,
-            queue: Queue::default(),
+            queue,
             show_queue: false,
             queue_scroll: UniformListScrollHandle::new(),
             progress,
@@ -111,9 +153,17 @@ impl Playback {
             scrubbing: false,
             loading: false,
             request: 0,
+            track: 0,
+            last_track: 0,
+            resume,
             next: None,
-            next_failed: false,
             dropped: None,
+            repeat,
+            folder,
+            unsaved: false,
+            saving: false,
+            saved_place: None,
+            controls,
             _subscriptions: subscriptions,
         }
     }
@@ -133,7 +183,7 @@ impl Playback {
             .is_some_and(|entry| entry.song.id == song.id)
     }
 
-    pub fn play_all(&mut self, songs: &[Arc<Song>], start: usize, cx: &mut Context<Self>) {
+    pub fn play_all(&mut self, songs: &[Arc<Song>], start: Option<usize>, cx: &mut Context<Self>) {
         if let Some(id) = self.queue.replace(songs, start) {
             self.play(id, cx);
         }
@@ -149,29 +199,77 @@ impl Playback {
 
     fn edit_queue(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Queue)) {
         edit(&mut self.queue);
-        if self.next.is_some() && self.next != self.queue.following().map(|entry| entry.id) {
-            self.request += 1;
-            self.player.clear_queue();
-            self.dropped = self.next.take();
-        }
+        self.unsaved = true;
+        self.check_next();
         cx.notify();
     }
 
+    fn check_next(&mut self) {
+        let upcoming = self.upcoming().map(|entry| entry.id);
+        if let Some(next) = self.next.take_if(|next| Some(next.entry) != upcoming) {
+            self.request += 1;
+            self.player.clear_queue();
+            self.dropped = Some(next.track);
+        }
+    }
+
+    fn wraps(&self) -> bool {
+        self.repeat == Repeat::All
+    }
+
+    fn upcoming(&self) -> Option<&Entry> {
+        match self.repeat {
+            Repeat::One => self.queue.current(),
+            _ => self.queue.following(self.wraps()),
+        }
+    }
+
+    fn set_shuffled(&mut self, shuffled: bool, cx: &mut Context<Self>) {
+        self.edit_queue(cx, |queue| queue.set_shuffled(shuffled));
+        if let Some(index) = self.queue.position() {
+            self.queue_scroll.scroll_to_item(index, ScrollStrategy::Top);
+        }
+    }
+
+    fn cycle_repeat(&mut self, cx: &mut Context<Self>) {
+        if self.is_finished() {
+            self.player.set_paused(true);
+        }
+        self.repeat = match self.repeat {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        };
+        self.edit_queue(cx, |_| {});
+    }
+
+    fn new_track(&mut self) -> u64 {
+        self.last_track += 1;
+        self.last_track
+    }
+
     fn play(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.play_from(id, Duration::ZERO, cx);
+    }
+
+    fn play_from(&mut self, id: u64, start: Duration, cx: &mut Context<Self>) {
         let Some(entry) = self.queue.get(id).cloned() else {
             return;
         };
         self.queue.select(id);
+        self.unsaved = true;
         self.request += 1;
         self.next = None;
         self.dropped = None;
         self.loading = true;
         self.error = None;
+        self.resume = start;
+        self.track = self.new_track();
         self.player.set_paused(true);
-        self.fetch(&entry, cx, |this, source| {
+        self.fetch(self.track, &entry, cx, move |this, source| {
             this.loading = false;
             if let Some(source) = source {
-                this.player.load(source);
+                this.player.load(Source { start, ..source });
             }
         });
         cx.notify();
@@ -179,12 +277,13 @@ impl Playback {
 
     fn fetch(
         &mut self,
+        track: u64,
         entry: &Entry,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Option<Source>) + 'static,
     ) {
         let request = self.request;
-        let source = self.subsonic.open(entry.id, &entry.song);
+        let source = self.subsonic.open(track, &entry.song);
         cx.spawn(async move |this, cx| {
             let source = source.await;
             this.update(cx, |this, cx| {
@@ -202,9 +301,11 @@ impl Playback {
     }
 
     fn is_loaded(&self) -> bool {
-        !self.loading
-            && self.snapshot.track.is_some()
-            && self.snapshot.track == self.queue.current().map(|entry| entry.id)
+        !self.loading && self.snapshot.track == Some(self.track)
+    }
+
+    fn is_finished(&self) -> bool {
+        self.is_loaded() && self.snapshot.finished
     }
 
     fn is_playing(&self) -> bool {
@@ -215,7 +316,7 @@ impl Playback {
         if self.is_loaded() {
             self.snapshot.position
         } else {
-            Duration::ZERO
+            self.resume
         }
     }
 
@@ -227,12 +328,17 @@ impl Playback {
             self.player.set_paused(!self.player.is_paused());
             cx.notify();
         } else if let Some(id) = self.queue.current().map(|entry| entry.id) {
-            self.play(id, cx);
+            let start = if self.is_loaded() {
+                Duration::ZERO
+            } else {
+                self.resume
+            };
+            self.play_from(id, start, cx);
         }
     }
 
     fn previous(&mut self, cx: &mut Context<Self>) {
-        let target = match self.queue.previous() {
+        let target = match self.queue.previous(self.wraps()) {
             Some(entry) if self.position() < RESTART_AFTER => Some(entry.id),
             _ => self.queue.current().map(|entry| entry.id),
         };
@@ -242,24 +348,116 @@ impl Playback {
     }
 
     fn skip(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.queue.following().map(|entry| entry.id) {
+        if let Some(id) = self.queue.following(self.wraps()).map(|entry| entry.id) {
             self.play(id, cx);
         }
     }
 
-    fn seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
-        if !self.is_loaded() {
+    fn seek(&mut self, position: Duration, cx: &mut Context<Self>) {
+        if self.loading {
             return;
         }
         let Some(entry) = self.queue.current() else {
             return;
         };
-        let position = entry.song.duration.mul_f32(fraction.clamp(0., 1.));
-        if self.snapshot.finished {
-            self.play(entry.id, cx);
+        let position = position.min(entry.song.duration);
+        if !self.is_loaded() {
+            self.resume = position;
+            cx.notify();
+        } else if self.snapshot.finished {
+            self.play_from(entry.id, position, cx);
         } else {
-            self.player.seek(entry.id, position);
+            self.player.seek(self.track, position);
         }
+    }
+
+    fn control(&mut self, event: MediaControlEvent, cx: &mut Context<Self>) {
+        match event {
+            MediaControlEvent::Toggle => self.toggle(cx),
+            MediaControlEvent::Play if !self.is_playing() => self.toggle(cx),
+            MediaControlEvent::Pause | MediaControlEvent::Stop if self.is_playing() => {
+                self.toggle(cx)
+            }
+            MediaControlEvent::Next => self.skip(cx),
+            MediaControlEvent::Previous => self.previous(cx),
+            MediaControlEvent::SetPosition(position) => self.seek(position.0, cx),
+            MediaControlEvent::SeekBy(direction, amount) => {
+                let position = match direction {
+                    SeekDirection::Forward => self.position() + amount,
+                    SeekDirection::Backward => self.position().saturating_sub(amount),
+                };
+                self.seek(position, cx);
+            }
+            MediaControlEvent::SetShuffle(shuffled) => self.set_shuffled(shuffled, cx),
+            _ => {}
+        }
+    }
+
+    fn update_controls(&mut self, cx: &mut Context<Self>) {
+        let (playing, position) = (self.is_playing(), self.position());
+        let Some(controls) = &mut self.controls else {
+            return;
+        };
+        controls.show_shuffle(self.queue.is_shuffled());
+        let Some(entry) = self.queue.current() else {
+            return;
+        };
+        let cover = entry
+            .song
+            .cover
+            .as_deref()
+            .filter(|_| controls.needs_cover(entry.id))
+            .and_then(|id| self.covers.update(cx, |covers, cx| covers.file(id, cx)));
+        controls.show(entry, cover, playing, position);
+    }
+
+    fn place(&self) -> Option<Place> {
+        Some(Place {
+            entry: self.queue.current()?.id,
+            position: if self.is_finished() {
+                Duration::ZERO
+            } else {
+                self.position()
+            },
+        })
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let place = self.place();
+        let moved = match (place, self.saved_place) {
+            (Some(place), Some(saved)) => {
+                place.entry != saved.entry || place.position.abs_diff(saved.position) >= SAVE_EVERY
+            }
+            (place, saved) => place != saved,
+        };
+        if self.saving || !(self.unsaved || moved) {
+            return;
+        }
+        let Some(folder) = self.folder.clone() else {
+            return;
+        };
+        let queue = self.unsaved.then(|| (self.queue.clone(), self.repeat));
+        self.saving = true;
+        self.unsaved = false;
+        self.saved_place = place;
+        let saved = cx.background_spawn(async move { saved::save(&folder, queue, place) });
+        cx.spawn(async move |this, cx| {
+            let saved = saved.await;
+            this.update(cx, |this, _| this.saving = false)?;
+            saved
+        })
+        .detach_and_log_err(cx);
+    }
+
+    fn save_now(&mut self) {
+        if let Some(folder) = &self.folder {
+            let queue = (self.queue.clone(), self.repeat);
+            saved::save(folder, Some(queue), self.place()).ok();
+        }
+    }
+
+    pub fn forget(&mut self) {
+        self.folder = None;
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -273,6 +471,8 @@ impl Playback {
             cx.notify();
         }
         self.advance(cx);
+        self.update_controls(cx);
+        self.save(cx);
 
         if !self.scrubbing {
             let duration = self
@@ -296,24 +496,31 @@ impl Playback {
         if self.loading || playing.is_none() {
             return;
         }
-        if playing == self.next {
-            self.queue.select(self.next.take().unwrap_or_default());
+        if let Some(next) = self.next.take_if(|next| Some(next.track) == playing) {
+            self.queue.select(next.entry);
+            self.track = next.track;
+            self.resume = Duration::ZERO;
+            self.unsaved = true;
             cx.notify();
         } else if playing == self.dropped {
             self.dropped = None;
+            self.resume = Duration::ZERO;
             self.player.set_paused(true);
-            return self.skip(cx);
+            if let Some(id) = self.upcoming().map(|entry| entry.id) {
+                self.play(id, cx);
+            }
+            return;
         }
         if !self.is_loaded() {
             return;
         }
 
-        let Some(next) = self.queue.following().cloned() else {
+        let Some(upcoming) = self.upcoming().cloned() else {
             return;
         };
-        if self.next == Some(next.id) {
-            if self.next_failed && self.snapshot.finished {
-                self.play(next.id, cx);
+        if let Some(next) = self.next.as_ref().filter(|next| next.entry == upcoming.id) {
+            if next.failed && self.snapshot.finished {
+                self.play(upcoming.id, cx);
             }
             return;
         }
@@ -324,14 +531,22 @@ impl Playback {
             .saturating_sub(self.snapshot.position);
         if self.snapshot.finished {
             if self.dropped.is_none() && !self.player.is_paused() {
-                self.play(next.id, cx);
+                self.play(upcoming.id, cx);
             }
         } else if remaining < PREFETCH {
-            self.next = Some(next.id);
-            self.next_failed = false;
-            self.fetch(&next, cx, |this, source| match source {
+            let track = self.new_track();
+            self.next = Some(Next {
+                track,
+                entry: upcoming.id,
+                failed: false,
+            });
+            self.fetch(track, &upcoming, cx, |this, source| match source {
                 Some(source) => this.player.enqueue(source),
-                None => this.next_failed = true,
+                None => {
+                    if let Some(next) = &mut this.next {
+                        next.failed = true;
+                    }
+                }
             });
         }
     }

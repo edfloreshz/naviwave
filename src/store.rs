@@ -1,12 +1,20 @@
-use std::{fs, path::Path};
+use std::{
+    fs, io,
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 use anyhow::Result;
 use serde::{Serialize, de::DeserializeOwned};
 
 pub const LIBRARY: &str = "library";
 pub const PLAYS: &str = "plays";
+pub const QUEUE: &str = "queue";
+pub const PLACE: &str = "place";
 
 const FORMAT: u32 = 2;
+
+static WRITING: Mutex<()> = Mutex::new(());
 
 pub fn load<T: DeserializeOwned>(folder: &Path, name: &str) -> Option<T> {
     let bytes = fs::read(folder.join(name).with_extension("json")).ok()?;
@@ -15,9 +23,15 @@ pub fn load<T: DeserializeOwned>(folder: &Path, name: &str) -> Option<T> {
 }
 
 pub fn save<T: Serialize>(folder: &Path, name: &str, contents: &T) -> Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     fs::create_dir_all(folder)?;
     let partial = folder.join(name).with_extension("partial");
     fs::write(&partial, serde_json::to_vec(&(FORMAT, contents))?)?;
     fs::rename(partial, folder.join(name).with_extension("json"))?;
     Ok(())
+}
+
+pub fn remove(folder: &Path) -> io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    fs::remove_dir_all(folder)
 }

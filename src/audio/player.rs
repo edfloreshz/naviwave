@@ -50,6 +50,7 @@ static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
 
 pub struct Source {
     pub track: u64,
+    pub start: Duration,
     pub file: RemoteFile,
     pub extension: Option<String>,
 }
@@ -370,8 +371,20 @@ impl Engine {
             let Some(input) = self.queue.pop_front() else {
                 return Ok(());
             };
-            match Decoding::open(input) {
-                Ok(decoding) => self.current = Some(decoding),
+            let (track, start) = (input.track, input.start);
+            let opened = Decoding::open(input).and_then(|mut decoding| {
+                if !start.is_zero() {
+                    decoding.seek(start)?;
+                }
+                Ok(decoding)
+            });
+            match opened {
+                Ok(decoding) => {
+                    self.current = Some(decoding);
+                    if !start.is_zero() {
+                        self.mark(track, start.as_secs_f64());
+                    }
+                }
                 Err(error) => self.fail(error),
             }
             return Ok(());

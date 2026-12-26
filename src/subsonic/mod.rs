@@ -155,9 +155,17 @@ impl Subsonic {
             .stream_url(&song.id, &StreamOptions::new().format("raw"));
         let extension = song.suffix.clone();
         spawn(async move {
-            let file = RemoteFile::open(HTTP.clone(), url.map_err(describe)?).await?;
+            let file = RemoteFile::open(HTTP.clone(), url.map_err(describe)?)
+                .await
+                .map_err(|error| match error.downcast_ref::<reqwest::Error>() {
+                    Some(error) if error.status().is_none() => {
+                        Problem::Unreachable("Couldn't reach the server.").into()
+                    }
+                    _ => error,
+                })?;
             Ok(Source {
                 track,
+                start: Duration::ZERO,
                 file,
                 extension,
             })

@@ -2,6 +2,7 @@ mod app;
 mod audio;
 mod config;
 mod features;
+mod store;
 mod subsonic;
 mod ui;
 

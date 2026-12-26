@@ -1,18 +1,29 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+
+use serde::{Deserialize, Serialize};
 
 use crate::subsonic::Song;
 
-#[derive(Clone)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
     pub id: u64,
     pub song: Arc<Song>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Queue {
     entries: Vec<Entry>,
     current: Option<u64>,
     last_id: u64,
+    unshuffled: Option<Vec<u64>>,
 }
 
 impl Queue {
@@ -28,12 +39,41 @@ impl Queue {
         self.index_of(self.current?)
     }
 
-    pub fn following(&self) -> Option<&Entry> {
-        self.entries.get(self.position()? + 1)
+    pub fn following(&self, wrap: bool) -> Option<&Entry> {
+        let first = self.entries.first().filter(|_| wrap);
+        self.entries.get(self.position()? + 1).or(first)
     }
 
-    pub fn previous(&self) -> Option<&Entry> {
-        self.entries.get(self.position()?.checked_sub(1)?)
+    pub fn previous(&self, wrap: bool) -> Option<&Entry> {
+        match self.position()?.checked_sub(1) {
+            Some(index) => self.entries.get(index),
+            None => self.entries.last().filter(|_| wrap),
+        }
+    }
+
+    pub fn is_shuffled(&self) -> bool {
+        self.unshuffled.is_some()
+    }
+
+    pub fn set_shuffled(&mut self, shuffled: bool) {
+        if shuffled == self.is_shuffled() {
+            return;
+        }
+        if let Some(order) = self.unshuffled.take() {
+            let places: HashMap<_, _> = order.into_iter().zip(0..).collect();
+            self.entries
+                .sort_by_key(|entry| places.get(&entry.id).copied().unwrap_or(usize::MAX));
+            return;
+        }
+        self.unshuffled = Some(self.entries.iter().map(|entry| entry.id).collect());
+        let rest = match self.position() {
+            Some(index) => {
+                self.entries.swap(0, index);
+                &mut self.entries[1..]
+            }
+            None => &mut self.entries[..],
+        };
+        fastrand::shuffle(rest);
     }
 
     pub fn get(&self, id: u64) -> Option<&Entry> {
@@ -44,11 +84,17 @@ impl Queue {
         self.current = Some(id);
     }
 
-    pub fn replace(&mut self, songs: &[Arc<Song>], start: usize) -> Option<u64> {
+    pub fn replace(&mut self, songs: &[Arc<Song>], start: Option<usize>) -> Option<u64> {
+        let shuffled = self.unshuffled.take().is_some();
         self.entries.clear();
-        self.current = None;
         self.append(songs);
-        self.entries.get(start).map(|entry| entry.id)
+        let start = start.unwrap_or_else(|| match shuffled {
+            true => fastrand::usize(..songs.len().max(1)),
+            false => 0,
+        });
+        self.current = self.entries.get(start).map(|entry| entry.id);
+        self.set_shuffled(shuffled);
+        self.current
     }
 
     pub fn append(&mut self, songs: &[Arc<Song>]) {

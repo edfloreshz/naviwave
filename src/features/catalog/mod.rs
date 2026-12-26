@@ -1,5 +1,4 @@
 mod index;
-mod store;
 
 use std::{
     path::{Path, PathBuf},
@@ -10,6 +9,7 @@ use std::{
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
+use crate::store;
 use crate::subsonic::{Album, AlbumOrder, AlbumSource, Problem, Song, Subsonic};
 use index::Index;
 

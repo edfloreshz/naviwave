@@ -81,7 +81,7 @@ impl AlbumPage {
         .detach();
     }
 
-    fn play(&self, start: usize, cx: &mut Context<Self>) {
+    fn play(&self, start: Option<usize>, cx: &mut Context<Self>) {
         let songs = self.songs();
         self.playback
             .update(cx, |playback, cx| playback.play_all(&songs, start, cx));
@@ -143,7 +143,7 @@ impl AlbumPage {
                                             .primary()
                                             .disabled(count == 0)
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.play(0, cx);
+                                                this.play(None, cx);
                                             })),
                                     )
                                     .child(
@@ -218,7 +218,7 @@ impl AlbumPage {
                 let detail = (song.artist != self.album.artist).then(|| song.artist.clone());
                 song_row(index, song, number, detail, &self.playback, cx).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.play(index, cx);
+                        this.play(Some(index), cx);
                     },
                 ))
             })

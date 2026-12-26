@@ -51,6 +51,12 @@ impl Covers {
         }
     }
 
+    pub fn file(&mut self, id: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
+        self.get(id, cx)?;
+        let file = file_for(self.folder.as_ref()?, id);
+        file.exists().then_some(file)
+    }
+
     fn get(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         self.clock += 1;
         if let Some(cover) = self.covers.get_mut(id) {

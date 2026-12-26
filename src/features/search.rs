@@ -200,7 +200,7 @@ impl SearchPage {
     fn play(&self, index: usize, cx: &mut Context<Self>) {
         if let Some(results) = &self.results {
             self.playback.update(cx, |playback, cx| {
-                playback.play_all(&results.songs, index, cx);
+                playback.play_all(&results.songs, Some(index), cx);
             });
         }
     }

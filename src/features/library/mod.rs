@@ -1,8 +1,6 @@
 mod pages;
 mod sidebar;
 
-use std::fs;
-
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -23,6 +21,7 @@ use super::{
 use crate::{
     audio::Player,
     config::Account,
+    store,
     subsonic::{Album, AlbumOrder, AlbumSource, Server, Subsonic},
     ui::MARGIN,
 };
@@ -63,9 +62,18 @@ impl Library {
     ) -> Self {
         let folder = account.cache_folder();
         let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), saved, cx));
-        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, cx));
-        let playback = cx
-            .new(|cx| Playback::new(subsonic.clone(), covers.clone(), player, volume, window, cx));
+        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder.clone(), cx));
+        let playback = cx.new(|cx| {
+            Playback::new(
+                subsonic.clone(),
+                covers.clone(),
+                folder,
+                player,
+                volume,
+                window,
+                cx,
+            )
+        });
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
             cx.subscribe(&search, |this, _, event, cx| {
@@ -112,8 +120,9 @@ impl Library {
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.covers.update(cx, |covers, cx| covers.clear(cx));
+        self.playback.update(cx, |playback, _| playback.forget());
         if let Some(folder) = self.account.cache_folder() {
-            cx.background_spawn(async move { fs::remove_dir_all(folder) })
+            cx.background_spawn(async move { store::remove(&folder) })
                 .detach();
         }
         cx.emit(LibraryEvent::SignOut);

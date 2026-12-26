@@ -11,7 +11,7 @@ use gpui_kit::{
     *,
 };
 
-use super::Playback;
+use super::{Playback, queue::Repeat};
 use crate::{features::covers::cover, ui::clock};
 
 impl Playback {
@@ -19,7 +19,13 @@ impl Playback {
         let song = self.queue.current().map(|entry| entry.song.clone());
         let duration = song.as_ref().map_or(Duration::ZERO, |song| song.duration);
         let idle = song.is_none();
-        let last = self.queue.following().is_none();
+        let last = self.queue.following(self.wraps()).is_none();
+        let shuffled = self.queue.is_shuffled();
+        let (repeat_icon, repeat_label) = match self.repeat {
+            Repeat::Off => (IconName::Repeat, "Repeat: off"),
+            Repeat::All => (IconName::Repeat, "Repeat: all"),
+            Repeat::One => (IconName::Repeat1, "Repeat: one song"),
+        };
         let (icon, label) = if self.is_playing() {
             (IconName::Pause, "Pause")
         } else {
@@ -107,6 +113,22 @@ impl Playback {
                                     .items_center()
                                     .gap_3()
                                     .child(
+                                        Button::new("shuffle")
+                                            .icon(IconName::Shuffle)
+                                            .ghost()
+                                            .small()
+                                            .selected(shuffled)
+                                            .accessibility_label("Shuffle")
+                                            .tooltip(if shuffled {
+                                                "Shuffle: on"
+                                            } else {
+                                                "Shuffle: off"
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.set_shuffled(!shuffled, cx)
+                                            })),
+                                    )
+                                    .child(
                                         Button::new("previous")
                                             .icon(IconName::SkipBack)
                                             .accessibility_label("Previous")
@@ -135,6 +157,18 @@ impl Playback {
                                             .small()
                                             .disabled(last)
                                             .on_click(cx.listener(|this, _, _, cx| this.skip(cx))),
+                                    )
+                                    .child(
+                                        Button::new("repeat")
+                                            .icon(repeat_icon)
+                                            .ghost()
+                                            .small()
+                                            .selected(self.repeat != Repeat::Off)
+                                            .accessibility_label("Repeat")
+                                            .tooltip(repeat_label)
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.cycle_repeat(cx)),
+                                            ),
                                     ),
                             )
                             .child(

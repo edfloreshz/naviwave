@@ -62,7 +62,7 @@ impl Playback {
                             .ghost()
                             .small()
                             .tooltip("Remove everything after the current song")
-                            .disabled(self.queue.following().is_none())
+                            .disabled(self.queue.following(false).is_none())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.edit_queue(cx, |queue| queue.clear_upcoming());
                             })),

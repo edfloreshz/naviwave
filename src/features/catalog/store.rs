@@ -1,22 +1,23 @@
 use std::{fs, path::Path};
 
 use anyhow::Result;
+use serde::{Serialize, de::DeserializeOwned};
 
-use crate::subsonic::Contents;
+pub const LIBRARY: &str = "library";
+pub const PLAYS: &str = "plays";
 
-const FORMAT: u32 = 1;
-const FILE: &str = "library.json";
+const FORMAT: u32 = 2;
 
-pub fn load(folder: &Path) -> Option<Contents> {
-    let bytes = fs::read(folder.join(FILE)).ok()?;
-    let (format, contents): (u32, Contents) = serde_json::from_slice(&bytes).ok()?;
+pub fn load<T: DeserializeOwned>(folder: &Path, name: &str) -> Option<T> {
+    let bytes = fs::read(folder.join(name).with_extension("json")).ok()?;
+    let (format, contents): (u32, T) = serde_json::from_slice(&bytes).ok()?;
     (format == FORMAT).then_some(contents)
 }
 
-pub fn save(folder: &Path, contents: &Contents) -> Result<()> {
+pub fn save<T: Serialize>(folder: &Path, name: &str, contents: &T) -> Result<()> {
     fs::create_dir_all(folder)?;
-    let partial = folder.join("library.partial");
+    let partial = folder.join(name).with_extension("partial");
     fs::write(&partial, serde_json::to_vec(&(FORMAT, contents))?)?;
-    fs::rename(partial, folder.join(FILE))?;
+    fs::rename(partial, folder.join(name).with_extension("json"))?;
     Ok(())
 }

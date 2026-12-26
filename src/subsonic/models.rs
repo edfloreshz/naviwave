@@ -52,12 +52,14 @@ impl AlbumSource {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Album {
     pub id: String,
     pub name: String,
     pub artist: String,
+    pub artist_ids: Vec<String>,
     pub year: Option<i32>,
+    pub added: String,
     pub cover: Option<String>,
 }
 
@@ -86,7 +88,22 @@ impl From<ArtistId3> for Artist {
 
 impl From<AlbumId3> for Album {
     fn from(album: AlbumId3) -> Self {
+        let mut artist_ids: Vec<_> = album
+            .artists
+            .into_iter()
+            .flatten()
+            .map(|artist| artist.id)
+            .collect();
+        if artist_ids.is_empty() {
+            artist_ids.extend(album.artist_id);
+        }
         Self {
+            artist_ids,
+            added: album
+                .created
+                .unwrap_or_default()
+                .trim_end_matches('Z')
+                .to_owned(),
             id: album.id,
             name: album.name,
             artist: album.display_artist.or(album.artist).unwrap_or_default(),

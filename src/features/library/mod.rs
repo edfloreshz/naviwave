@@ -76,7 +76,13 @@ impl Library {
             }),
         ];
         let order = AlbumOrder::default();
-        let root = album_grid(AlbumSource::Library(order), &subsonic, &covers, cx);
+        let root = album_grid(
+            AlbumSource::Library(order),
+            &subsonic,
+            &catalog,
+            &covers,
+            cx,
+        );
 
         Self {
             subsonic,
@@ -115,6 +121,7 @@ impl Library {
             self.root = album_grid(
                 AlbumSource::Library(order),
                 &self.subsonic,
+                &self.catalog,
                 &self.covers,
                 cx,
             );
@@ -124,7 +131,7 @@ impl Library {
     }
 
     fn open_albums(&mut self, source: AlbumSource, cx: &mut Context<Self>) {
-        let page = album_grid(source, &self.subsonic, &self.covers, cx);
+        let page = album_grid(source, &self.subsonic, &self.catalog, &self.covers, cx);
         self.stack.push(page);
         cx.notify();
     }
@@ -262,10 +269,19 @@ impl Render for Library {
 fn album_grid(
     source: AlbumSource,
     subsonic: &Subsonic,
+    catalog: &Entity<Catalog>,
     covers: &Entity<Covers>,
     cx: &mut Context<Library>,
 ) -> OpenPage {
-    let page = cx.new(|cx| AlbumGrid::new(source, subsonic.clone(), covers.clone(), cx));
+    let page = cx.new(|cx| {
+        AlbumGrid::new(
+            source,
+            subsonic.clone(),
+            catalog.clone(),
+            covers.clone(),
+            cx,
+        )
+    });
     let subscription = cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
         this.open_album(album.clone(), cx);
     });

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
-use crate::subsonic::{Album, Artist, Contents, Song};
+use crate::subsonic::{Album, AlbumOrder, AlbumSource, Artist, Contents, Song};
 
 const ARTISTS: usize = 8;
 const ALBUMS: usize = 16;
@@ -65,6 +65,25 @@ impl Index {
             albums: query.best(&self.albums, &self.contents.albums, ALBUMS),
             songs: query.best(&self.songs, &self.contents.songs, SONGS),
         }
+    }
+
+    pub fn albums(&self, source: &AlbumSource) -> Option<Vec<Album>> {
+        let mut albums: Vec<_> = self.contents.albums.iter().collect();
+        match source {
+            AlbumSource::Library(AlbumOrder::Name) => {}
+            AlbumSource::Library(AlbumOrder::Added) => {
+                albums.sort_by(|a, b| b.added.cmp(&a.added));
+            }
+            AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed) => return None,
+            AlbumSource::Artist(artist) => {
+                albums.retain(|album| album.artist_ids.contains(&artist.id));
+                albums.sort_by_key(|album| album.year);
+                if albums.is_empty() {
+                    return None;
+                }
+            }
+        }
+        Some(albums.into_iter().cloned().collect())
     }
 
     pub fn album_songs(&self, album: &str) -> Vec<Arc<Song>> {

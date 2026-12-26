@@ -166,20 +166,14 @@ async fn list_everything(client: &Client) -> Result<Contents> {
         let options = Search3Options::new()
             .artist_count(count)
             .artist_offset(offset)
-            .album_count(count)
-            .album_offset(offset)
+            .album_count(0)
             .song_count(count)
             .song_offset(offset);
         let found = request(client.search3("", &options)).await?;
-        let complete = [found.artist.len(), found.album.len(), found.song.len()]
-            .iter()
-            .all(|found| *found < CONTENTS_PAGE);
+        let complete = found.artist.len().max(found.song.len()) < CONTENTS_PAGE;
         contents
             .artists
             .extend(found.artist.into_iter().map(Artist::from));
-        contents
-            .albums
-            .extend(found.album.into_iter().map(Album::from));
         contents
             .songs
             .extend(found.song.into_iter().map(Song::from).map(Arc::new));
@@ -187,7 +181,24 @@ async fn list_everything(client: &Client) -> Result<Contents> {
             break;
         }
     }
+    contents.albums = all_albums(client).await?;
     Ok(contents)
+}
+
+async fn all_albums(client: &Client) -> Result<Vec<Album>> {
+    let mut albums = Vec::new();
+    loop {
+        let options = AlbumListOptions::new()
+            .size(CONTENTS_PAGE as i32)
+            .offset(albums.len() as i32);
+        let order = AlbumListType::AlphabeticalByName;
+        let found = request(client.get_album_list2(order, &options)).await?;
+        let complete = found.len() < CONTENTS_PAGE;
+        albums.extend(found.into_iter().map(Album::from));
+        if complete {
+            return Ok(albums);
+        }
+    }
 }
 
 async fn walk_albums(client: &Client) -> Result<Contents> {
@@ -199,18 +210,7 @@ async fn walk_albums(client: &Client) -> Result<Contents> {
         .flat_map(|index| index.artist)
         .map(Artist::from)
         .collect();
-    loop {
-        let options = AlbumListOptions::new()
-            .size(ALBUM_PAGE as i32)
-            .offset(contents.albums.len() as i32);
-        let order = AlbumListType::AlphabeticalByName;
-        let albums = request(client.get_album_list2(order, &options)).await?;
-        let complete = albums.len() < ALBUM_PAGE;
-        contents.albums.extend(albums.into_iter().map(Album::from));
-        if complete {
-            break;
-        }
-    }
+    contents.albums = all_albums(client).await?;
     for album in &contents.albums {
         let songs = request(client.get_album(&album.id)).await?.song;
         contents

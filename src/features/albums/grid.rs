@@ -8,7 +8,7 @@ use gpui_kit::{
 
 use super::{GAP, album_card, columns};
 use crate::{
-    features::covers::Covers,
+    features::{catalog::Catalog, covers::Covers},
     subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Subsonic},
     ui::{MARGIN, heading, message},
 };
@@ -17,17 +17,28 @@ const CAPTION: Pixels = px(64.);
 
 pub struct OpenAlbum(pub Album);
 
+#[derive(PartialEq)]
+enum State {
+    Empty,
+    Outdated,
+    Loaded,
+    Cached,
+}
+
 pub struct AlbumGrid {
     subsonic: Subsonic,
+    catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     source: AlbumSource,
     albums: Vec<Album>,
+    state: State,
     complete: bool,
     loading: bool,
     error: Option<SharedString>,
     columns: usize,
     cell: Pixels,
     scroll: UniformListScrollHandle,
+    _subscription: Subscription,
 }
 
 impl EventEmitter<OpenAlbum> for AlbumGrid {}
@@ -36,21 +47,30 @@ impl AlbumGrid {
     pub fn new(
         source: AlbumSource,
         subsonic: Subsonic,
+        catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let subscription = cx.observe(&catalog, |this, _, cx| {
+            this.recall(cx);
+            cx.notify();
+        });
         let mut this = Self {
             subsonic,
+            catalog,
             covers,
             source,
             albums: Vec::new(),
+            state: State::Empty,
             complete: false,
             loading: false,
             error: None,
             columns: 1,
             cell: Pixels::ZERO,
             scroll: UniformListScrollHandle::new(),
+            _subscription: subscription,
         };
+        this.recall(cx);
         this.load(cx);
         this
     }
@@ -59,22 +79,52 @@ impl AlbumGrid {
         self.source.title()
     }
 
+    fn recall(&mut self, cx: &mut Context<Self>) {
+        let catalog = self.catalog.read(cx);
+        if let Some(albums) = catalog.albums(&self.source) {
+            self.albums = albums;
+            self.state = State::Cached;
+            self.complete = true;
+            self.loading = false;
+            self.error = None;
+        } else if self.state == State::Empty
+            && let Some(albums) = catalog.last_plays(&self.source)
+        {
+            self.albums = albums;
+            self.state = State::Outdated;
+        }
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         if self.loading || self.complete {
             return;
         }
         self.loading = true;
         self.error = None;
-        let albums = self.subsonic.albums(&self.source, self.albums.len());
+        let offset = match self.state {
+            State::Loaded => self.albums.len(),
+            _ => 0,
+        };
+        let albums = self.subsonic.albums(&self.source, offset);
         cx.spawn(async move |this, cx| {
             let albums = albums.await;
             this.update(cx, |this, cx| {
+                if this.state == State::Cached {
+                    return;
+                }
                 this.loading = false;
                 match albums {
                     Ok(albums) => {
                         this.complete = albums.len() < ALBUM_PAGE
                             || matches!(this.source, AlbumSource::Artist(_));
+                        if offset == 0 {
+                            this.catalog.update(cx, |catalog, cx| {
+                                catalog.remember_plays(&this.source, &albums, cx);
+                            });
+                        }
+                        this.albums.truncate(offset);
                         this.albums.extend(albums);
+                        this.state = State::Loaded;
                     }
                     Err(error) => this.error = Some(error.to_string().into()),
                 }
@@ -91,7 +141,7 @@ impl AlbumGrid {
         let error = self.error.clone();
         let scroll = self.scroll.clone();
         let empty = match self.source {
-            _ if !self.complete => "Loading albums…",
+            _ if self.state == State::Empty => "Loading albums…",
             AlbumSource::Artist(_) => "No albums by this artist.",
             AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Added) => {
                 "No albums on this server yet."

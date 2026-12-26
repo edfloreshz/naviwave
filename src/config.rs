@@ -56,6 +56,18 @@ impl Account {
         }
     }
 
+    pub fn cache_folder(&self) -> Option<PathBuf> {
+        let name: String = format!("{}@{}", self.username, self.url)
+            .chars()
+            .map(|character| match character {
+                '@' | '.' => character,
+                _ if character.is_alphanumeric() => character,
+                _ => '-',
+            })
+            .collect();
+        Some(dirs::cache_dir()?.join("naviui").join(name))
+    }
+
     fn entry(&self) -> Result<keyring::Entry> {
         let user = format!("{}@{}", self.username, self.url);
         keyring::Entry::new("naviui", &user).context("couldn't open the keychain")

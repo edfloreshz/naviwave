@@ -1,6 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
-use opensubsonic::data::{AlbumId3, Child};
+use opensubsonic::data::{AlbumId3, ArtistId3, Child};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum AlbumOrder {
@@ -17,14 +18,15 @@ pub enum AlbumSource {
     Artist(Artist),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Artist {
     pub id: String,
     pub name: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct SearchResults {
+#[derive(Default, Serialize, Deserialize)]
+pub struct Contents {
+    pub modified: Option<i64>,
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
@@ -50,13 +52,7 @@ impl AlbumSource {
     }
 }
 
-impl SearchResults {
-    pub fn is_empty(&self) -> bool {
-        self.artists.is_empty() && self.albums.is_empty() && self.songs.is_empty()
-    }
-}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Album {
     pub id: String,
     pub name: String,
@@ -65,17 +61,27 @@ pub struct Album {
     pub cover: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub id: String,
     pub title: String,
     pub artist: String,
     pub album: String,
+    pub album_id: Option<String>,
     pub disc: i32,
     pub track: Option<i32>,
     pub duration: Duration,
     pub cover: Option<String>,
     pub suffix: Option<String>,
+}
+
+impl From<ArtistId3> for Artist {
+    fn from(artist: ArtistId3) -> Self {
+        Self {
+            id: artist.id,
+            name: artist.name,
+        }
+    }
 }
 
 impl From<AlbumId3> for Album {
@@ -97,6 +103,7 @@ impl From<Child> for Song {
             title: song.title,
             artist: song.artist.unwrap_or_default(),
             album: song.album.unwrap_or_default(),
+            album_id: song.album_id,
             disc: song.disc_number.unwrap_or(1),
             track: song.track,
             duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),

@@ -1,0 +1,176 @@
+use std::sync::Arc;
+
+use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
+
+use crate::subsonic::{Album, Artist, Contents, Song};
+
+const ARTISTS: usize = 8;
+const ALBUMS: usize = 16;
+const SONGS: usize = 50;
+
+#[derive(Default)]
+pub struct SearchResults {
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub songs: Vec<Arc<Song>>,
+}
+
+pub struct Index {
+    contents: Contents,
+    artists: Vec<Key>,
+    albums: Vec<Key>,
+    songs: Vec<Key>,
+}
+
+struct Key {
+    text: String,
+    name: usize,
+}
+
+struct Query {
+    text: String,
+    words: Vec<String>,
+}
+
+impl Index {
+    pub fn new(contents: Contents) -> Self {
+        Self {
+            artists: contents
+                .artists
+                .iter()
+                .map(|artist| Key::new(&artist.name, &[]))
+                .collect(),
+            albums: contents
+                .albums
+                .iter()
+                .map(|album| Key::new(&album.name, &[&album.artist]))
+                .collect(),
+            songs: contents
+                .songs
+                .iter()
+                .map(|song| Key::new(&song.title, &[&song.artist, &song.album]))
+                .collect(),
+            contents,
+        }
+    }
+
+    pub fn modified(&self) -> Option<i64> {
+        self.contents.modified
+    }
+
+    pub fn search(&self, query: &str) -> SearchResults {
+        let query = Query::new(query);
+        SearchResults {
+            artists: query.best(&self.artists, &self.contents.artists, ARTISTS),
+            albums: query.best(&self.albums, &self.contents.albums, ALBUMS),
+            songs: query.best(&self.songs, &self.contents.songs, SONGS),
+        }
+    }
+
+    pub fn album_songs(&self, album: &str) -> Vec<Arc<Song>> {
+        let mut songs: Vec<_> = self
+            .contents
+            .songs
+            .iter()
+            .filter(|song| song.album_id.as_deref() == Some(album))
+            .cloned()
+            .collect();
+        songs.sort_by(|a, b| (a.disc, a.track, &a.title).cmp(&(b.disc, b.track, &b.title)));
+        songs
+    }
+}
+
+impl SearchResults {
+    pub fn is_empty(&self) -> bool {
+        self.artists.is_empty() && self.albums.is_empty() && self.songs.is_empty()
+    }
+}
+
+impl Key {
+    fn new(name: &str, details: &[&str]) -> Self {
+        let mut text = format!(" {}", normalize(name));
+        let name = text.len();
+        text.push(' ');
+        for detail in details {
+            text.push_str(&normalize(detail));
+            text.push(' ');
+        }
+        Self { text, name }
+    }
+}
+
+impl Query {
+    fn new(query: &str) -> Self {
+        let text = format!(" {}", normalize(query));
+        let words = text
+            .split_whitespace()
+            .map(|word| format!(" {word}"))
+            .collect();
+        Self { text, words }
+    }
+
+    fn best<T: Clone>(&self, keys: &[Key], items: &[T], limit: usize) -> Vec<T> {
+        let mut matches: Vec<_> = keys
+            .iter()
+            .enumerate()
+            .filter_map(|(index, key)| Some((self.rank(key)?, &key.text, index)))
+            .collect();
+        matches.sort_unstable();
+        matches
+            .iter()
+            .take(limit)
+            .map(|(_, _, index)| items[*index].clone())
+            .collect()
+    }
+
+    fn rank(&self, key: &Key) -> Option<u8> {
+        let inside = |text: &str| self.words.iter().all(|word| text.contains(&word[1..]));
+        let starting = |text: &str| self.words.iter().all(|word| text.contains(word.as_str()));
+        if self.words.is_empty() || !inside(&key.text) {
+            return None;
+        }
+        let name = &key.text[..key.name];
+        Some(if name == self.text {
+            0
+        } else if name.starts_with(&self.text) {
+            1
+        } else if starting(name) {
+            2
+        } else if key.text.contains(&format!("{} ", self.text)) {
+            3
+        } else if key.text.contains(&self.text) {
+            4
+        } else if starting(&key.text) {
+            5
+        } else if inside(name) {
+            6
+        } else {
+            7
+        })
+    }
+}
+
+fn normalize(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    for character in text.nfkd() {
+        match character {
+            '\'' | '’' | '‘' | '`' => {}
+            'ø' | 'Ø' => clean.push('o'),
+            'ł' | 'Ł' => clean.push('l'),
+            'đ' | 'Đ' => clean.push('d'),
+            'æ' | 'Æ' => clean.push_str("ae"),
+            'œ' | 'Œ' => clean.push_str("oe"),
+            'ß' => clean.push_str("ss"),
+            _ if is_combining_mark(character) => {}
+            _ if character.is_alphanumeric() => clean.extend(character.to_lowercase()),
+            _ if clean.is_empty() || clean.ends_with(' ') => {}
+            _ => clean.push(' '),
+        }
+    }
+    let clean = clean.trim_end();
+    if clean.is_empty() {
+        text.trim().to_lowercase()
+    } else {
+        clean.to_owned()
+    }
+}

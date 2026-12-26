@@ -1,4 +1,9 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use gpui_kit::{
     assets::IconName,
@@ -10,6 +15,7 @@ use gpui_kit::{
 use crate::subsonic::Subsonic;
 
 const LIMIT: usize = 160;
+const DISK_LIMIT: u64 = 500 * 1024 * 1024;
 
 enum State {
     Loading,
@@ -24,14 +30,20 @@ struct Cover {
 
 pub struct Covers {
     subsonic: Subsonic,
+    folder: Option<PathBuf>,
     covers: HashMap<String, Cover>,
     clock: u64,
 }
 
 impl Covers {
-    pub fn new(subsonic: Subsonic) -> Self {
+    pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+        let folder = folder.map(|folder| folder.join("covers"));
+        if let Some(folder) = folder.clone() {
+            cx.background_spawn(async move { prune(&folder) }).detach();
+        }
         Self {
             subsonic,
+            folder,
             covers: HashMap::new(),
             clock: 0,
         }
@@ -55,11 +67,26 @@ impl Covers {
             },
         );
         let id = id.to_owned();
-        let bytes = self.subsonic.cover(&id);
+        let subsonic = self.subsonic.clone();
+        let file = self.folder.as_ref().map(|folder| file_for(folder, &id));
         let renderer = cx.svg_renderer();
-        let image = cx.background_spawn(async move {
-            let bytes = bytes.await?;
-            Image::from_bytes(format_of(&bytes), bytes).to_image_data(renderer)
+        let image = cx.background_spawn({
+            let id = id.clone();
+            async move {
+                let decode = |bytes: Vec<u8>| {
+                    Image::from_bytes(format_of(&bytes), bytes).to_image_data(renderer.clone())
+                };
+                let saved = file.as_ref().and_then(|file| fs::read(file).ok());
+                if let Some(image) = saved.and_then(|bytes| decode(bytes).ok()) {
+                    return Ok(image);
+                }
+                let bytes = subsonic.cover(&id).await?;
+                let image = decode(bytes.clone())?;
+                if let Some(file) = file {
+                    save(&file, &bytes).ok();
+                }
+                anyhow::Ok(image)
+            }
         });
         cx.spawn(async move |this, cx| {
             let image = image.await;
@@ -97,6 +124,39 @@ impl Covers {
         }
         cx.notify();
     }
+}
+
+fn file_for(folder: &Path, id: &str) -> PathBuf {
+    let name: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
+    folder.join(name)
+}
+
+fn save(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let partial = file.with_extension("partial");
+    fs::write(&partial, bytes)?;
+    fs::rename(partial, file)
+}
+
+fn prune(folder: &Path) -> io::Result<()> {
+    let mut files = Vec::new();
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        let details = file.metadata()?;
+        files.push((details.modified()?, details.len(), file.path()));
+    }
+    files.sort();
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    for (_, size, path) in files {
+        if total <= DISK_LIMIT {
+            break;
+        }
+        fs::remove_file(path)?;
+        total -= size;
+    }
+    Ok(())
 }
 
 fn format_of(bytes: &[u8]) -> ImageFormat {

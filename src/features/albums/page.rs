@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use crate::{
     features::{
+        catalog::Catalog,
         covers::{Covers, cover},
         playback::{Playback, song_row},
     },
@@ -22,6 +23,7 @@ use crate::{
 
 pub struct AlbumPage {
     subsonic: Subsonic,
+    catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     album: Album,
@@ -34,12 +36,14 @@ impl AlbumPage {
     pub fn new(
         album: Album,
         subsonic: Subsonic,
+        catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self {
             subsonic,
+            catalog,
             covers,
             playback,
             album,
@@ -57,6 +61,11 @@ impl AlbumPage {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.error = None;
+        cx.notify();
+        self.songs = self.catalog.read(cx).album_songs(&self.album.id);
+        if self.songs.is_some() {
+            return;
+        }
         let songs = self.subsonic.songs(&self.album.id);
         cx.spawn(async move |this, cx| {
             let songs = songs.await;
@@ -70,7 +79,6 @@ impl AlbumPage {
             .ok();
         })
         .detach();
-        cx.notify();
     }
 
     fn play(&self, start: usize, cx: &mut Context<Self>) {

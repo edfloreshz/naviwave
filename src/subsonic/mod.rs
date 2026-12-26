@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use opensubsonic::{
     AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, StreamOptions,
     SubsonicErrorCode,
@@ -14,6 +14,7 @@ use opensubsonic::{
 use tokio::{
     runtime::{Builder, Runtime},
     sync::Semaphore,
+    task::JoinSet,
     time::timeout,
 };
 
@@ -22,10 +23,11 @@ use crate::{
     config::Account,
 };
 
-pub use models::{Album, AlbumOrder, AlbumSource, Artist, SearchResults, Song};
+pub use models::{Album, AlbumOrder, AlbumSource, Artist, Contents, Song};
 pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
+const CONTENTS_PAGE: usize = 500;
 const COVER_SIZE: i32 = 400;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -109,32 +111,24 @@ impl Subsonic {
         })
     }
 
-    pub fn search(&self, query: &str) -> impl Future<Output = Result<SearchResults>> + use<> {
+    pub fn contents(
+        &self,
+        known: Option<i64>,
+    ) -> impl Future<Output = Result<Option<Contents>>> + use<> {
         let client = self.client.clone();
-        let query = query.to_owned();
         spawn(async move {
-            let options = Search3Options::new()
-                .artist_count(8)
-                .album_count(16)
-                .song_count(50);
-            let results = request(client.search3(&query, &options)).await?;
-            Ok(SearchResults {
-                artists: results
-                    .artist
-                    .into_iter()
-                    .map(|artist| Artist {
-                        id: artist.id,
-                        name: artist.name,
-                    })
-                    .collect(),
-                albums: results.album.into_iter().map(Album::from).collect(),
-                songs: results
-                    .song
-                    .into_iter()
-                    .map(Song::from)
-                    .map(Arc::new)
-                    .collect(),
-            })
+            let modified = request(client.get_indexes(None, known))
+                .await?
+                .last_modified;
+            if known.is_some() && modified == known {
+                return Ok(None);
+            }
+            let mut contents = list_everything(&client).await?;
+            if contents.songs.is_empty() {
+                contents = walk_albums(&client).await?;
+            }
+            contents.modified = modified;
+            Ok(Some(contents))
         })
     }
 
@@ -164,11 +158,77 @@ impl Subsonic {
     }
 }
 
+async fn list_everything(client: &Client) -> Result<Contents> {
+    let mut contents = Contents::default();
+    let count = CONTENTS_PAGE as i32;
+    for page in 0.. {
+        let offset = page * count;
+        let options = Search3Options::new()
+            .artist_count(count)
+            .artist_offset(offset)
+            .album_count(count)
+            .album_offset(offset)
+            .song_count(count)
+            .song_offset(offset);
+        let found = request(client.search3("", &options)).await?;
+        let complete = [found.artist.len(), found.album.len(), found.song.len()]
+            .iter()
+            .all(|found| *found < CONTENTS_PAGE);
+        contents
+            .artists
+            .extend(found.artist.into_iter().map(Artist::from));
+        contents
+            .albums
+            .extend(found.album.into_iter().map(Album::from));
+        contents
+            .songs
+            .extend(found.song.into_iter().map(Song::from).map(Arc::new));
+        if complete {
+            break;
+        }
+    }
+    Ok(contents)
+}
+
+async fn walk_albums(client: &Client) -> Result<Contents> {
+    let mut contents = Contents::default();
+    let artists = request(client.get_artists(None)).await?;
+    contents.artists = artists
+        .index
+        .into_iter()
+        .flat_map(|index| index.artist)
+        .map(Artist::from)
+        .collect();
+    loop {
+        let options = AlbumListOptions::new()
+            .size(ALBUM_PAGE as i32)
+            .offset(contents.albums.len() as i32);
+        let order = AlbumListType::AlphabeticalByName;
+        let albums = request(client.get_album_list2(order, &options)).await?;
+        let complete = albums.len() < ALBUM_PAGE;
+        contents.albums.extend(albums.into_iter().map(Album::from));
+        if complete {
+            break;
+        }
+    }
+    for album in &contents.albums {
+        let songs = request(client.get_album(&album.id)).await?.song;
+        contents
+            .songs
+            .extend(songs.into_iter().map(Song::from).map(Arc::new));
+    }
+    Ok(contents)
+}
+
 fn spawn<T: Send + 'static>(
     future: impl Future<Output = Result<T>> + Send + 'static,
 ) -> impl Future<Output = Result<T>> {
-    let task = RUNTIME.spawn(future);
-    async move { task.await? }
+    let mut tasks = JoinSet::new();
+    tasks.spawn_on(future, RUNTIME.handle());
+    async move {
+        let result = tasks.join_next().await;
+        result.context("the request was cancelled")??
+    }
 }
 
 async fn request<T>(call: impl Future<Output = Result<T, Error>>) -> Result<T> {

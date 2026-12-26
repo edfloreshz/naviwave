@@ -1,4 +1,5 @@
 pub mod albums;
+pub mod catalog;
 pub mod covers;
 pub mod library;
 pub mod playback;

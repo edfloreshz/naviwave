@@ -1,6 +1,8 @@
 mod pages;
 mod sidebar;
 
+use std::fs;
+
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -13,6 +15,7 @@ use gpui_kit::{
 
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
+    catalog::Catalog,
     covers::Covers,
     playback::{Playback, QUEUE_WIDTH, VolumeChanged},
     search::{SearchEvent, SearchPage},
@@ -35,6 +38,7 @@ pub struct Library {
     subsonic: Subsonic,
     account: Account,
     host: SharedString,
+    catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     search: Entity<InputState>,
@@ -55,7 +59,9 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let covers = cx.new(|_| Covers::new(subsonic.clone()));
+        let folder = account.cache_folder();
+        let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), cx));
+        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, cx));
         let playback = cx
             .new(|cx| Playback::new(subsonic.clone(), covers.clone(), player, volume, window, cx));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
@@ -76,6 +82,7 @@ impl Library {
             subsonic,
             host: Server::from_url(&account.url).host().into(),
             account,
+            catalog,
             covers,
             playback,
             search,
@@ -93,6 +100,10 @@ impl Library {
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.covers.update(cx, |covers, cx| covers.clear(cx));
+        if let Some(folder) = self.account.cache_folder() {
+            cx.background_spawn(async move { fs::remove_dir_all(folder) })
+                .detach();
+        }
         cx.emit(LibraryEvent::SignOut);
     }
 
@@ -123,6 +134,7 @@ impl Library {
             AlbumPage::new(
                 album,
                 self.subsonic.clone(),
+                self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
                 cx,
@@ -162,11 +174,12 @@ impl Library {
     }
 
     fn open_search(&mut self, cx: &mut Context<Self>) -> Entity<SearchPage> {
-        let page = cx.new(|_| {
+        let page = cx.new(|cx| {
             SearchPage::new(
-                self.subsonic.clone(),
+                self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
+                cx,
             )
         });
         let subscription = cx.subscribe(&page, |this, _, event, cx| match event {

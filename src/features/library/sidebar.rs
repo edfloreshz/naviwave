@@ -32,6 +32,11 @@ impl Library {
                     cx.listener(move |this, _, window, cx| this.show_albums(order, window, cx)),
                 )
         });
+        let status = if self.catalog.read(cx).is_offline() {
+            "Offline".into()
+        } else {
+            self.host.clone()
+        };
         let account = div()
             .flex()
             .items_center()
@@ -52,7 +57,7 @@ impl Library {
                             .truncate()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(self.host.clone()),
+                            .child(status),
                     ),
             )
             .child(

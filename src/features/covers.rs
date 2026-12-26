@@ -3,6 +3,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui_kit::{
@@ -12,9 +13,10 @@ use gpui_kit::{
     *,
 };
 
-use crate::subsonic::Subsonic;
+use crate::subsonic::{Problem, Subsonic};
 
 const LIMIT: usize = 160;
+const RETRY_AFTER: Duration = Duration::from_secs(15);
 const DISK_LIMIT: u64 = 500 * 1024 * 1024;
 
 enum State {
@@ -90,7 +92,13 @@ impl Covers {
         });
         cx.spawn(async move |this, cx| {
             let image = image.await;
-            this.update(cx, |this, cx| this.store(id, image.ok(), cx))
+            let retry = image.as_ref().is_err_and(Problem::is_unreachable);
+            let stored = this.update(cx, |this, cx| this.store(id.clone(), image.ok(), cx));
+            if stored.is_err() || !retry {
+                return;
+            }
+            cx.background_executor().timer(RETRY_AFTER).await;
+            this.update(cx, |this, cx| this.forget_failed(&id, cx)).ok();
         })
         .detach();
         None
@@ -101,6 +109,14 @@ impl Covers {
             if let State::Ready(image) = cover.state {
                 cx.drop_image(image, None);
             }
+        }
+    }
+
+    fn forget_failed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let failed = |cover: &Cover| matches!(cover.state, State::Failed);
+        if self.covers.get(id).is_some_and(failed) {
+            self.covers.remove(id);
+            cx.notify();
         }
     }
 

@@ -53,6 +53,9 @@ impl AlbumGrid {
     ) -> Self {
         let subscription = cx.observe(&catalog, |this, _, cx| {
             this.recall(cx);
+            if this.error.is_some() && !this.catalog.read(cx).is_offline() {
+                this.load(cx);
+            }
             cx.notify();
         });
         let mut this = Self {

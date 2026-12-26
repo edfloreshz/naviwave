@@ -1,4 +1,5 @@
 mod models;
+mod problem;
 mod server;
 
 use std::{
@@ -24,6 +25,7 @@ use crate::{
 };
 
 pub use models::{Album, AlbumOrder, AlbumSource, Artist, Contents, Song};
+pub use problem::Problem;
 pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
@@ -54,19 +56,24 @@ pub struct Subsonic {
 }
 
 impl Subsonic {
+    pub fn new(account: &Account, password: &str) -> Result<Self> {
+        let auth = Auth::token(&account.username, password);
+        let client = Client::new(&account.url, auth)
+            .map_err(describe)?
+            .with_http_client(HTTP.clone())
+            .with_client_name("naviui");
+        Ok(Self { client })
+    }
+
     pub fn connect(
         account: &Account,
         password: &str,
     ) -> impl Future<Output = Result<Self>> + use<> {
-        let auth = Auth::token(&account.username, password);
-        let client = Client::new(&account.url, auth);
+        let subsonic = Self::new(account, password);
         spawn(async move {
-            let client = client
-                .map_err(describe)?
-                .with_http_client(HTTP.clone())
-                .with_client_name("naviui");
-            request(client.ping()).await?;
-            Ok(Self { client })
+            let subsonic = subsonic?;
+            request(subsonic.client.ping()).await?;
+            Ok(subsonic)
         })
     }
 
@@ -234,17 +241,22 @@ fn spawn<T: Send + 'static>(
 async fn request<T>(call: impl Future<Output = Result<T, Error>>) -> Result<T> {
     timeout(TIMEOUT, call)
         .await
-        .map_err(|_| anyhow!("The server took too long to answer."))?
+        .map_err(|_| Problem::Unreachable("The server took too long to answer."))?
         .map_err(describe)
 }
 
 fn describe(error: Error) -> anyhow::Error {
     match error.api_error_code() {
-        Some(SubsonicErrorCode::WrongCredentials) => anyhow!("Wrong username or password."),
-        Some(SubsonicErrorCode::TokenAuthNotSupported) => {
-            anyhow!("This account doesn't support token sign-in, which naviui needs.")
+        Some(SubsonicErrorCode::WrongCredentials) => {
+            Problem::Rejected("Wrong username or password.").into()
         }
-        _ if matches!(error, Error::Http(_)) => anyhow!("Couldn't reach the server."),
+        Some(SubsonicErrorCode::TokenAuthNotSupported) => {
+            Problem::Rejected("This account doesn't support token sign-in, which naviui needs.")
+                .into()
+        }
+        _ if matches!(error, Error::Http(_)) => {
+            Problem::Unreachable("Couldn't reach the server.").into()
+        }
         _ => redact(&error.to_string()),
     }
 }

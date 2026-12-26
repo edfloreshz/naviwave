@@ -10,6 +10,7 @@ use crate::{
     audio::Player,
     config::{Account, Config},
     features::{
+        catalog::SavedCatalog,
         library::{Library, LibraryEvent},
         welcome::{Connected, Welcome},
     },
@@ -17,6 +18,7 @@ use crate::{
 };
 
 enum Screen {
+    Starting,
     Connecting,
     Failed(SharedString),
     Welcome(Entity<Welcome>, #[allow(dead_code)] Subscription),
@@ -32,7 +34,7 @@ impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             config: Config::load(),
-            screen: Screen::Connecting,
+            screen: Screen::Starting,
         };
         match this.config.account.clone() {
             Some(account) => this.reconnect(account, window, cx),
@@ -57,23 +59,36 @@ impl Shell {
     }
 
     fn reconnect(&mut self, account: Account, window: &mut Window, cx: &mut Context<Self>) {
-        self.screen = Screen::Connecting;
+        self.screen = Screen::Starting;
         cx.notify();
-        let password = cx.background_spawn({
+        let start = cx.background_spawn({
             let account = account.clone();
-            async move { account.password() }
+            async move {
+                let folder = account.cache_folder();
+                let saved = folder.and_then(|folder| SavedCatalog::load(&folder));
+                (account.password(), saved)
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let password = match password.await {
+            let (password, saved) = start.await;
+            let password = match password {
                 Ok(Some(password)) => password,
                 missing => {
                     let error = missing.err().map(|error| error.to_string().into());
                     return this.update_in(cx, |this, window, cx| this.welcome(error, window, cx));
                 }
             };
-            let subsonic = Subsonic::connect(&account, &password).await;
+            let subsonic = if saved.is_some() {
+                Subsonic::new(&account, &password)
+            } else {
+                this.update(cx, |this, cx| {
+                    this.screen = Screen::Connecting;
+                    cx.notify();
+                })?;
+                Subsonic::connect(&account, &password).await
+            };
             this.update_in(cx, |this, window, cx| match subsonic {
-                Ok(subsonic) => this.open(account, subsonic, window, cx),
+                Ok(subsonic) => this.open(account, subsonic, saved, window, cx),
                 Err(error) => {
                     this.screen = Screen::Failed(error.to_string().into());
                     cx.notify();
@@ -92,7 +107,13 @@ impl Shell {
             config.save()?;
             account.set_password(&password)
         });
-        self.open(event.account.clone(), event.subsonic.clone(), window, cx);
+        self.open(
+            event.account.clone(),
+            event.subsonic.clone(),
+            None,
+            window,
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let Err(error) = saved.await else {
                 return Ok(());
@@ -126,16 +147,21 @@ impl Shell {
         &mut self,
         account: Account,
         subsonic: Subsonic,
+        saved: Option<SavedCatalog>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.screen = match Player::open_default() {
             Ok(player) => {
                 let volume = self.config.volume.unwrap_or(1.);
-                let view = cx.new(|cx| Library::new(subsonic, player, account, volume, window, cx));
+                let view =
+                    cx.new(|cx| Library::new(subsonic, player, account, saved, volume, window, cx));
                 let subscription =
                     cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
                         LibraryEvent::SignOut => this.sign_out(window, cx),
+                        LibraryEvent::Rejected(error) => {
+                            this.welcome(Some(error.clone()), window, cx);
+                        }
                         LibraryEvent::Volume(volume) => {
                             this.config.volume = Some(*volume);
                             this.save(cx);
@@ -182,6 +208,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = match &self.screen {
+            Screen::Starting => div().into_any_element(),
             Screen::Connecting => div()
                 .flex()
                 .items_center()

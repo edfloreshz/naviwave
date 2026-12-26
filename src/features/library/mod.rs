@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
-    catalog::Catalog,
+    catalog::{Catalog, Rejected, SavedCatalog},
     covers::Covers,
     playback::{Playback, QUEUE_WIDTH, VolumeChanged},
     search::{SearchEvent, SearchPage},
@@ -31,6 +31,7 @@ use sidebar::SIDEBAR_WIDTH;
 
 pub enum LibraryEvent {
     SignOut,
+    Rejected(SharedString),
     Volume(f32),
 }
 
@@ -45,7 +46,7 @@ pub struct Library {
     order: AlbumOrder,
     root: OpenPage,
     stack: Vec<OpenPage>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -55,12 +56,13 @@ impl Library {
         subsonic: Subsonic,
         player: Player,
         account: Account,
+        saved: Option<SavedCatalog>,
         volume: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let folder = account.cache_folder();
-        let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), cx));
+        let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), saved, cx));
         let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, cx));
         let playback = cx
             .new(|cx| Playback::new(subsonic.clone(), covers.clone(), player, volume, window, cx));
@@ -70,6 +72,10 @@ impl Library {
                 if matches!(event, InputEvent::Change) {
                     this.search_changed(cx);
                 }
+            }),
+            cx.subscribe(&catalog, |this, _, Rejected(error), cx| {
+                this.covers.update(cx, |covers, cx| covers.clear(cx));
+                cx.emit(LibraryEvent::Rejected(error.clone()));
             }),
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));

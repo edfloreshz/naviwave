@@ -1,17 +1,22 @@
 mod index;
 mod store;
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
-use crate::subsonic::{Album, AlbumOrder, AlbumSource, Song, Subsonic};
+use crate::subsonic::{Album, AlbumOrder, AlbumSource, Problem, Song, Subsonic};
 use index::Index;
 
 pub use index::SearchResults;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
+const RETRY_EVERY: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Plays {
@@ -19,27 +24,57 @@ struct Plays {
     most: Option<Vec<Album>>,
 }
 
+pub struct SavedCatalog {
+    index: Index,
+    plays: Plays,
+}
+
+impl SavedCatalog {
+    pub fn load(folder: &Path) -> Option<Self> {
+        Some(Self {
+            index: Index::new(store::load(folder, store::LIBRARY)?),
+            plays: store::load(folder, store::PLAYS).unwrap_or_default(),
+        })
+    }
+}
+
+pub struct Rejected(pub SharedString);
+
 pub struct Catalog {
     subsonic: Subsonic,
     folder: Option<PathBuf>,
     index: Option<Index>,
     plays: Plays,
     error: Option<SharedString>,
+    offline: bool,
     _sync: Task<()>,
 }
 
+impl EventEmitter<Rejected> for Catalog {}
+
 impl Catalog {
-    pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        subsonic: Subsonic,
+        folder: Option<PathBuf>,
+        saved: Option<SavedCatalog>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (index, plays) = saved.map(|saved| (saved.index, saved.plays)).unzip();
         let mut this = Self {
             subsonic,
             folder,
-            index: None,
-            plays: Plays::default(),
+            index,
+            plays: plays.unwrap_or_default(),
             error: None,
+            offline: false,
             _sync: Task::ready(()),
         };
         this.sync(cx);
         this
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline
     }
 
     pub fn error(&self) -> Option<SharedString> {
@@ -92,34 +127,12 @@ impl Catalog {
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         self.error = None;
         cx.notify();
+        let mut modified = self.index.as_ref().and_then(Index::modified);
         let subsonic = self.subsonic.clone();
         let folder = self.folder.clone();
         self._sync = cx.spawn(async move |this, cx| {
-            let saved = cx.background_spawn({
-                let folder = folder.clone();
-                async move {
-                    let folder = folder?;
-                    let index = store::load(&folder, store::LIBRARY).map(Index::new);
-                    let plays = store::load::<Plays>(&folder, store::PLAYS);
-                    Some((index, plays.unwrap_or_default()))
-                }
-            });
-            let mut modified = None;
-            if let Some((index, plays)) = saved.await {
-                modified = index.as_ref().and_then(Index::modified);
-                let updated = this.update(cx, |this, cx| {
-                    this.plays.recent = this.plays.recent.take().or(plays.recent);
-                    this.plays.most = this.plays.most.take().or(plays.most);
-                    if let Some(index) = index {
-                        this.set(index, cx);
-                    }
-                });
-                if updated.is_err() {
-                    return;
-                }
-            }
-
             let mut synced = false;
+            let mut offline = false;
             loop {
                 if !synced || modified.is_some() {
                     let result = match subsonic.contents(modified).await {
@@ -138,11 +151,24 @@ impl Catalog {
                         Err(error) => Err(error),
                     };
                     synced |= result.is_ok();
-                    let updated = this.update(cx, |this, cx| match result {
-                        Ok(Some(index)) => this.set(index, cx),
-                        Ok(None) => {}
-                        Err(error) => {
-                            this.error = Some(error.to_string().into());
+                    offline = result.as_ref().is_err_and(Problem::is_unreachable);
+                    if let Err(error) = &result
+                        && Problem::is_rejected(error)
+                    {
+                        let rejected = Rejected(error.to_string().into());
+                        this.update(cx, |_, cx| cx.emit(rejected)).ok();
+                        return;
+                    }
+                    let updated = this.update(cx, |this, cx| {
+                        let changed = this.offline != offline || !matches!(result, Ok(None));
+                        this.offline = offline;
+                        this.error = None;
+                        match result {
+                            Ok(Some(index)) => this.index = Some(index),
+                            Ok(None) => {}
+                            Err(error) => this.error = Some(error.to_string().into()),
+                        }
+                        if changed {
                             cx.notify();
                         }
                     });
@@ -150,14 +176,10 @@ impl Catalog {
                         return;
                     }
                 }
-                cx.background_executor().timer(CHECK_EVERY).await;
+                cx.background_executor()
+                    .timer(if offline { RETRY_EVERY } else { CHECK_EVERY })
+                    .await;
             }
         });
-    }
-
-    fn set(&mut self, index: Index, cx: &mut Context<Self>) {
-        self.index = Some(index);
-        self.error = None;
-        cx.notify();
     }
 }

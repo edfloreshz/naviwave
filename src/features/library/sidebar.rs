@@ -9,59 +9,25 @@ use gpui_kit::{
     *,
 };
 
-use crate::{
-    library::Library,
-    pages::Page,
-    subsonic::{AlbumOrder, AlbumSource},
-};
+use super::Library;
+use crate::subsonic::AlbumOrder;
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 
-impl AlbumOrder {
-    const ALL: [Self; 4] = [Self::Name, Self::Added, Self::Played, Self::MostPlayed];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Name => "Albums",
-            Self::Added => "Recently added",
-            Self::Played => "Recently played",
-            Self::MostPlayed => "Most played",
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            Self::Name => IconName::DiscAlbum,
-            Self::Added => IconName::CalendarPlus,
-            Self::Played => IconName::Clock,
-            Self::MostPlayed => IconName::TrendingUp,
-        }
-    }
-}
-
-impl AlbumSource {
-    pub fn title(&self) -> &str {
-        match self {
-            Self::Library(order) => order.title(),
-            Self::Artist(artist) => &artist.name,
-        }
-    }
-}
+const ORDERS: [AlbumOrder; 4] = [
+    AlbumOrder::Name,
+    AlbumOrder::Added,
+    AlbumOrder::Played,
+    AlbumOrder::MostPlayed,
+];
 
 impl Library {
     pub fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let searching = !self.search.read(cx).value().trim().is_empty();
-        let selected = match self.pages.root() {
-            Page::Albums(grid) => match grid.source {
-                AlbumSource::Library(order) => order,
-                AlbumSource::Artist(_) => AlbumOrder::Name,
-            },
-            _ => AlbumOrder::Name,
-        };
-        let items = AlbumOrder::ALL.map(|order| {
+        let items = ORDERS.map(|order| {
             SidebarMenuItem::new(order.title())
-                .icon(order.icon())
-                .active(!searching && order == selected)
+                .icon(icon(order))
+                .active(!searching && order == self.order)
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.show_albums(order, window, cx)),
                 )
@@ -112,5 +78,14 @@ impl Library {
             )
             .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
             .footer(account)
+    }
+}
+
+fn icon(order: AlbumOrder) -> IconName {
+    match order {
+        AlbumOrder::Name => IconName::DiscAlbum,
+        AlbumOrder::Added => IconName::CalendarPlus,
+        AlbumOrder::Played => IconName::Clock,
+        AlbumOrder::MostPlayed => IconName::TrendingUp,
     }
 }

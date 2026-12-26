@@ -1,23 +1,29 @@
+mod models;
+mod server;
+
 use std::{
     sync::{Arc, LazyLock},
     time::Duration,
 };
 
-use anyhow::{Context as _, Result, anyhow, bail};
-use opensubsonic::data::{AlbumId3, Child};
+use anyhow::{Result, anyhow};
 use opensubsonic::{
     AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, StreamOptions,
     SubsonicErrorCode,
 };
-use reqwest::Url;
-use serde_json::Value;
 use tokio::{
     runtime::{Builder, Runtime},
     sync::Semaphore,
     time::timeout,
 };
 
-use crate::{config::Account, player::Source, remote::RemoteFile};
+use crate::{
+    audio::{RemoteFile, Source},
+    config::Account,
+};
+
+pub use models::{Album, AlbumOrder, AlbumSource, Artist, SearchResults, Song};
+pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
 const COVER_SIZE: i32 = 400;
@@ -40,157 +46,9 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("failed to start the network client")
 });
 
-#[derive(Clone, Debug)]
-pub struct Server {
-    pub url: String,
-    pub name: String,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum AlbumOrder {
-    #[default]
-    Name,
-    Added,
-    Played,
-    MostPlayed,
-}
-
-#[derive(Clone, Debug)]
-pub enum AlbumSource {
-    Library(AlbumOrder),
-    Artist(Artist),
-}
-
-#[derive(Clone, Debug)]
-pub struct Artist {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct SearchResults {
-    pub artists: Vec<Artist>,
-    pub albums: Vec<Album>,
-    pub songs: Vec<Arc<Song>>,
-}
-
-impl SearchResults {
-    pub fn is_empty(&self) -> bool {
-        self.artists.is_empty() && self.albums.is_empty() && self.songs.is_empty()
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Album {
-    pub id: String,
-    pub name: String,
-    pub artist: String,
-    pub year: Option<i32>,
-    pub cover: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Song {
-    pub id: String,
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub disc: i32,
-    pub track: Option<i32>,
-    pub duration: Duration,
-    pub cover: Option<String>,
-    pub suffix: Option<String>,
-}
-
 #[derive(Clone)]
 pub struct Subsonic {
     client: Client,
-}
-
-impl Server {
-    pub fn from_url(url: &str) -> Self {
-        Self {
-            url: url.into(),
-            name: "Your server".into(),
-        }
-    }
-
-    pub fn host(&self) -> String {
-        self.url
-            .split_once("://")
-            .map_or(self.url.as_str(), |(_, host)| host)
-            .into()
-    }
-
-    pub fn is_insecure(&self) -> bool {
-        let Ok(url) = Url::parse(&self.url) else {
-            return false;
-        };
-        let host = url.host_str().unwrap_or_default();
-        url.scheme() == "http" && !matches!(host, "localhost" | "127.0.0.1" | "[::1]")
-    }
-}
-
-pub fn find_server(address: &str) -> impl Future<Output = Result<Server>> + use<> {
-    let address = address.trim().to_owned();
-    spawn(async move {
-        if address.is_empty() {
-            bail!("Enter your server's address.");
-        }
-        if address.contains("://") {
-            return probe(&address).await;
-        }
-        match probe(&format!("https://{address}")).await {
-            Ok(server) => Ok(server),
-            Err(error) => probe(&format!("http://{address}")).await.or(Err(error)),
-        }
-    })
-}
-
-async fn probe(address: &str) -> Result<Server> {
-    let invalid = "That doesn't look like a valid address.";
-    let mut url = Url::parse(address).context(invalid)?;
-    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-        bail!(invalid);
-    }
-    let path = url.path().trim_end_matches('/');
-    let path = path.strip_suffix("/app").unwrap_or(path);
-    let path = format!("{path}/rest/ping");
-    url.set_path(&path);
-    url.set_query(Some("v=1.16.1&c=naviui&f=json"));
-    url.set_fragment(None);
-    url.set_username("").ok();
-    url.set_password(None).ok();
-
-    let host = url.host_str().unwrap_or_default().to_owned();
-    let unreachable = format!("Couldn't reach {host}. Check the address and your connection.");
-    let response = HTTP
-        .get(url)
-        .timeout(TIMEOUT)
-        .send()
-        .await
-        .map_err(|_| anyhow!(unreachable.clone()))?;
-    let mut url = response.url().clone();
-    let body = response.bytes().await.map_err(|_| anyhow!(unreachable))?;
-    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
-    let missing = || anyhow!("There's no Navidrome or Subsonic server at {host}.");
-    let info = body.get("subsonic-response").ok_or_else(missing)?;
-    let path = url
-        .path()
-        .strip_suffix("/rest/ping")
-        .ok_or_else(missing)?
-        .to_owned();
-    url.set_path(&path);
-    url.set_query(None);
-
-    let mut name = info["type"].as_str().unwrap_or("Subsonic").to_owned();
-    if let Some(first) = name.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    Ok(Server {
-        url: url.as_str().trim_end_matches('/').into(),
-        name,
-    })
 }
 
 impl Subsonic {
@@ -303,34 +161,6 @@ impl Subsonic {
                 extension,
             })
         })
-    }
-}
-
-impl From<AlbumId3> for Album {
-    fn from(album: AlbumId3) -> Self {
-        Self {
-            id: album.id,
-            name: album.name,
-            artist: album.display_artist.or(album.artist).unwrap_or_default(),
-            year: album.year.filter(|year| *year > 0),
-            cover: album.cover_art,
-        }
-    }
-}
-
-impl From<Child> for Song {
-    fn from(song: Child) -> Self {
-        Self {
-            id: song.id,
-            title: song.title,
-            artist: song.artist.unwrap_or_default(),
-            album: song.album.unwrap_or_default(),
-            disc: song.disc_number.unwrap_or(1),
-            track: song.track,
-            duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
-            cover: song.cover_art,
-            suffix: song.suffix,
-        }
     }
 }
 

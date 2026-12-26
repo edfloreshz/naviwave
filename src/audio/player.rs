@@ -31,7 +31,7 @@ use symphonia::core::{
     units::{Time, TimeBase},
 };
 
-use crate::{
+use super::{
     mp3, mp4,
     remote::{Handle, RemoteFile},
 };

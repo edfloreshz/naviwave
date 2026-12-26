@@ -1,49 +1,40 @@
+mod bar;
+mod queue;
+mod queue_panel;
+mod song_row;
+
 use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
-    assets::IconName,
-    component::{
-        ActiveTheme as _, Icon,
-        input::{InputEvent, InputState},
-        slider::{SliderEvent, SliderState},
-    },
-    prelude::FluentBuilder as _,
+    component::slider::{SliderEvent, SliderState},
     *,
 };
 
+use super::covers::Covers;
 use crate::{
-    browse::Grid,
-    config::Account,
-    covers::Covers,
-    pages::{Page, Pages},
-    player::{Player, Snapshot, Source},
-    queue::{Entry, Queue},
-    sidebar::SIDEBAR_WIDTH,
-    subsonic::{AlbumOrder, AlbumSource, Server, Song, Subsonic},
+    audio::{Player, Snapshot, Source},
+    subsonic::{Song, Subsonic},
 };
+use queue::{Entry, Queue};
+
+pub use queue_panel::QUEUE_WIDTH;
+pub use song_row::song_row;
 
 const TICK: Duration = Duration::from_millis(100);
 const PREFETCH: Duration = Duration::from_secs(20);
 const RESTART_AFTER: Duration = Duration::from_secs(3);
 
-pub enum LibraryEvent {
-    SignOut,
-    Volume(f32),
-}
+pub struct VolumeChanged(pub f32);
 
-pub struct Library {
-    pub subsonic: Subsonic,
-    pub account: Account,
-    pub host: SharedString,
-    pub covers: Covers,
-    pub pages: Pages,
-    pub search: Entity<InputState>,
-    pub queue: Queue,
-    pub show_queue: bool,
-    pub queue_scroll: UniformListScrollHandle,
-    pub progress: Entity<SliderState>,
-    pub volume: Entity<SliderState>,
-    pub error: Option<SharedString>,
+pub struct Playback {
+    subsonic: Subsonic,
+    covers: Entity<Covers>,
+    queue: Queue,
+    show_queue: bool,
+    queue_scroll: UniformListScrollHandle,
+    progress: Entity<SliderState>,
+    volume: Entity<SliderState>,
+    error: Option<SharedString>,
     player: Player,
     snapshot: Snapshot,
     scrubbing: bool,
@@ -52,16 +43,16 @@ pub struct Library {
     next: Option<u64>,
     next_failed: bool,
     dropped: Option<u64>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
-impl EventEmitter<LibraryEvent> for Library {}
+impl EventEmitter<VolumeChanged> for Playback {}
 
-impl Library {
+impl Playback {
     pub fn new(
         subsonic: Subsonic,
+        covers: Entity<Covers>,
         player: Player,
-        account: Account,
         volume: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -76,13 +67,7 @@ impl Library {
         };
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
-            cx.subscribe(&search, |this, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.search_changed(cx);
-                }
-            }),
             cx.subscribe(&progress, |this, _, event, cx| match event {
                 SliderEvent::Change(_) => this.scrubbing = true,
                 SliderEvent::Release(value) => {
@@ -94,7 +79,7 @@ impl Library {
                 SliderEvent::Change(value) => this.player.set_volume(value.end()),
                 SliderEvent::Release(value) => {
                     this.player.set_volume(value.end());
-                    cx.emit(LibraryEvent::Volume(value.end()));
+                    cx.emit(VolumeChanged(value.end()));
                 }
             }),
         ];
@@ -112,16 +97,10 @@ impl Library {
         })
         .detach();
 
-        let mut this = Self {
+        Self {
             snapshot: player.snapshot(),
             subsonic,
-            host: Server::from_url(&account.url).host().into(),
-            account,
-            covers: Covers::default(),
-            pages: Pages::new(Page::Albums(Grid::new(AlbumSource::Library(
-                AlbumOrder::Name,
-            )))),
-            search,
+            covers,
             queue: Queue::default(),
             show_queue: false,
             queue_scroll: UniformListScrollHandle::new(),
@@ -136,15 +115,22 @@ impl Library {
             next_failed: false,
             dropped: None,
             _subscriptions: subscriptions,
-        };
-        let (root, _) = this.pages.current();
-        this.load_albums(root, cx);
-        this
+        }
     }
 
-    pub fn sign_out(&mut self, cx: &mut Context<Self>) {
-        self.covers.clear(cx);
-        cx.emit(LibraryEvent::SignOut);
+    pub fn shows_queue(&self) -> bool {
+        self.show_queue
+    }
+
+    pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.error = Some(error.into());
+        cx.notify();
+    }
+
+    fn is_current(&self, song: &Song) -> bool {
+        self.queue
+            .current()
+            .is_some_and(|entry| entry.song.id == song.id)
     }
 
     pub fn play_all(&mut self, songs: &[Arc<Song>], start: usize, cx: &mut Context<Self>) {
@@ -161,7 +147,7 @@ impl Library {
         }
     }
 
-    pub fn edit_queue(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Queue)) {
+    fn edit_queue(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Queue)) {
         edit(&mut self.queue);
         if self.next.is_some() && self.next != self.queue.following().map(|entry| entry.id) {
             self.request += 1;
@@ -171,7 +157,7 @@ impl Library {
         cx.notify();
     }
 
-    pub fn play(&mut self, id: u64, cx: &mut Context<Self>) {
+    fn play(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(entry) = self.queue.get(id).cloned() else {
             return;
         };
@@ -221,11 +207,11 @@ impl Library {
             && self.snapshot.track == self.queue.current().map(|entry| entry.id)
     }
 
-    pub fn is_playing(&self) -> bool {
+    fn is_playing(&self) -> bool {
         self.loading || (self.is_loaded() && !self.snapshot.finished && !self.player.is_paused())
     }
 
-    pub fn position(&self) -> Duration {
+    fn position(&self) -> Duration {
         if self.is_loaded() {
             self.snapshot.position
         } else {
@@ -233,7 +219,7 @@ impl Library {
         }
     }
 
-    pub fn toggle(&mut self, cx: &mut Context<Self>) {
+    fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;
         }
@@ -245,7 +231,7 @@ impl Library {
         }
     }
 
-    pub fn previous(&mut self, cx: &mut Context<Self>) {
+    fn previous(&mut self, cx: &mut Context<Self>) {
         let target = match self.queue.previous() {
             Some(entry) if self.position() < RESTART_AFTER => Some(entry.id),
             _ => self.queue.current().map(|entry| entry.id),
@@ -255,7 +241,7 @@ impl Library {
         }
     }
 
-    pub fn skip(&mut self, cx: &mut Context<Self>) {
+    fn skip(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.queue.following().map(|entry| entry.id) {
             self.play(id, cx);
         }
@@ -348,75 +334,5 @@ impl Library {
                 None => this.next_failed = true,
             });
         }
-    }
-
-    pub fn cover(&mut self, id: Option<&str>, size: Pixels, cx: &mut Context<Self>) -> Div {
-        let image = id.and_then(|id| self.covers.get(id, &self.subsonic, cx));
-        div()
-            .flex_none()
-            .size(size)
-            .rounded(px(6.))
-            .overflow_hidden()
-            .bg(cx.theme().muted)
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(image.is_none(), |cover| {
-                cover.child(
-                    Icon::new(IconName::Music)
-                        .size(size * 0.3)
-                        .text_color(cx.theme().muted_foreground.opacity(0.5)),
-                )
-            })
-            .when_some(image, |cover, image| {
-                cover.child(
-                    img(ImageSource::Render(image))
-                        .size_full()
-                        .rounded(px(6.))
-                        .object_fit(ObjectFit::Cover),
-                )
-            })
-    }
-}
-
-impl Render for Library {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut width = window.viewport_size().width - SIDEBAR_WIDTH;
-        if self.show_queue {
-            width -= crate::playing::QUEUE_WIDTH;
-        }
-        let page = match self.pages.current() {
-            (id, Page::Albums(_)) => self.album_grid(id, width, cx),
-            (id, Page::Album(_)) => self.album_page(id, cx),
-            (_, Page::Search(_)) => self.search_results(width, cx),
-        };
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.sidebar(cx))
-                    .child(div().flex_1().min_w_0().h_full().child(page))
-                    .when(self.show_queue, |row| row.child(self.queue_panel(cx))),
-            )
-            .child(self.player_bar(cx))
-    }
-}
-
-pub fn clock(duration: Duration) -> String {
-    let seconds = duration.as_secs();
-    if seconds >= 3600 {
-        format!(
-            "{}:{:02}:{:02}",
-            seconds / 3600,
-            seconds / 60 % 60,
-            seconds % 60
-        )
-    } else {
-        format!("{}:{:02}", seconds / 60, seconds % 60)
     }
 }

@@ -1,4 +1,4 @@
-use crate::remote::Handle;
+use super::remote::Handle;
 
 const SCAN: usize = 4096;
 

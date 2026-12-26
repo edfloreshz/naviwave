@@ -1,0 +1,263 @@
+mod pages;
+mod sidebar;
+
+use gpui_kit::{
+    assets::IconName,
+    component::{
+        Sizable as _,
+        button::{Button, ButtonVariants as _},
+        input::{InputEvent, InputState},
+    },
+    *,
+};
+
+use super::{
+    albums::{AlbumGrid, AlbumPage, OpenAlbum},
+    covers::Covers,
+    playback::{Playback, QUEUE_WIDTH, VolumeChanged},
+    search::{SearchEvent, SearchPage},
+};
+use crate::{
+    audio::Player,
+    config::Account,
+    subsonic::{Album, AlbumOrder, AlbumSource, Server, Subsonic},
+    ui::MARGIN,
+};
+use pages::{OpenPage, Page};
+use sidebar::SIDEBAR_WIDTH;
+
+pub enum LibraryEvent {
+    SignOut,
+    Volume(f32),
+}
+
+pub struct Library {
+    subsonic: Subsonic,
+    account: Account,
+    host: SharedString,
+    covers: Entity<Covers>,
+    playback: Entity<Playback>,
+    search: Entity<InputState>,
+    order: AlbumOrder,
+    root: OpenPage,
+    stack: Vec<OpenPage>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl EventEmitter<LibraryEvent> for Library {}
+
+impl Library {
+    pub fn new(
+        subsonic: Subsonic,
+        player: Player,
+        account: Account,
+        volume: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let covers = cx.new(|_| Covers::new(subsonic.clone()));
+        let playback = cx
+            .new(|cx| Playback::new(subsonic.clone(), covers.clone(), player, volume, window, cx));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let subscriptions = [
+            cx.subscribe(&search, |this, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.search_changed(cx);
+                }
+            }),
+            cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
+                cx.emit(LibraryEvent::Volume(*volume));
+            }),
+        ];
+        let order = AlbumOrder::default();
+        let root = album_grid(AlbumSource::Library(order), &subsonic, &covers, cx);
+
+        Self {
+            subsonic,
+            host: Server::from_url(&account.url).host().into(),
+            account,
+            covers,
+            playback,
+            search,
+            order,
+            root,
+            stack: Vec::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.playback
+            .update(cx, |playback, cx| playback.show_error(error, cx));
+    }
+
+    fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.covers.update(cx, |covers, cx| covers.clear(cx));
+        cx.emit(LibraryEvent::SignOut);
+    }
+
+    fn show_albums(&mut self, order: AlbumOrder, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+        if self.order != order || self.stack.is_empty() {
+            self.order = order;
+            self.root = album_grid(
+                AlbumSource::Library(order),
+                &self.subsonic,
+                &self.covers,
+                cx,
+            );
+        }
+        self.stack.clear();
+        cx.notify();
+    }
+
+    fn open_albums(&mut self, source: AlbumSource, cx: &mut Context<Self>) {
+        let page = album_grid(source, &self.subsonic, &self.covers, cx);
+        self.stack.push(page);
+        cx.notify();
+    }
+
+    fn open_album(&mut self, album: Album, cx: &mut Context<Self>) {
+        let page = cx.new(|cx| {
+            AlbumPage::new(
+                album,
+                self.subsonic.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+                cx,
+            )
+        });
+        self.stack.push(OpenPage {
+            page: Page::Album(page),
+            _subscription: None,
+        });
+        cx.notify();
+    }
+
+    fn search_changed(&mut self, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value().trim().to_owned();
+        let open = match self.stack.first().map(|open| &open.page) {
+            Some(Page::Search(page)) => Some(page.clone()),
+            _ => None,
+        };
+        cx.notify();
+        if query.is_empty() {
+            if open.is_some() {
+                self.stack.clear();
+            }
+            return;
+        }
+        let page = match open {
+            Some(page) => {
+                self.stack.truncate(1);
+                page
+            }
+            None => {
+                self.stack.clear();
+                self.open_search(cx)
+            }
+        };
+        page.update(cx, |page, cx| page.search(query, cx));
+    }
+
+    fn open_search(&mut self, cx: &mut Context<Self>) -> Entity<SearchPage> {
+        let page = cx.new(|_| {
+            SearchPage::new(
+                self.subsonic.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+            )
+        });
+        let subscription = cx.subscribe(&page, |this, _, event, cx| match event {
+            SearchEvent::OpenAlbum(album) => this.open_album(album.clone(), cx),
+            SearchEvent::OpenArtist(artist) => {
+                this.open_albums(AlbumSource::Artist(artist.clone()), cx);
+            }
+        });
+        self.stack.push(OpenPage {
+            page: Page::Search(page.clone()),
+            _subscription: Some(subscription),
+        });
+        page
+    }
+
+    fn back_button(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (current, below) = self.stack.split_last()?;
+        if matches!(current.page, Page::Search(_)) {
+            return None;
+        }
+        let previous = below.last().unwrap_or(&self.root);
+        Some(
+            div().flex().px(MARGIN).pt_4().child(
+                Button::new("back")
+                    .icon(IconName::ArrowLeft)
+                    .label(previous.page.title(cx))
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stack.pop();
+                        cx.notify();
+                    })),
+            ),
+        )
+    }
+}
+
+impl Render for Library {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let show_queue = self.playback.read(cx).shows_queue();
+        let mut width = window.viewport_size().width - SIDEBAR_WIDTH;
+        if show_queue {
+            width -= QUEUE_WIDTH;
+        }
+        let page = &self.stack.last().unwrap_or(&self.root).page;
+        let page_id = page.id();
+        let page = page.view(width, cx);
+        let queue = show_queue.then(|| {
+            self.playback
+                .update(cx, |playback, cx| playback.queue_panel(cx))
+        });
+        let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.sidebar(cx))
+                    .child(
+                        div()
+                            .id(("page", page_id))
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .children(self.back_button(cx))
+                            .child(div().flex_1().min_h_0().child(page)),
+                    )
+                    .children(queue),
+            )
+            .child(bar)
+    }
+}
+
+fn album_grid(
+    source: AlbumSource,
+    subsonic: &Subsonic,
+    covers: &Entity<Covers>,
+    cx: &mut Context<Library>,
+) -> OpenPage {
+    let page = cx.new(|cx| AlbumGrid::new(source, subsonic.clone(), covers.clone(), cx));
+    let subscription = cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
+        this.open_album(album.clone(), cx);
+    });
+    OpenPage {
+        page: Page::Albums(page),
+        _subscription: Some(subscription),
+    }
+}

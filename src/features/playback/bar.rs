@@ -1,44 +1,21 @@
-use std::{ops::Range, time::Duration};
+use std::time::Duration;
 
 use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        scroll::ScrollableElement as _,
         slider::Slider,
     },
     prelude::FluentBuilder as _,
     *,
 };
 
-use crate::library::{Library, clock};
+use super::Playback;
+use crate::{features::covers::cover, ui::clock};
 
-pub const QUEUE_WIDTH: Pixels = px(300.);
-
-#[derive(Clone)]
-struct DraggedEntry {
-    id: u64,
-    title: SharedString,
-}
-
-impl Render for DraggedEntry {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_3()
-            .py_2()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .text_sm()
-            .child(self.title.clone())
-    }
-}
-
-impl Library {
-    pub fn player_bar(&mut self, cx: &mut Context<Self>) -> Div {
+impl Playback {
+    pub fn bar(&mut self, cx: &mut Context<Self>) -> Div {
         let song = self.queue.current().map(|entry| entry.song.clone());
         let duration = song.as_ref().map_or(Duration::ZERO, |song| song.duration);
         let idle = song.is_none();
@@ -49,8 +26,8 @@ impl Library {
             (IconName::Play, "Play")
         };
         let muted = cx.theme().muted_foreground;
-        let cover = song.as_ref().and_then(|song| song.cover.clone());
-        let cover = self.cover(cover.as_deref(), px(48.), cx);
+        let cover_id = song.as_ref().and_then(|song| song.cover.as_deref());
+        let cover = cover(&self.covers, cover_id, px(48.), cx);
 
         div()
             .flex()
@@ -205,141 +182,5 @@ impl Library {
                             ),
                     ),
             )
-    }
-
-    pub fn queue_panel(&mut self, cx: &mut Context<Self>) -> Div {
-        let count = self.queue.entries().len();
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(QUEUE_WIDTH)
-            .h_full()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
-                    .py_3()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Queue"))
-                    .child(
-                        Button::new("clear-queue")
-                            .label("Clear")
-                            .ghost()
-                            .small()
-                            .tooltip("Remove everything after the current song")
-                            .disabled(self.queue.following().is_none())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.edit_queue(cx, |queue| queue.clear_upcoming());
-                            })),
-                    ),
-            )
-            .child(if count == 0 {
-                div()
-                    .p_4()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Songs you play or add will show up here.")
-            } else {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        uniform_list("queue", count, cx.processor(Self::queue_rows))
-                            .size_full()
-                            .track_scroll(&self.queue_scroll),
-                    )
-                    .vertical_scrollbar(&self.queue_scroll)
-            })
-    }
-
-    fn queue_rows(
-        &mut self,
-        range: Range<usize>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
-        let current = self.queue.current().map(|entry| entry.id);
-        let muted = cx.theme().muted_foreground;
-        let hover = cx.theme().list_hover;
-        let target = cx.theme().primary;
-        range
-            .filter_map(|index| Some((index, self.queue.entries().get(index)?)))
-            .map(|(index, entry)| {
-                let id = entry.id;
-                let active = current == Some(id);
-                let group = SharedString::from(format!("queue-{id}"));
-                let dragged = DraggedEntry {
-                    id,
-                    title: entry.song.title.clone().into(),
-                };
-                div()
-                    .id(("queue", id))
-                    .group(group.clone())
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .w_full()
-                    .h(px(48.))
-                    .px_4()
-                    .border_t_2()
-                    .border_color(transparent_black())
-                    .cursor_pointer()
-                    .hover(move |row| row.bg(hover))
-                    .when(active, |row| row.bg(cx.theme().list_active))
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(id, cx)))
-                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                    .drag_over::<DraggedEntry>(move |row, _, _, _| row.border_color(target))
-                    .on_drop(cx.listener(move |this, dragged: &DraggedEntry, _, cx| {
-                        this.edit_queue(cx, |queue| queue.move_to(dragged.id, index));
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .when(active, |title| title.font_weight(FontWeight::SEMIBOLD))
-                                    .child(entry.song.title.clone()),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(entry.song.artist.clone()),
-                            ),
-                    )
-                    .when(!active, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .opacity(0.)
-                                .group_hover(group, |button| button.opacity(1.))
-                                .child(
-                                    Button::new("remove")
-                                        .icon(IconName::X)
-                                        .ghost()
-                                        .xsmall()
-                                        .tooltip("Remove from queue")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.edit_queue(cx, |queue| queue.remove(id));
-                                        })),
-                                ),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(clock(entry.song.duration)),
-                    )
-            })
-            .collect()
     }
 }

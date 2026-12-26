@@ -7,17 +7,27 @@ use gpui_kit::{
     *,
 };
 
+use super::{
+    albums::{GAP, album_card, columns},
+    covers::{Covers, cover},
+    playback::{Playback, song_row},
+};
 use crate::{
-    browse::{GAP, MARGIN, columns, heading, message},
-    library::Library,
-    pages::Page,
-    subsonic::{AlbumSource, SearchResults},
+    subsonic::{Album, Artist, SearchResults, Subsonic},
+    ui::{MARGIN, heading, message},
 };
 
 const TYPING_PAUSE: Duration = Duration::from_millis(250);
 
-#[derive(Default)]
+pub enum SearchEvent {
+    OpenAlbum(Album),
+    OpenArtist(Artist),
+}
+
 pub struct SearchPage {
+    subsonic: Subsonic,
+    covers: Entity<Covers>,
+    playback: Entity<Playback>,
     query: String,
     version: usize,
     results: Option<(String, SearchResults)>,
@@ -25,79 +35,64 @@ pub struct SearchPage {
     scroll: ScrollHandle,
 }
 
-impl Library {
-    pub fn search_changed(&mut self, cx: &mut Context<Self>) {
-        let query = self.search.read(cx).value().trim().to_owned();
-        cx.notify();
-        if query.is_empty() {
-            if self.pages.search().is_some() {
-                self.pages.keep(0);
-            }
-            return;
+impl EventEmitter<SearchEvent> for SearchPage {}
+
+impl SearchPage {
+    pub fn new(subsonic: Subsonic, covers: Entity<Covers>, playback: Entity<Playback>) -> Self {
+        Self {
+            subsonic,
+            covers,
+            playback,
+            query: String::new(),
+            version: 0,
+            results: None,
+            error: None,
+            scroll: ScrollHandle::new(),
         }
-        if self.pages.search().is_some() {
-            self.pages.keep(1);
-        } else {
-            self.pages.keep(0);
-            self.pages.push(Page::Search(SearchPage::default()));
-        }
-        self.run_search(query, TYPING_PAUSE, cx);
     }
 
-    fn run_search(&mut self, query: String, delay: Duration, cx: &mut Context<Self>) {
-        let Some((id, page)) = self.pages.search() else {
-            return;
-        };
-        if page.query == query && page.error.is_none() {
-            return;
+    pub fn search(&mut self, query: String, cx: &mut Context<Self>) {
+        if self.query != query || self.error.is_some() {
+            self.run(query, TYPING_PAUSE, cx);
         }
-        page.query = query.clone();
-        page.error = None;
-        page.version += 1;
-        let version = page.version;
+    }
+
+    fn run(&mut self, query: String, delay: Duration, cx: &mut Context<Self>) {
+        self.query = query.clone();
+        self.error = None;
+        self.version += 1;
+        let version = self.version;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let results = this.update(cx, |this, _| {
-                this.search_page(id, version)
-                    .is_some()
-                    .then(|| this.subsonic.search(&query))
-            })?;
-            let Some(results) = results else {
-                return Ok(());
+            let Ok(Some(results)) = this.update(cx, |this, _| {
+                (this.version == version).then(|| this.subsonic.search(&query))
+            }) else {
+                return;
             };
             let results = results.await;
             this.update(cx, |this, cx| {
-                let Some(page) = this.search_page(id, version) else {
+                if this.version != version {
                     return;
-                };
+                }
                 match results {
                     Ok(results) => {
-                        page.results = Some((query, results));
-                        page.scroll.set_offset(Point::default());
+                        this.results = Some((query, results));
+                        this.scroll.set_offset(Point::default());
                     }
-                    Err(error) => page.error = Some(error.to_string().into()),
+                    Err(error) => this.error = Some(error.to_string().into()),
                 }
                 cx.notify();
             })
+            .ok();
         })
-        .detach_and_log_err(cx);
+        .detach();
         cx.notify();
     }
 
-    fn search_page(&mut self, id: u64, version: usize) -> Option<&mut SearchPage> {
-        self.pages
-            .search()
-            .filter(|(page_id, page)| *page_id == id && page.version == version)
-            .map(|(_, page)| page)
-    }
-
-    pub fn search_results(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
-        let Some((id, page)) = self.pages.search() else {
-            return div();
-        };
-        let error = page.error.clone();
-        let results = page.results.clone();
-        let scroll = page.scroll.clone();
+    pub fn view(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
+        let error = self.error.clone();
+        let results = self.results.clone();
+        let scroll = self.scroll.clone();
         let muted = cx.theme().muted_foreground;
         let view = div()
             .flex()
@@ -109,8 +104,7 @@ impl Library {
             return view.child(
                 message(error).child(Button::new("retry-search").label("Try again").on_click(
                     cx.listener(|this, _, _, cx| {
-                        let query = this.pages.search().map(|(_, page)| page.query.clone());
-                        this.run_search(query.unwrap_or_default(), Duration::ZERO, cx);
+                        this.run(this.query.clone(), Duration::ZERO, cx);
                     }),
                 )),
             );
@@ -129,17 +123,25 @@ impl Library {
             .into_iter()
             .take(columns * 2)
             .enumerate()
-            .map(|(index, album)| self.album_card(index, album, cell, cx))
+            .map(|(index, album)| {
+                album_card(index, &album, cell, &self.covers, cx).on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(SearchEvent::OpenAlbum(album.clone()))),
+                )
+            })
             .collect();
         let rows: Vec<_> = songs
             .iter()
             .enumerate()
             .map(|(index, song)| {
-                let cover = self.cover(song.cover.as_deref(), px(32.), cx);
+                let cover = cover(&self.covers, song.cover.as_deref(), px(32.), cx);
                 let detail = format!("{} — {}", song.artist, song.album);
                 let songs = songs.clone();
-                self.song_row(index, song, cover, Some(detail), cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play_all(&songs, index, cx)))
+                song_row(index, song, cover, Some(detail), &self.playback, cx).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.playback
+                            .update(cx, |playback, cx| playback.play_all(&songs, index, cx));
+                    }),
+                )
             })
             .collect();
 
@@ -149,7 +151,7 @@ impl Library {
                 .min_h_0()
                 .child(
                     div()
-                        .id(("search-results", id))
+                        .id("search-results")
                         .size_full()
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
@@ -168,13 +170,10 @@ impl Library {
                                                         .icon(IconName::User)
                                                         .label(artist.name.clone())
                                                         .on_click(cx.listener(
-                                                            move |this, _, _, cx| {
-                                                                this.open_albums(
-                                                                    AlbumSource::Artist(
-                                                                        artist.clone(),
-                                                                    ),
-                                                                    cx,
-                                                                );
+                                                            move |_, _, _, cx| {
+                                                                cx.emit(SearchEvent::OpenArtist(
+                                                                    artist.clone(),
+                                                                ));
                                                             },
                                                         ))
                                                 },

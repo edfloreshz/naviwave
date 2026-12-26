@@ -147,6 +147,18 @@ impl AlbumPage {
                                             })),
                                     )
                                     .child(
+                                        Button::new("shuffle-album")
+                                            .icon(IconName::Shuffle)
+                                            .label("Shuffle")
+                                            .disabled(count == 0)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let songs = this.songs();
+                                                this.playback.update(cx, |playback, cx| {
+                                                    playback.shuffle_all(&songs, cx)
+                                                });
+                                            })),
+                                    )
+                                    .child(
                                         Button::new("queue-album")
                                             .icon(IconName::ListPlus)
                                             .label("Add to queue")

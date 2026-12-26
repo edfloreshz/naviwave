@@ -189,6 +189,11 @@ impl Playback {
         }
     }
 
+    pub fn shuffle_all(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
+        self.queue.set_shuffled(true);
+        self.play_all(songs, None, cx);
+    }
+
     pub fn enqueue(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
         let idle = self.queue.current().is_none();
         self.edit_queue(cx, |queue| queue.append(songs));

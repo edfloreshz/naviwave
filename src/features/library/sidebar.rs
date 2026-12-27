@@ -14,7 +14,7 @@ use crate::subsonic::AlbumOrder;
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 
-const SECTIONS: [Section; 7] = [
+pub const SECTIONS: [Section; 7] = [
     Section::Albums(AlbumOrder::Name),
     Section::Artists,
     Section::Songs,

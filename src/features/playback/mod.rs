@@ -1,4 +1,5 @@
 mod bar;
+mod commands;
 mod controls;
 mod plays;
 mod queue;
@@ -25,10 +26,12 @@ use crate::{
 };
 use controls::Controls;
 use plays::{Plays, counts_after};
-use queue::{Entry, Queue, Repeat};
+use queue::{Entry, Queue};
 use saved::Place;
 
+pub use commands::Status;
 pub use plays::PlaysReported;
+pub use queue::Repeat;
 pub use queue_panel::QUEUE_WIDTH;
 pub use song_row::song_row;
 
@@ -265,14 +268,19 @@ impl Playback {
     }
 
     fn cycle_repeat(&mut self, cx: &mut Context<Self>) {
-        if self.is_finished() {
-            self.player.set_paused(true);
-        }
-        self.repeat = match self.repeat {
+        let next = match self.repeat {
             Repeat::Off => Repeat::All,
             Repeat::All => Repeat::One,
             Repeat::One => Repeat::Off,
         };
+        self.set_repeat(next, cx);
+    }
+
+    pub fn set_repeat(&mut self, repeat: Repeat, cx: &mut Context<Self>) {
+        if self.is_finished() {
+            self.player.set_paused(true);
+        }
+        self.repeat = repeat;
         self.edit_queue(cx, |_| {});
     }
 
@@ -353,7 +361,7 @@ impl Playback {
         }
     }
 
-    fn toggle(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;
         }
@@ -371,7 +379,7 @@ impl Playback {
         }
     }
 
-    fn previous(&mut self, cx: &mut Context<Self>) {
+    pub fn previous(&mut self, cx: &mut Context<Self>) {
         let target = match self.queue.previous(self.wraps()) {
             Some(entry) if self.position() < RESTART_AFTER => Some(entry.id),
             _ => self.queue.current().map(|entry| entry.id),
@@ -381,7 +389,7 @@ impl Playback {
         }
     }
 
-    fn skip(&mut self, cx: &mut Context<Self>) {
+    pub fn skip(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.queue.following(self.wraps()).map(|entry| entry.id) {
             self.play(id, cx);
         }

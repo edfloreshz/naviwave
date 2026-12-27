@@ -14,6 +14,7 @@ use crate::{
         library::{Library, LibraryEvent},
         welcome::{Connected, Welcome},
     },
+    menu,
     subsonic::Subsonic,
 };
 
@@ -55,6 +56,7 @@ impl Shell {
             this.connected(event, window, cx)
         });
         self.screen = Screen::Welcome(view, subscription);
+        menu::show(Default::default(), cx);
         cx.notify();
     }
 

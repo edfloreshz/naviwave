@@ -1,4 +1,5 @@
 mod pages;
+mod shortcuts;
 mod sidebar;
 
 use gpui_kit::{
@@ -17,7 +18,7 @@ use super::{
     catalog::{Catalog, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
-    playback::{Playback, PlaysReported, QUEUE_WIDTH, VolumeChanged},
+    playback::{Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
     search::{SearchEvent, SearchPage},
     songs::SongsPage,
 };
@@ -28,8 +29,11 @@ use crate::{
     subsonic::{Album, AlbumOrder, AlbumSource, Artist, Server, Subsonic},
     ui::MARGIN,
 };
-use pages::{OpenPage, Page, Section};
+use pages::{OpenPage, Page};
 use sidebar::SIDEBAR_WIDTH;
+
+pub use pages::Section;
+pub use sidebar::SECTIONS;
 
 pub enum LibraryEvent {
     SignOut,
@@ -49,7 +53,9 @@ pub struct Library {
     section: Section,
     root: OpenPage,
     stack: Vec<OpenPage>,
-    _subscriptions: [Subscription; 5],
+    focus: FocusHandle,
+    menu: Option<Status>,
+    _subscriptions: [Subscription; 6],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -81,11 +87,12 @@ impl Library {
         let favourites = playback.read(cx).favourites().clone();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
-            cx.subscribe(&search, |this, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.search_changed(cx);
-                }
+            cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
+                InputEvent::Change => this.search_changed(cx),
+                InputEvent::PressEnter { .. } => this.focus.focus(window, cx),
+                _ => {}
             }),
+            cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
             cx.subscribe(&catalog, |this, _, Rejected(error), cx| {
                 this.covers.update(cx, |covers, cx| covers.clear(cx));
                 cx.emit(LibraryEvent::Rejected(error.clone()));
@@ -100,6 +107,8 @@ impl Library {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
         ];
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
         let order = AlbumOrder::default();
         let root = album_grid(
             AlbumSource::Library(order),
@@ -122,6 +131,8 @@ impl Library {
             section: Section::Albums(order),
             root,
             stack: Vec::new(),
+            focus,
+            menu: None,
             _subscriptions: subscriptions,
         }
     }
@@ -146,6 +157,7 @@ impl Library {
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
+        self.focus.focus(window, cx);
         if self.section != section || self.stack.is_empty() {
             self.section = section;
             self.root = match section {
@@ -295,6 +307,15 @@ impl Library {
         page
     }
 
+    fn back(&mut self, cx: &mut Context<Self>) {
+        let searching =
+            matches!(self.stack.last(), Some(open) if matches!(open.page, Page::Search(_)));
+        if !searching {
+            self.stack.pop();
+            cx.notify();
+        }
+    }
+
     fn back_button(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (current, below) = self.stack.split_last()?;
         if matches!(current.page, Page::Search(_)) {
@@ -308,10 +329,7 @@ impl Library {
                     .label(previous.page.title(cx))
                     .ghost()
                     .small()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.stack.pop();
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
             ),
         )
     }
@@ -319,6 +337,7 @@ impl Library {
 
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_menu(cx);
         let show_queue = self.playback.read(cx).shows_queue();
         let mut width = window.viewport_size().width - SIDEBAR_WIDTH;
         if show_queue {
@@ -332,7 +351,7 @@ impl Render for Library {
                 .update(cx, |playback, cx| playback.queue_panel(cx))
         });
         let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
-        div()
+        self.with_shortcuts(div(), cx)
             .flex()
             .flex_col()
             .size_full()

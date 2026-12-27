@@ -1,0 +1,165 @@
+use gpui_kit::{
+    component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
+    *,
+};
+
+use crate::features::{
+    library::{SECTIONS, Section},
+    playback::{Repeat, Status},
+};
+
+pub const LIBRARY: &str = "Library";
+const LIBRARY_NOT_TYPING: &str = "Library && !Input";
+
+actions!(
+    naviui,
+    [
+        Quit,
+        Hide,
+        HideOthers,
+        ShowAll,
+        CloseWindow,
+        Minimise,
+        Zoom,
+        FullScreen,
+        Search,
+        Back,
+        ToggleQueue,
+        TogglePlayback,
+        NextSong,
+        PreviousSong,
+        SkipForward,
+        SkipBackward,
+        VolumeUp,
+        VolumeDown,
+        ToggleShuffle,
+        ToggleFavourite,
+    ]
+);
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = naviui, no_json)]
+pub struct Show(pub Section);
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = naviui, no_json)]
+pub struct SetRepeat(pub Repeat);
+
+pub fn init(cx: &mut App) {
+    let library = Some(LIBRARY);
+    bind("secondary-q", Quit, None, cx);
+    bind("secondary-w", CloseWindow, None, cx);
+    bind("secondary-f", Search, library, cx);
+    bind("secondary-[", Back, library, cx);
+    bind("alt-secondary-u", ToggleQueue, library, cx);
+    bind("space", TogglePlayback, Some(LIBRARY_NOT_TYPING), cx);
+    bind("secondary-right", NextSong, library, cx);
+    bind("secondary-left", PreviousSong, library, cx);
+    bind("alt-secondary-right", SkipForward, library, cx);
+    bind("alt-secondary-left", SkipBackward, library, cx);
+    bind("secondary-up", VolumeUp, library, cx);
+    bind("secondary-down", VolumeDown, library, cx);
+    bind("secondary-s", ToggleShuffle, library, cx);
+    bind("secondary-d", ToggleFavourite, library, cx);
+    for (section, number) in SECTIONS.into_iter().zip(1..) {
+        bind(&format!("secondary-{number}"), Show(section), library, cx);
+    }
+    if cfg!(target_os = "macos") {
+        bind("cmd-h", Hide, None, cx);
+        bind("alt-cmd-h", HideOthers, None, cx);
+        bind("cmd-m", Minimise, None, cx);
+        bind("ctrl-cmd-f", FullScreen, None, cx);
+    }
+
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &CloseWindow, cx| on_window(cx, |window| window.remove_window()));
+    cx.on_action(|_: &Minimise, cx| on_window(cx, |window| window.minimize_window()));
+    cx.on_action(|_: &Zoom, cx| on_window(cx, |window| window.zoom_window()));
+    cx.on_action(|_: &FullScreen, cx| on_window(cx, |window| window.toggle_fullscreen()));
+}
+
+fn bind(keys: &str, action: impl Action, context: Option<&str>, cx: &mut App) {
+    let context = context.map(|context| {
+        KeyBindingContextPredicate::parse(context)
+            .expect("shortcut contexts are valid")
+            .into()
+    });
+    let binding = KeyBinding::load(keys, Box::new(action), context, false, None, cx)
+        .expect("shortcut keys are valid");
+    cx.bind_keys([binding]);
+}
+
+fn on_window(cx: &mut App, act: impl FnOnce(&mut Window) + 'static) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.active_window() {
+            window.update(cx, |_, window, _| act(window)).ok();
+        }
+    });
+}
+
+pub fn show(status: Status, cx: &App) {
+    let repeat = |name: &'static str, repeat| {
+        MenuItem::action(name, SetRepeat(repeat)).checked(status.repeat == repeat)
+    };
+    let sections = SECTIONS.map(|section| MenuItem::action(section.title(), Show(section)));
+    cx.set_menus([
+        Menu::new("naviui").items([
+            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::separator(),
+            MenuItem::action("Hide naviui", Hide),
+            MenuItem::action("Hide Others", HideOthers),
+            MenuItem::action("Show All", ShowAll),
+            MenuItem::separator(),
+            MenuItem::action("Quit naviui", Quit),
+        ]),
+        Menu::new("Edit").items([
+            MenuItem::os_action("Undo", Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action("Cut", Cut, OsAction::Cut),
+            MenuItem::os_action("Copy", Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", Paste, OsAction::Paste),
+            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action("Search", Search),
+        ]),
+        Menu::new("View").items(sections.into_iter().chain([
+            MenuItem::separator(),
+            MenuItem::action("Back", Back),
+            MenuItem::action("Queue", ToggleQueue).checked(status.shows_queue),
+            MenuItem::separator(),
+            MenuItem::action("Full Screen", FullScreen),
+        ])),
+        Menu::new("Playback").items([
+            MenuItem::action(
+                if status.playing { "Pause" } else { "Play" },
+                TogglePlayback,
+            ),
+            MenuItem::action("Next Song", NextSong),
+            MenuItem::action("Previous Song", PreviousSong),
+            MenuItem::separator(),
+            MenuItem::action("Skip Forward 10 Seconds", SkipForward),
+            MenuItem::action("Skip Back 10 Seconds", SkipBackward),
+            MenuItem::separator(),
+            MenuItem::action("Increase Volume", VolumeUp),
+            MenuItem::action("Decrease Volume", VolumeDown),
+            MenuItem::separator(),
+            MenuItem::action("Shuffle", ToggleShuffle).checked(status.shuffled),
+            MenuItem::submenu(Menu::new("Repeat").items([
+                repeat("Off", Repeat::Off),
+                repeat("All", Repeat::All),
+                repeat("One Song", Repeat::One),
+            ])),
+            MenuItem::separator(),
+            MenuItem::action("Favourite Song", ToggleFavourite).checked(status.starred),
+        ]),
+        Menu::new("Window").items([
+            MenuItem::action("Minimise", Minimise),
+            MenuItem::action("Zoom", Zoom),
+            MenuItem::action("Close", CloseWindow),
+        ]),
+    ]);
+}

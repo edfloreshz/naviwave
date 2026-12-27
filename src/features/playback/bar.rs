@@ -140,8 +140,8 @@ impl Playback {
                                             } else {
                                                 "Shuffle: off"
                                             })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.set_shuffled(!shuffled, cx)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_shuffle(cx)
                                             })),
                                     )
                                     .child(
@@ -221,14 +221,7 @@ impl Playback {
                                     .small()
                                     .selected(self.show_queue)
                                     .tooltip("Queue")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_queue = !this.show_queue;
-                                        if let Some(index) = this.queue.position() {
-                                            this.queue_scroll
-                                                .scroll_to_item(index, ScrollStrategy::Top);
-                                        }
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_queue(cx))),
                             ),
                     ),
             )

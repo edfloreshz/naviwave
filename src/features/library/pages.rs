@@ -3,6 +3,7 @@ use gpui_kit::*;
 use crate::features::{
     albums::{AlbumGrid, AlbumPage},
     artists::ArtistsPage,
+    favourites::FavouritesPage,
     search::SearchPage,
     songs::SongsPage,
 };
@@ -14,6 +15,7 @@ pub enum Page {
     Album(Entity<AlbumPage>),
     Search(Entity<SearchPage>),
     Songs(Entity<SongsPage>),
+    Favourites(Entity<FavouritesPage>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -21,6 +23,7 @@ pub enum Section {
     Albums(AlbumOrder),
     Artists,
     Songs,
+    Favourites,
 }
 
 impl Section {
@@ -29,6 +32,7 @@ impl Section {
             Self::Albums(order) => order.title(),
             Self::Artists => "Artists",
             Self::Songs => "Songs",
+            Self::Favourites => "Favourites",
         }
     }
 }
@@ -46,6 +50,7 @@ impl Page {
             Self::Album(page) => page.entity_id(),
             Self::Search(page) => page.entity_id(),
             Self::Songs(page) => page.entity_id(),
+            Self::Favourites(page) => page.entity_id(),
         }
     }
 
@@ -56,6 +61,7 @@ impl Page {
             Self::Album(page) => page.read(cx).title().to_owned().into(),
             Self::Search(_) => "Search results".into(),
             Self::Songs(_) => Section::Songs.title().into(),
+            Self::Favourites(_) => Section::Favourites.title().into(),
         }
     }
 
@@ -66,6 +72,7 @@ impl Page {
             Self::Album(page) => page.update(cx, |page, cx| page.view(cx)),
             Self::Search(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Songs(page) => page.update(cx, |page, cx| page.view(cx)),
+            Self::Favourites(page) => page.update(cx, |page, cx| page.view(width, cx)),
         }
     }
 }

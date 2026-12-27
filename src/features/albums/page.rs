@@ -16,9 +16,10 @@ use crate::{
         artists::{OpenArtist, artist_handler, artist_links},
         catalog::Catalog,
         covers::{Covers, cover},
+        favourites::star_button,
         playback::{Playback, song_row},
     },
-    subsonic::{Album, Song, Subsonic},
+    subsonic::{Album, Favourite, Song, Subsonic},
     ui::{MARGIN, clock, message},
 };
 
@@ -106,6 +107,11 @@ impl AlbumPage {
         }
         let muted = cx.theme().muted_foreground;
         let open_artist = artist_handler(cx);
+        let star = star_button(
+            Favourite::Album(album.clone()),
+            self.playback.read(cx).favourites(),
+            cx,
+        );
 
         div()
             .flex()
@@ -173,7 +179,8 @@ impl AlbumPage {
                                                     playback.enqueue(&songs, cx)
                                                 });
                                             })),
-                                    ),
+                                    )
+                                    .child(star),
                             ),
                     ),
             )

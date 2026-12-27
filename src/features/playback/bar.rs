@@ -16,7 +16,9 @@ use crate::{
     features::{
         artists::{artist_handler, artist_links},
         covers::cover,
+        favourites::star_button,
     },
+    subsonic::Favourite,
     ui::clock,
 };
 
@@ -39,6 +41,9 @@ impl Playback {
         };
         let muted = cx.theme().muted_foreground;
         let open_artist = artist_handler(cx);
+        let star = song
+            .clone()
+            .map(|song| star_button(Favourite::Song(song), &self.favourites, cx).small());
         let cover_id = song.as_ref().and_then(|song| song.cover.as_deref());
         let cover = cover(&self.covers, cover_id, px(48.), cx);
 
@@ -86,22 +91,28 @@ impl Playback {
                             .w(px(220.))
                             .flex_none()
                             .when_some(song, |row, song| {
-                                row.child(cover).child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(song.title.clone()),
-                                        )
-                                        .child(
-                                            artist_links(&song.artist, &song.artists, &open_artist)
+                                row.child(cover)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(song.title.clone()),
+                                            )
+                                            .child(
+                                                artist_links(
+                                                    &song.artist,
+                                                    &song.artists,
+                                                    &open_artist,
+                                                )
                                                 .text_xs()
                                                 .text_color(muted),
-                                        ),
-                                )
+                                            ),
+                                    )
+                                    .children(star)
                             }),
                     )
                     .child(

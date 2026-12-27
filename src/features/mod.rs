@@ -2,6 +2,7 @@ pub mod albums;
 pub mod artists;
 pub mod catalog;
 pub mod covers;
+pub mod favourites;
 pub mod library;
 pub mod playback;
 pub mod search;

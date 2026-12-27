@@ -16,6 +16,7 @@ use super::{
     artists::{ArtistsPage, OpenArtist},
     catalog::{Catalog, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
+    favourites::{Favourites, FavouritesPage},
     playback::{Playback, PlaysReported, QUEUE_WIDTH, VolumeChanged},
     search::{SearchEvent, SearchPage},
     songs::SongsPage,
@@ -42,6 +43,7 @@ pub struct Library {
     host: SharedString,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
+    favourites: Entity<Favourites>,
     playback: Entity<Playback>,
     search: Entity<InputState>,
     section: Section,
@@ -76,6 +78,7 @@ impl Library {
                 cx,
             )
         });
+        let favourites = playback.read(cx).favourites().clone();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
             cx.subscribe(&search, |this, _, event, cx| {
@@ -103,6 +106,7 @@ impl Library {
             &subsonic,
             &catalog,
             &covers,
+            &favourites,
             cx,
         );
 
@@ -112,6 +116,7 @@ impl Library {
             account,
             catalog,
             covers,
+            favourites,
             playback,
             search,
             section: Section::Albums(order),
@@ -129,6 +134,8 @@ impl Library {
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.covers.update(cx, |covers, cx| covers.clear(cx));
         self.playback.update(cx, |playback, cx| playback.forget(cx));
+        self.favourites
+            .update(cx, |favourites, _| favourites.forget());
         if let Some(folder) = self.account.cache_folder() {
             cx.background_spawn(async move { store::remove(&folder) })
                 .detach();
@@ -147,10 +154,12 @@ impl Library {
                     &self.subsonic,
                     &self.catalog,
                     &self.covers,
+                    &self.favourites,
                     cx,
                 ),
                 Section::Artists => self.artists_page(cx),
                 Section::Songs => self.songs_page(cx),
+                Section::Favourites => self.favourites_page(cx),
             };
         }
         self.stack.clear();
@@ -177,17 +186,24 @@ impl Library {
                 cx,
             )
         });
-        let subscriptions = vec![
-            cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
-                this.open_album(album.clone(), cx);
-            }),
-            cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
-                this.open_artist(artist.clone(), cx);
-            }),
-        ];
         OpenPage {
-            page: Page::Songs(page),
-            _subscriptions: subscriptions,
+            page: Page::Songs(page.clone()),
+            _subscriptions: links(&page, cx),
+        }
+    }
+
+    fn favourites_page(&self, cx: &mut Context<Self>) -> OpenPage {
+        let page = cx.new(|cx| {
+            FavouritesPage::new(
+                self.favourites.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+                cx,
+            )
+        });
+        OpenPage {
+            page: Page::Favourites(page.clone()),
+            _subscriptions: links(&page, cx),
         }
     }
 
@@ -198,7 +214,14 @@ impl Library {
             return;
         }
         let source = AlbumSource::Artist(artist);
-        let page = album_grid(source, &self.subsonic, &self.catalog, &self.covers, cx);
+        let page = album_grid(
+            source,
+            &self.subsonic,
+            &self.catalog,
+            &self.covers,
+            &self.favourites,
+            cx,
+        );
         self.stack.push(page);
         cx.notify();
     }
@@ -341,6 +364,7 @@ fn album_grid(
     subsonic: &Subsonic,
     catalog: &Entity<Catalog>,
     covers: &Entity<Covers>,
+    favourites: &Entity<Favourites>,
     cx: &mut Context<Library>,
 ) -> OpenPage {
     let page = cx.new(|cx| {
@@ -349,19 +373,26 @@ fn album_grid(
             subsonic.clone(),
             catalog.clone(),
             covers.clone(),
+            favourites.clone(),
             cx,
         )
     });
-    let subscriptions = vec![
-        cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
+    OpenPage {
+        page: Page::Albums(page.clone()),
+        _subscriptions: links(&page, cx),
+    }
+}
+
+fn links<T>(page: &Entity<T>, cx: &mut Context<Library>) -> Vec<Subscription>
+where
+    T: EventEmitter<OpenAlbum> + EventEmitter<OpenArtist>,
+{
+    vec![
+        cx.subscribe(page, |this, _, OpenAlbum(album), cx| {
             this.open_album(album.clone(), cx);
         }),
-        cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
+        cx.subscribe(page, |this, _, OpenArtist(artist), cx| {
             this.open_artist(artist.clone(), cx);
         }),
-    ];
-    OpenPage {
-        page: Page::Albums(page),
-        _subscriptions: subscriptions,
-    }
+    ]
 }

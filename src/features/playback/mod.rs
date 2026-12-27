@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 use souvlaki::{MediaControlEvent, SeekDirection};
 
-use super::{artists::OpenArtist, covers::Covers};
+use super::{artists::OpenArtist, covers::Covers, favourites::Favourites};
 use crate::{
     audio::{Player, Snapshot, Source},
     subsonic::{Song, Subsonic},
@@ -48,6 +48,7 @@ struct Next {
 pub struct Playback {
     subsonic: Subsonic,
     covers: Entity<Covers>,
+    favourites: Entity<Favourites>,
     queue: Queue,
     show_queue: bool,
     queue_scroll: UniformListScrollHandle,
@@ -101,6 +102,7 @@ impl Playback {
         };
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
+        let favourites = cx.new(|cx| Favourites::new(subsonic.clone(), folder.clone(), cx));
         let plays = cx.new(|cx| Plays::new(subsonic.clone(), folder.clone(), cx));
         let subscriptions = [
             cx.subscribe(&plays, |_, _, _: &PlaysReported, cx| cx.emit(PlaysReported)),
@@ -159,6 +161,7 @@ impl Playback {
             snapshot: player.snapshot(),
             subsonic,
             covers,
+            favourites,
             queue,
             show_queue: false,
             queue_scroll: UniformListScrollHandle::new(),
@@ -186,6 +189,10 @@ impl Playback {
             controls,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn favourites(&self) -> &Entity<Favourites> {
+        &self.favourites
     }
 
     pub fn shows_queue(&self) -> bool {

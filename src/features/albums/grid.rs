@@ -12,8 +12,9 @@ use crate::{
         artists::{OpenArtist, artist_handler},
         catalog::{Catalog, PlaysChanged},
         covers::Covers,
+        favourites::{Favourites, star_button},
     },
-    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Subsonic},
+    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favourite, Subsonic},
     ui::{MARGIN, heading, message},
 };
 
@@ -33,6 +34,7 @@ pub struct AlbumGrid {
     subsonic: Subsonic,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
+    favourites: Entity<Favourites>,
     source: AlbumSource,
     albums: Vec<Album>,
     state: State,
@@ -55,6 +57,7 @@ impl AlbumGrid {
         subsonic: Subsonic,
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
+        favourites: Entity<Favourites>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -71,6 +74,7 @@ impl AlbumGrid {
             subsonic,
             catalog,
             covers,
+            favourites,
             source,
             albums: Vec::new(),
             state: State::Empty,
@@ -186,13 +190,27 @@ impl AlbumGrid {
             }
         };
         let title = self.source.title().to_owned();
+        let star = match &self.source {
+            AlbumSource::Artist(artist) => Some(star_button(
+                Favourite::Artist(artist.clone()),
+                &self.favourites,
+                cx,
+            )),
+            AlbumSource::Library(_) => None,
+        };
         let muted = cx.theme().muted_foreground;
 
         div()
             .flex()
             .flex_col()
             .size_full()
-            .child(heading(title))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(heading(title).pr_2())
+                    .children(star),
+            )
             .when(rows > 0, |page| {
                 page.child(
                     div()

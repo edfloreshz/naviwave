@@ -32,6 +32,53 @@ pub struct Contents {
     pub songs: Vec<Arc<Song>>,
 }
 
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Starred {
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub songs: Vec<Arc<Song>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Favourite {
+    Artist(Artist),
+    Album(Album),
+    Song(Arc<Song>),
+}
+
+impl Starred {
+    pub fn contains(&self, item: &Favourite) -> bool {
+        match item {
+            Favourite::Artist(artist) => self.artists.iter().any(|it| it.id == artist.id),
+            Favourite::Album(album) => self.albums.iter().any(|it| it.id == album.id),
+            Favourite::Song(song) => self.songs.iter().any(|it| it.id == song.id),
+        }
+    }
+
+    pub fn set(&mut self, item: &Favourite, starred: bool) {
+        match item {
+            Favourite::Artist(artist) => {
+                self.artists.retain(|it| it.id != artist.id);
+                if starred {
+                    self.artists.insert(0, artist.clone());
+                }
+            }
+            Favourite::Album(album) => {
+                self.albums.retain(|it| it.id != album.id);
+                if starred {
+                    self.albums.insert(0, album.clone());
+                }
+            }
+            Favourite::Song(song) => {
+                self.songs.retain(|it| it.id != song.id);
+                if starred {
+                    self.songs.insert(0, song.clone());
+                }
+            }
+        }
+    }
+}
+
 impl AlbumOrder {
     pub fn title(self) -> &'static str {
         match self {
@@ -63,7 +110,7 @@ pub struct Album {
     pub cover: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Song {
     pub id: String,
     pub title: String,

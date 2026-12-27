@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 use super::OpenArtist;
-use crate::subsonic::Artist;
+use crate::subsonic::{Artist, Song};
 
 const LATER_SHRINKS_FIRST: f32 = 1e5;
 
@@ -37,6 +37,17 @@ pub fn artist_links(display: &str, artists: &[Artist], open: &ArtistHandler) -> 
                     })
             }),
     )
+}
+
+pub fn song_credits(song: &Song, open: &ArtistHandler) -> Div {
+    let mut album = div().truncate().child(format!(" — {}", song.album));
+    album.style().flex_shrink = Some(LATER_SHRINKS_FIRST);
+    div()
+        .flex()
+        .min_w_0()
+        .overflow_hidden()
+        .child(artist_links(&song.artist, &song.artists, open))
+        .child(album)
 }
 
 fn pieces(display: &str, artists: &[Artist]) -> Vec<(String, Option<Artist>)> {

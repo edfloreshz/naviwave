@@ -11,8 +11,9 @@ use gpui_kit::{
 };
 
 use super::Playback;
+use crate::features::favourites::star_button;
 use crate::{
-    subsonic::Song,
+    subsonic::{Favourite, Song},
     ui::{MARGIN, clock},
 };
 
@@ -29,6 +30,9 @@ pub fn song_row(
     let hover = cx.theme().list_hover;
     let group = SharedString::from(format!("song-{index}"));
     let added = song.clone();
+    let favourites = playback.read(cx).favourites().clone();
+    let favourite = Favourite::Song(song.clone());
+    let starred = favourites.read(cx).contains(&favourite);
     let playback = playback.clone();
     div()
         .id(("song", index))
@@ -50,6 +54,16 @@ pub fn song_row(
         .when_some(detail, |row, detail| {
             row.child(detail.flex_1().text_color(muted))
         })
+        .child(
+            div()
+                .flex_none()
+                .when(!starred, |button| {
+                    button
+                        .opacity(0.)
+                        .group_hover(group.clone(), |button| button.opacity(1.))
+                })
+                .child(star_button(favourite, &favourites, cx).small()),
+        )
         .child(
             div()
                 .flex_none()

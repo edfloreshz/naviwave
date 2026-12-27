@@ -37,3 +37,12 @@ pub fn message(text: impl IntoElement) -> Div {
         .gap_3()
         .child(text)
 }
+
+pub fn section(title: &'static str) -> Div {
+    div().flex().flex_col().gap_3().child(
+        div()
+            .px(MARGIN)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(title),
+    )
+}

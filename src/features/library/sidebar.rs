@@ -14,10 +14,11 @@ use crate::subsonic::AlbumOrder;
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 
-const SECTIONS: [Section; 6] = [
+const SECTIONS: [Section; 7] = [
     Section::Albums(AlbumOrder::Name),
     Section::Artists,
     Section::Songs,
+    Section::Favourites,
     Section::Albums(AlbumOrder::Added),
     Section::Albums(AlbumOrder::Played),
     Section::Albums(AlbumOrder::MostPlayed),
@@ -90,6 +91,7 @@ fn icon(section: Section) -> IconName {
     match section {
         Section::Artists => IconName::MicVocal,
         Section::Songs => IconName::Music,
+        Section::Favourites => IconName::Star,
         Section::Albums(AlbumOrder::Name) => IconName::DiscAlbum,
         Section::Albums(AlbumOrder::Added) => IconName::CalendarPlus,
         Section::Albums(AlbumOrder::Played) => IconName::Clock,

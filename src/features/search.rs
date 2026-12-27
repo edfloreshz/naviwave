@@ -8,14 +8,14 @@ use gpui_kit::{
 
 use super::{
     albums::{GAP, album_card, columns},
-    artists::{ArtistHandler, artist_links},
+    artists::{ArtistHandler, song_credits},
     catalog::{Catalog, SearchResults},
     covers::{Covers, cover},
     playback::{Playback, song_row},
 };
 use crate::{
     subsonic::{Album, Artist},
-    ui::{MARGIN, heading, message},
+    ui::{MARGIN, heading, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -197,9 +197,7 @@ impl SearchPage {
             Row::Song(index) => {
                 let song = &results.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), px(32.), cx);
-                let artist = artist_links(&song.artist, &song.artists, &open_artist);
-                let album = div().truncate().child(format!(" — {}", song.album));
-                let detail = div().flex().min_w_0().child(artist).child(album);
+                let detail = song_credits(song, &open_artist);
                 song_row(index, song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .into_any_element()
@@ -214,13 +212,4 @@ impl SearchPage {
             });
         }
     }
-}
-
-fn section(title: &'static str) -> Div {
-    div().flex().flex_col().gap_3().child(
-        div()
-            .px(MARGIN)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(title),
-    )
 }

@@ -24,7 +24,7 @@ use crate::{
     config::Account,
 };
 
-pub use models::{Album, AlbumOrder, AlbumSource, Artist, Contents, Song};
+pub use models::{Album, AlbumOrder, AlbumSource, Artist, Contents, Favourite, Song, Starred};
 pub use problem::Problem;
 pub use server::{Server, find_server};
 
@@ -159,13 +159,63 @@ impl Subsonic {
         let client = self.client.clone();
         let song = song.to_owned();
         spawn(async move {
-            let report = async {
-                match client.scrobble(&song, Some(time), Some(true)).await {
-                    Err(Error::Api(error)) if !is_credentials(error.error_code()) => Ok(()),
-                    result => result,
+            let report =
+                async { skip_refusal(client.scrobble(&song, Some(time), Some(true)).await) };
+            request(report).await
+        })
+    }
+
+    pub fn starred(&self) -> impl Future<Output = Result<Starred>> + use<> {
+        let client = self.client.clone();
+        spawn(async move {
+            let mut found = request(client.get_starred2(None)).await?;
+            found.artist.sort_by(|a, b| b.starred.cmp(&a.starred));
+            found.album.sort_by(|a, b| b.starred.cmp(&a.starred));
+            found.song.sort_by(|a, b| b.starred.cmp(&a.starred));
+            Ok(Starred {
+                artists: found.artist.into_iter().map(Artist::from).collect(),
+                albums: found.album.into_iter().map(Album::from).collect(),
+                songs: found
+                    .song
+                    .into_iter()
+                    .map(Song::from)
+                    .map(Arc::new)
+                    .collect(),
+            })
+        })
+    }
+
+    pub fn set_starred(
+        &self,
+        item: &Favourite,
+        starred: bool,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        let client = self.client.clone();
+        let item = item.clone();
+        spawn(async move {
+            let (song, album, artist);
+            let (songs, albums, artists): (&[&str], &[&str], &[&str]) = match &item {
+                Favourite::Song(item) => {
+                    song = [item.id.as_str()];
+                    (&song, &[], &[])
+                }
+                Favourite::Album(item) => {
+                    album = [item.id.as_str()];
+                    (&[], &album, &[])
+                }
+                Favourite::Artist(item) => {
+                    artist = [item.id.as_str()];
+                    (&[], &[], &artist)
                 }
             };
-            request(report).await
+            let change = async {
+                skip_refusal(if starred {
+                    client.star(songs, albums, artists).await
+                } else {
+                    client.unstar(songs, albums, artists).await
+                })
+            };
+            request(change).await
         })
     }
 
@@ -283,6 +333,13 @@ async fn request<T>(call: impl Future<Output = Result<T, Error>>) -> Result<T> {
         .await
         .map_err(|_| Problem::Unreachable("The server took too long to answer."))?
         .map_err(describe)
+}
+
+fn skip_refusal(result: Result<(), Error>) -> Result<(), Error> {
+    match result {
+        Err(Error::Api(error)) if !is_credentials(error.error_code()) => Ok(()),
+        result => result,
+    }
 }
 
 fn is_credentials(code: Option<SubsonicErrorCode>) -> bool {

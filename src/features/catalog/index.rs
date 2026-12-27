@@ -42,7 +42,15 @@ struct Query {
 }
 
 impl Index {
-    pub fn new(contents: Contents) -> Self {
+    pub fn new(mut contents: Contents) -> Self {
+        let mut songs: Vec<_> = contents
+            .songs
+            .drain(..)
+            .map(|song| (Key::new(&song.title, &[&song.artist, &song.album]), song))
+            .collect();
+        songs.sort_by(|(a, _), (b, _)| a.text.split_at(a.name).cmp(&b.text.split_at(b.name)));
+        let (songs, sorted) = songs.into_iter().unzip();
+        contents.songs = sorted;
         Self {
             artists: contents
                 .artists
@@ -54,11 +62,7 @@ impl Index {
                 .iter()
                 .map(|album| Key::new(&album.name, &[&album.artist]))
                 .collect(),
-            songs: contents
-                .songs
-                .iter()
-                .map(|song| Key::new(&song.title, &[&song.artist, &song.album]))
-                .collect(),
+            songs,
             contents,
         }
     }
@@ -130,6 +134,15 @@ impl Index {
                 })
             })
             .collect()
+    }
+
+    pub fn album(&self, id: &str) -> Option<Album> {
+        let mut albums = self.contents.albums.iter();
+        albums.find(|album| album.id == id).cloned()
+    }
+
+    pub fn songs(&self) -> Vec<Arc<Song>> {
+        self.contents.songs.clone()
     }
 
     pub fn album_songs(&self, album: &str) -> Vec<Arc<Song>> {

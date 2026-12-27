@@ -5,4 +5,5 @@ pub mod covers;
 pub mod library;
 pub mod playback;
 pub mod search;
+pub mod songs;
 pub mod welcome;

@@ -95,6 +95,14 @@ impl Catalog {
         self.index.as_ref().map(Index::artists)
     }
 
+    pub fn album(&self, id: &str) -> Option<Album> {
+        self.index.as_ref()?.album(id)
+    }
+
+    pub fn songs(&self) -> Option<Vec<Arc<Song>>> {
+        self.index.as_ref().map(Index::songs)
+    }
+
     pub fn last_plays(&self, source: &AlbumSource) -> Option<Vec<Album>> {
         match source {
             AlbumSource::Library(AlbumOrder::Played) => self.plays.recent.clone(),

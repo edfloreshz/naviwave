@@ -204,6 +204,7 @@ impl Playback {
     }
 
     pub fn play_all(&mut self, songs: &[Arc<Song>], start: Option<usize>, cx: &mut Context<Self>) {
+        self.unsaved = true;
         if let Some(id) = self.queue.replace(songs, start) {
             self.play(id, cx);
         }
@@ -282,7 +283,6 @@ impl Playback {
             return;
         };
         self.queue.select(id);
-        self.unsaved = true;
         self.request += 1;
         self.next = None;
         self.dropped = None;
@@ -558,7 +558,6 @@ impl Playback {
             self.track = next.track;
             self.resume = Duration::ZERO;
             self.heard = Duration::ZERO;
-            self.unsaved = true;
             cx.notify();
         } else if playing == self.dropped {
             self.dropped = None;

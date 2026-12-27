@@ -18,6 +18,7 @@ use super::{
     covers::Covers,
     playback::{Playback, PlaysReported, QUEUE_WIDTH, VolumeChanged},
     search::{SearchEvent, SearchPage},
+    songs::SongsPage,
 };
 use crate::{
     audio::Player,
@@ -149,6 +150,7 @@ impl Library {
                     cx,
                 ),
                 Section::Artists => self.artists_page(cx),
+                Section::Songs => self.songs_page(cx),
             };
         }
         self.stack.clear();
@@ -163,6 +165,29 @@ impl Library {
         OpenPage {
             page: Page::Artists(page),
             _subscriptions: vec![subscription],
+        }
+    }
+
+    fn songs_page(&self, cx: &mut Context<Self>) -> OpenPage {
+        let page = cx.new(|cx| {
+            SongsPage::new(
+                self.catalog.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+                cx,
+            )
+        });
+        let subscriptions = vec![
+            cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
+                this.open_album(album.clone(), cx);
+            }),
+            cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
+                this.open_artist(artist.clone(), cx);
+            }),
+        ];
+        OpenPage {
+            page: Page::Songs(page),
+            _subscriptions: subscriptions,
         }
     }
 

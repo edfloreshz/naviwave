@@ -39,6 +39,7 @@ impl SavedCatalog {
 }
 
 pub struct Rejected(pub SharedString);
+pub struct PlaysChanged;
 
 pub struct Catalog {
     subsonic: Subsonic,
@@ -51,6 +52,7 @@ pub struct Catalog {
 }
 
 impl EventEmitter<Rejected> for Catalog {}
+impl EventEmitter<PlaysChanged> for Catalog {}
 
 impl Catalog {
     pub fn new(

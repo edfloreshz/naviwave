@@ -1,11 +1,16 @@
 mod bar;
 mod controls;
+mod plays;
 mod queue;
 mod queue_panel;
 mod saved;
 mod song_row;
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
     component::slider::{SliderEvent, SliderState},
@@ -19,9 +24,11 @@ use crate::{
     subsonic::{Song, Subsonic},
 };
 use controls::Controls;
+use plays::{Plays, counts_after};
 use queue::{Entry, Queue, Repeat};
 use saved::Place;
 
+pub use plays::PlaysReported;
 pub use queue_panel::QUEUE_WIDTH;
 pub use song_row::song_row;
 
@@ -55,6 +62,10 @@ pub struct Playback {
     track: u64,
     last_track: u64,
     resume: Duration,
+    heard: Duration,
+    ticked: Instant,
+    announced: Option<u64>,
+    plays: Entity<Plays>,
     next: Option<Next>,
     dropped: Option<u64>,
     repeat: Repeat,
@@ -63,10 +74,11 @@ pub struct Playback {
     saving: bool,
     saved_place: Option<Place>,
     controls: Option<Controls>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl EventEmitter<VolumeChanged> for Playback {}
+impl EventEmitter<PlaysReported> for Playback {}
 
 impl Playback {
     pub fn new(
@@ -88,7 +100,9 @@ impl Playback {
         };
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
+        let plays = cx.new(|cx| Plays::new(subsonic.clone(), folder.clone(), cx));
         let subscriptions = [
+            cx.subscribe(&plays, |_, _, _: &PlaysReported, cx| cx.emit(PlaysReported)),
             cx.subscribe(&progress, |this, _, event, cx| match event {
                 SliderEvent::Change(_) => this.scrubbing = true,
                 SliderEvent::Release(value) => {
@@ -137,7 +151,8 @@ impl Playback {
             .detach();
             controls
         });
-        let (queue, repeat, resume) = folder.as_deref().and_then(saved::load).unwrap_or_default();
+        let (queue, repeat, resume, heard) =
+            folder.as_deref().and_then(saved::load).unwrap_or_default();
 
         Self {
             snapshot: player.snapshot(),
@@ -156,6 +171,10 @@ impl Playback {
             track: 0,
             last_track: 0,
             resume,
+            heard,
+            ticked: Instant::now(),
+            announced: None,
+            plays,
             next: None,
             dropped: None,
             repeat,
@@ -269,6 +288,7 @@ impl Playback {
         self.loading = true;
         self.error = None;
         self.resume = start;
+        self.heard = Duration::ZERO;
         self.track = self.new_track();
         self.player.set_paused(true);
         self.fetch(self.track, &entry, cx, move |this, source| {
@@ -333,12 +353,13 @@ impl Playback {
             self.player.set_paused(!self.player.is_paused());
             cx.notify();
         } else if let Some(id) = self.queue.current().map(|entry| entry.id) {
-            let start = if self.is_loaded() {
-                Duration::ZERO
+            if self.is_loaded() {
+                self.play(id, cx);
             } else {
-                self.resume
-            };
-            self.play_from(id, start, cx);
+                let heard = self.heard;
+                self.play_from(id, self.resume, cx);
+                self.heard = heard;
+            }
         }
     }
 
@@ -417,13 +438,15 @@ impl Playback {
     }
 
     fn place(&self) -> Option<Place> {
+        let (position, heard) = if self.is_finished() {
+            Default::default()
+        } else {
+            (self.position(), self.heard)
+        };
         Some(Place {
             entry: self.queue.current()?.id,
-            position: if self.is_finished() {
-                Duration::ZERO
-            } else {
-                self.position()
-            },
+            position,
+            heard,
         })
     }
 
@@ -461,8 +484,9 @@ impl Playback {
         }
     }
 
-    pub fn forget(&mut self) {
+    pub fn forget(&mut self, cx: &mut Context<Self>) {
         self.folder = None;
+        self.plays.update(cx, |plays, _| plays.forget());
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -471,6 +495,8 @@ impl Playback {
             cx.notify();
         }
         let snapshot = self.player.snapshot();
+        let elapsed = std::mem::replace(&mut self.ticked, Instant::now()).elapsed();
+        self.listen(&snapshot, elapsed, cx);
         if snapshot != self.snapshot {
             self.snapshot = snapshot;
             cx.notify();
@@ -496,6 +522,31 @@ impl Playback {
         }
     }
 
+    fn listen(&mut self, snapshot: &Snapshot, elapsed: Duration, cx: &mut Context<Self>) {
+        if !self.is_loaded() || snapshot.track != self.snapshot.track {
+            return;
+        }
+        let Some(song) = self.queue.current().map(|entry| entry.song.clone()) else {
+            return;
+        };
+        if self.announced != Some(self.track) && self.is_playing() {
+            self.announced = Some(self.track);
+            self.plays.update(cx, |plays, cx| plays.announce(&song, cx));
+        }
+        let played = snapshot
+            .position
+            .saturating_sub(self.snapshot.position)
+            .min(elapsed);
+        let counted = counts_after(&song);
+        let before = self.heard;
+        self.heard += played;
+        if before < counted && self.heard >= counted {
+            let heard = self.heard;
+            self.plays
+                .update(cx, |plays, cx| plays.record(&song, heard, cx));
+        }
+    }
+
     fn advance(&mut self, cx: &mut Context<Self>) {
         let playing = self.snapshot.track;
         if self.loading || playing.is_none() {
@@ -505,6 +556,7 @@ impl Playback {
             self.queue.select(next.entry);
             self.track = next.track;
             self.resume = Duration::ZERO;
+            self.heard = Duration::ZERO;
             self.unsaved = true;
             cx.notify();
         } else if playing == self.dropped {

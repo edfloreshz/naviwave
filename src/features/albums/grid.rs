@@ -8,7 +8,10 @@ use gpui_kit::{
 
 use super::{GAP, album_card, columns};
 use crate::{
-    features::{catalog::Catalog, covers::Covers},
+    features::{
+        catalog::{Catalog, PlaysChanged},
+        covers::Covers,
+    },
     subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Subsonic},
     ui::{MARGIN, heading, message},
 };
@@ -34,11 +37,12 @@ pub struct AlbumGrid {
     state: State,
     complete: bool,
     loading: bool,
+    request: usize,
     error: Option<SharedString>,
     columns: usize,
     cell: Pixels,
     scroll: UniformListScrollHandle,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<OpenAlbum> for AlbumGrid {}
@@ -51,13 +55,16 @@ impl AlbumGrid {
         covers: Entity<Covers>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&catalog, |this, _, cx| {
-            this.recall(cx);
-            if this.error.is_some() && !this.catalog.read(cx).is_offline() {
-                this.load(cx);
-            }
-            cx.notify();
-        });
+        let subscriptions = [
+            cx.observe(&catalog, |this, _, cx| {
+                this.recall(cx);
+                if this.error.is_some() && !this.catalog.read(cx).is_offline() {
+                    this.load(cx);
+                }
+                cx.notify();
+            }),
+            cx.subscribe(&catalog, |this, _, _: &PlaysChanged, cx| this.refresh(cx)),
+        ];
         let mut this = Self {
             subsonic,
             catalog,
@@ -67,11 +74,12 @@ impl AlbumGrid {
             state: State::Empty,
             complete: false,
             loading: false,
+            request: 0,
             error: None,
             columns: 1,
             cell: Pixels::ZERO,
             scroll: UniformListScrollHandle::new(),
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         };
         this.recall(cx);
         this.load(cx);
@@ -98,6 +106,23 @@ impl AlbumGrid {
         }
     }
 
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let ranked = matches!(
+            self.source,
+            AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed)
+        );
+        if !ranked || self.albums.len() > ALBUM_PAGE {
+            return;
+        }
+        if self.state == State::Loaded {
+            self.state = State::Outdated;
+        }
+        self.request += 1;
+        self.complete = false;
+        self.loading = false;
+        self.load(cx);
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         if self.loading || self.complete {
             return;
@@ -108,11 +133,12 @@ impl AlbumGrid {
             State::Loaded => self.albums.len(),
             _ => 0,
         };
+        let request = self.request;
         let albums = self.subsonic.albums(&self.source, offset);
         cx.spawn(async move |this, cx| {
             let albums = albums.await;
             this.update(cx, |this, cx| {
-                if this.state == State::Cached {
+                if this.state == State::Cached || this.request != request {
                     return;
                 }
                 this.loading = false;

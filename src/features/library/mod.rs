@@ -13,9 +13,9 @@ use gpui_kit::{
 
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
-    catalog::{Catalog, Rejected, SavedCatalog},
+    catalog::{Catalog, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
-    playback::{Playback, QUEUE_WIDTH, VolumeChanged},
+    playback::{Playback, PlaysReported, QUEUE_WIDTH, VolumeChanged},
     search::{SearchEvent, SearchPage},
 };
 use crate::{
@@ -45,7 +45,7 @@ pub struct Library {
     order: AlbumOrder,
     root: OpenPage,
     stack: Vec<OpenPage>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -85,6 +85,9 @@ impl Library {
                 this.covers.update(cx, |covers, cx| covers.clear(cx));
                 cx.emit(LibraryEvent::Rejected(error.clone()));
             }),
+            cx.subscribe(&playback, |this, _, _: &PlaysReported, cx| {
+                this.catalog.update(cx, |_, cx| cx.emit(PlaysChanged));
+            }),
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
@@ -120,7 +123,7 @@ impl Library {
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.covers.update(cx, |covers, cx| covers.clear(cx));
-        self.playback.update(cx, |playback, _| playback.forget());
+        self.playback.update(cx, |playback, cx| playback.forget(cx));
         if let Some(folder) = self.account.cache_folder() {
             cx.background_spawn(async move { store::remove(&folder) })
                 .detach();

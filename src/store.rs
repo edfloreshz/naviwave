@@ -11,6 +11,7 @@ pub const LIBRARY: &str = "library";
 pub const PLAYS: &str = "plays";
 pub const QUEUE: &str = "queue";
 pub const PLACE: &str = "place";
+pub const UNSENT: &str = "unsent";
 
 const FORMAT: u32 = 2;
 
@@ -23,10 +24,11 @@ pub fn load<T: DeserializeOwned>(folder: &Path, name: &str) -> Option<T> {
 }
 
 pub fn save<T: Serialize>(folder: &Path, name: &str, contents: &T) -> Result<()> {
+    let bytes = serde_json::to_vec(&(FORMAT, contents))?;
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     fs::create_dir_all(folder)?;
     let partial = folder.join(name).with_extension("partial");
-    fs::write(&partial, serde_json::to_vec(&(FORMAT, contents))?)?;
+    fs::write(&partial, bytes)?;
     fs::rename(partial, folder.join(name).with_extension("json"))?;
     Ok(())
 }

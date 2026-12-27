@@ -149,6 +149,26 @@ impl Subsonic {
         })
     }
 
+    pub fn now_playing(&self, song: &str) -> impl Future<Output = Result<()>> + use<> {
+        let client = self.client.clone();
+        let song = song.to_owned();
+        spawn(async move { request(client.scrobble(&song, None, Some(false))).await })
+    }
+
+    pub fn report_play(&self, song: &str, time: i64) -> impl Future<Output = Result<()>> + use<> {
+        let client = self.client.clone();
+        let song = song.to_owned();
+        spawn(async move {
+            let report = async {
+                match client.scrobble(&song, Some(time), Some(true)).await {
+                    Err(Error::Api(error)) if !is_credentials(error.error_code()) => Ok(()),
+                    result => result,
+                }
+            };
+            request(report).await
+        })
+    }
+
     pub fn open(&self, track: u64, song: &Song) -> impl Future<Output = Result<Source>> + use<> {
         let url = self
             .client
@@ -251,6 +271,13 @@ async fn request<T>(call: impl Future<Output = Result<T, Error>>) -> Result<T> {
         .await
         .map_err(|_| Problem::Unreachable("The server took too long to answer."))?
         .map_err(describe)
+}
+
+fn is_credentials(code: Option<SubsonicErrorCode>) -> bool {
+    matches!(
+        code,
+        Some(SubsonicErrorCode::WrongCredentials | SubsonicErrorCode::TokenAuthNotSupported)
+    )
 }
 
 fn describe(error: Error) -> anyhow::Error {

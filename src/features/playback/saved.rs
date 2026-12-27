@@ -10,16 +10,19 @@ use crate::store;
 pub struct Place {
     pub entry: u64,
     pub position: Duration,
+    #[serde(default)]
+    pub heard: Duration,
 }
 
-pub fn load(folder: &Path) -> Option<(Queue, Repeat, Duration)> {
+pub fn load(folder: &Path) -> Option<(Queue, Repeat, Duration, Duration)> {
     let (queue, repeat): (Queue, Repeat) = store::load(folder, store::QUEUE)?;
     let current = queue.current().map(|entry| entry.id);
-    let position = store::load::<Option<Place>>(folder, store::PLACE)
+    let (position, heard) = store::load::<Option<Place>>(folder, store::PLACE)
         .flatten()
         .filter(|place| Some(place.entry) == current)
-        .map_or(Duration::ZERO, |place| place.position);
-    Some((queue, repeat, position))
+        .map(|place| (place.position, place.heard))
+        .unwrap_or_default();
+    Some((queue, repeat, position, heard))
 }
 
 pub fn save(folder: &Path, queue: Option<(Queue, Repeat)>, place: Option<Place>) -> Result<()> {

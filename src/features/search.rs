@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui_kit::{
     assets::IconName,
     component::{ActiveTheme as _, button::Button, scroll::ScrollableElement as _},
@@ -6,6 +8,7 @@ use gpui_kit::{
 
 use super::{
     albums::{GAP, album_card, columns},
+    artists::{ArtistHandler, artist_links},
     catalog::{Catalog, SearchResults},
     covers::{Covers, cover},
     playback::{Playback, song_row},
@@ -141,6 +144,9 @@ impl SearchPage {
         let (Some(results), Some(row)) = (&self.results, self.rows.get(index)) else {
             return div().into_any_element();
         };
+        let open_artist: ArtistHandler = Rc::new(cx.listener(|_, artist: &Artist, _, cx| {
+            cx.emit(SearchEvent::OpenArtist(artist.clone()));
+        }));
         match *row {
             Row::Artists => {
                 let artists = results.artists.iter().enumerate().map(|(index, artist)| {
@@ -169,9 +175,11 @@ impl SearchPage {
                 let albums = results.albums.iter().take(columns * 2).enumerate();
                 let albums = albums.map(|(index, album)| {
                     let album = album.clone();
-                    album_card(index, &album, cell, &self.covers, cx).on_click(cx.listener(
-                        move |_, _, _, cx| cx.emit(SearchEvent::OpenAlbum(album.clone())),
-                    ))
+                    album_card(index, &album, cell, &self.covers, &open_artist, cx).on_click(
+                        cx.listener(move |_, _, _, cx| {
+                            cx.emit(SearchEvent::OpenAlbum(album.clone()))
+                        }),
+                    )
                 });
                 section("Albums")
                     .child(
@@ -189,7 +197,9 @@ impl SearchPage {
             Row::Song(index) => {
                 let song = &results.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), px(32.), cx);
-                let detail = format!("{} — {}", song.artist, song.album);
+                let artist = artist_links(&song.artist, &song.artists, &open_artist);
+                let album = div().truncate().child(format!(" — {}", song.album));
+                let detail = div().flex().min_w_0().child(artist).child(album);
                 song_row(index, song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .into_any_element()

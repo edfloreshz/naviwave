@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
+    artists::{ArtistsPage, OpenArtist},
     catalog::{Catalog, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
     playback::{Playback, PlaysReported, QUEUE_WIDTH, VolumeChanged},
@@ -22,10 +23,10 @@ use crate::{
     audio::Player,
     config::Account,
     store,
-    subsonic::{Album, AlbumOrder, AlbumSource, Server, Subsonic},
+    subsonic::{Album, AlbumOrder, AlbumSource, Artist, Server, Subsonic},
     ui::MARGIN,
 };
-use pages::{OpenPage, Page};
+use pages::{OpenPage, Page, Section};
 use sidebar::SIDEBAR_WIDTH;
 
 pub enum LibraryEvent {
@@ -42,10 +43,10 @@ pub struct Library {
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     search: Entity<InputState>,
-    order: AlbumOrder,
+    section: Section,
     root: OpenPage,
     stack: Vec<OpenPage>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -88,6 +89,9 @@ impl Library {
             cx.subscribe(&playback, |this, _, _: &PlaysReported, cx| {
                 this.catalog.update(cx, |_, cx| cx.emit(PlaysChanged));
             }),
+            cx.subscribe(&playback, |this, _, OpenArtist(artist), cx| {
+                this.open_artist(artist.clone(), cx);
+            }),
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
@@ -109,7 +113,7 @@ impl Library {
             covers,
             playback,
             search,
-            order,
+            section: Section::Albums(order),
             root,
             stack: Vec::new(),
             _subscriptions: subscriptions,
@@ -131,24 +135,44 @@ impl Library {
         cx.emit(LibraryEvent::SignOut);
     }
 
-    fn show_albums(&mut self, order: AlbumOrder, window: &mut Window, cx: &mut Context<Self>) {
+    fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
-        if self.order != order || self.stack.is_empty() {
-            self.order = order;
-            self.root = album_grid(
-                AlbumSource::Library(order),
-                &self.subsonic,
-                &self.catalog,
-                &self.covers,
-                cx,
-            );
+        if self.section != section || self.stack.is_empty() {
+            self.section = section;
+            self.root = match section {
+                Section::Albums(order) => album_grid(
+                    AlbumSource::Library(order),
+                    &self.subsonic,
+                    &self.catalog,
+                    &self.covers,
+                    cx,
+                ),
+                Section::Artists => self.artists_page(cx),
+            };
         }
         self.stack.clear();
         cx.notify();
     }
 
-    fn open_albums(&mut self, source: AlbumSource, cx: &mut Context<Self>) {
+    fn artists_page(&self, cx: &mut Context<Self>) -> OpenPage {
+        let page = cx.new(|cx| ArtistsPage::new(self.catalog.clone(), self.covers.clone(), cx));
+        let subscription = cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
+            this.open_artist(artist.clone(), cx);
+        });
+        OpenPage {
+            page: Page::Artists(page),
+            _subscriptions: vec![subscription],
+        }
+    }
+
+    fn open_artist(&mut self, artist: Artist, cx: &mut Context<Self>) {
+        if let Some(Page::Albums(page)) = self.stack.last().map(|open| &open.page)
+            && page.read(cx).shows_artist(&artist)
+        {
+            return;
+        }
+        let source = AlbumSource::Artist(artist);
         let page = album_grid(source, &self.subsonic, &self.catalog, &self.covers, cx);
         self.stack.push(page);
         cx.notify();
@@ -165,9 +189,12 @@ impl Library {
                 cx,
             )
         });
+        let subscription = cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
+            this.open_artist(artist.clone(), cx);
+        });
         self.stack.push(OpenPage {
             page: Page::Album(page),
-            _subscription: None,
+            _subscriptions: vec![subscription],
         });
         cx.notify();
     }
@@ -210,12 +237,12 @@ impl Library {
         let subscription = cx.subscribe(&page, |this, _, event, cx| match event {
             SearchEvent::OpenAlbum(album) => this.open_album(album.clone(), cx),
             SearchEvent::OpenArtist(artist) => {
-                this.open_albums(AlbumSource::Artist(artist.clone()), cx);
+                this.open_artist(artist.clone(), cx);
             }
         });
         self.stack.push(OpenPage {
             page: Page::Search(page.clone()),
-            _subscription: Some(subscription),
+            _subscriptions: vec![subscription],
         });
         page
     }
@@ -300,11 +327,16 @@ fn album_grid(
             cx,
         )
     });
-    let subscription = cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
-        this.open_album(album.clone(), cx);
-    });
+    let subscriptions = vec![
+        cx.subscribe(&page, |this, _, OpenAlbum(album), cx| {
+            this.open_album(album.clone(), cx);
+        }),
+        cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
+            this.open_artist(artist.clone(), cx);
+        }),
+    ];
     OpenPage {
         page: Page::Albums(page),
-        _subscription: Some(subscription),
+        _subscriptions: subscriptions,
     }
 }

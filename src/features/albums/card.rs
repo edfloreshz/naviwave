@@ -1,7 +1,10 @@
 use gpui_kit::{component::ActiveTheme as _, *};
 
 use crate::{
-    features::covers::{Covers, cover},
+    features::{
+        artists::{ArtistHandler, artist_links},
+        covers::{Covers, cover},
+    },
     subsonic::Album,
     ui::MARGIN,
 };
@@ -21,6 +24,7 @@ pub fn album_card(
     album: &Album,
     size: Pixels,
     covers: &Entity<Covers>,
+    open_artist: &ArtistHandler,
     cx: &mut App,
 ) -> Stateful<Div> {
     div()
@@ -40,10 +44,8 @@ pub fn album_card(
                 .child(album.name.clone()),
         )
         .child(
-            div()
-                .truncate()
+            artist_links(&album.artist, &album.artists, open_artist)
                 .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(album.artist.clone()),
+                .text_color(cx.theme().muted_foreground),
         )
 }

@@ -12,7 +12,13 @@ use gpui_kit::{
 };
 
 use super::{Playback, queue::Repeat};
-use crate::{features::covers::cover, ui::clock};
+use crate::{
+    features::{
+        artists::{artist_handler, artist_links},
+        covers::cover,
+    },
+    ui::clock,
+};
 
 impl Playback {
     pub fn bar(&mut self, cx: &mut Context<Self>) -> Div {
@@ -32,6 +38,7 @@ impl Playback {
             (IconName::Play, "Play")
         };
         let muted = cx.theme().muted_foreground;
+        let open_artist = artist_handler(cx);
         let cover_id = song.as_ref().and_then(|song| song.cover.as_deref());
         let cover = cover(&self.covers, cover_id, px(48.), cx);
 
@@ -90,11 +97,9 @@ impl Playback {
                                                 .child(song.title.clone()),
                                         )
                                         .child(
-                                            div()
-                                                .truncate()
+                                            artist_links(&song.artist, &song.artists, &open_artist)
                                                 .text_xs()
-                                                .text_color(muted)
-                                                .child(song.artist.clone()),
+                                                .text_color(muted),
                                         ),
                                 )
                             }),

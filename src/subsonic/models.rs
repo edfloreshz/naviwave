@@ -18,7 +18,7 @@ pub enum AlbumSource {
     Artist(Artist),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Artist {
     pub id: String,
     pub name: String,
@@ -57,7 +57,7 @@ pub struct Album {
     pub id: String,
     pub name: String,
     pub artist: String,
-    pub artist_ids: Vec<String>,
+    pub artists: Vec<Artist>,
     pub year: Option<i32>,
     pub added: String,
     pub cover: Option<String>,
@@ -68,6 +68,8 @@ pub struct Song {
     pub id: String,
     pub title: String,
     pub artist: String,
+    #[serde(default)]
+    pub artists: Vec<Artist>,
     pub album: String,
     pub album_id: Option<String>,
     pub disc: i32,
@@ -86,19 +88,30 @@ impl From<ArtistId3> for Artist {
     }
 }
 
+fn credited(artists: Option<Vec<ArtistId3>>, id: Option<String>, name: &str) -> Vec<Artist> {
+    let artists: Vec<_> = artists
+        .into_iter()
+        .flatten()
+        .map(Artist::from)
+        .filter(|artist| !artist.id.is_empty() && !artist.name.is_empty())
+        .collect();
+    if !artists.is_empty() {
+        return artists;
+    }
+    id.filter(|id| !id.is_empty() && !name.is_empty())
+        .map(|id| Artist {
+            id,
+            name: name.to_owned(),
+        })
+        .into_iter()
+        .collect()
+}
+
 impl From<AlbumId3> for Album {
     fn from(album: AlbumId3) -> Self {
-        let mut artist_ids: Vec<_> = album
-            .artists
-            .into_iter()
-            .flatten()
-            .map(|artist| artist.id)
-            .collect();
-        if artist_ids.is_empty() {
-            artist_ids.extend(album.artist_id);
-        }
+        let artist = album.display_artist.or(album.artist).unwrap_or_default();
         Self {
-            artist_ids,
+            artists: credited(album.artists, album.artist_id, &artist),
             added: album
                 .created
                 .unwrap_or_default()
@@ -106,7 +119,7 @@ impl From<AlbumId3> for Album {
                 .to_owned(),
             id: album.id,
             name: album.name,
-            artist: album.display_artist.or(album.artist).unwrap_or_default(),
+            artist,
             year: album.year.filter(|year| *year > 0),
             cover: album.cover_art,
         }
@@ -115,10 +128,12 @@ impl From<AlbumId3> for Album {
 
 impl From<Child> for Song {
     fn from(song: Child) -> Self {
+        let artist = song.artist.unwrap_or_default();
         Self {
+            artists: credited(song.artists, song.artist_id, &artist),
             id: song.id,
             title: song.title,
-            artist: song.artist.unwrap_or_default(),
+            artist,
             album: song.album.unwrap_or_default(),
             album_id: song.album_id,
             disc: song.disc_number.unwrap_or(1),

@@ -9,28 +9,27 @@ use gpui_kit::{
     *,
 };
 
-use super::Library;
+use super::{Library, pages::Section};
 use crate::subsonic::AlbumOrder;
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 
-const ORDERS: [AlbumOrder; 4] = [
-    AlbumOrder::Name,
-    AlbumOrder::Added,
-    AlbumOrder::Played,
-    AlbumOrder::MostPlayed,
+const SECTIONS: [Section; 5] = [
+    Section::Albums(AlbumOrder::Name),
+    Section::Artists,
+    Section::Albums(AlbumOrder::Added),
+    Section::Albums(AlbumOrder::Played),
+    Section::Albums(AlbumOrder::MostPlayed),
 ];
 
 impl Library {
     pub fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let searching = !self.search.read(cx).value().trim().is_empty();
-        let items = ORDERS.map(|order| {
-            SidebarMenuItem::new(order.title())
-                .icon(icon(order))
-                .active(!searching && order == self.order)
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.show_albums(order, window, cx)),
-                )
+        let items = SECTIONS.map(|section| {
+            SidebarMenuItem::new(section.title())
+                .icon(icon(section))
+                .active(!searching && section == self.section)
+                .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
         });
         let status = if self.catalog.read(cx).is_offline() {
             "Offline".into()
@@ -86,11 +85,12 @@ impl Library {
     }
 }
 
-fn icon(order: AlbumOrder) -> IconName {
-    match order {
-        AlbumOrder::Name => IconName::DiscAlbum,
-        AlbumOrder::Added => IconName::CalendarPlus,
-        AlbumOrder::Played => IconName::Clock,
-        AlbumOrder::MostPlayed => IconName::TrendingUp,
+fn icon(section: Section) -> IconName {
+    match section {
+        Section::Artists => IconName::MicVocal,
+        Section::Albums(AlbumOrder::Name) => IconName::DiscAlbum,
+        Section::Albums(AlbumOrder::Added) => IconName::CalendarPlus,
+        Section::Albums(AlbumOrder::Played) => IconName::Clock,
+        Section::Albums(AlbumOrder::MostPlayed) => IconName::TrendingUp,
     }
 }

@@ -10,7 +10,7 @@ use std::{
 use anyhow::{Context as _, Result, anyhow};
 use opensubsonic::{
     AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, StreamOptions,
-    SubsonicErrorCode,
+    SubsonicErrorCode, data::ArtistId3,
 };
 use tokio::{
     runtime::{Builder, Runtime},
@@ -195,6 +195,7 @@ impl Subsonic {
 
 async fn list_everything(client: &Client) -> Result<Contents> {
     let mut contents = Contents::default();
+    let mut artists = Vec::new();
     let count = CONTENTS_PAGE as i32;
     for page in 0.. {
         let offset = page * count;
@@ -206,9 +207,7 @@ async fn list_everything(client: &Client) -> Result<Contents> {
             .song_offset(offset);
         let found = request(client.search3("", &options)).await?;
         let complete = found.artist.len().max(found.song.len()) < CONTENTS_PAGE;
-        contents
-            .artists
-            .extend(found.artist.into_iter().map(Artist::from));
+        artists.extend(found.artist);
         contents
             .songs
             .extend(found.song.into_iter().map(Song::from).map(Arc::new));
@@ -216,8 +215,20 @@ async fn list_everything(client: &Client) -> Result<Contents> {
             break;
         }
     }
+    contents.artists = sorted(artists);
     contents.albums = all_albums(client).await?;
     Ok(contents)
+}
+
+fn sorted(mut artists: Vec<ArtistId3>) -> Vec<Artist> {
+    artists.sort_by_cached_key(|artist| {
+        let name = artist.sort_name.as_ref().filter(|name| !name.is_empty());
+        name.unwrap_or(&artist.name)
+            .to_lowercase()
+            .trim_start_matches(|character: char| !character.is_alphanumeric())
+            .to_owned()
+    });
+    artists.into_iter().map(Artist::from).collect()
 }
 
 async fn all_albums(client: &Client) -> Result<Vec<Album>> {
@@ -239,12 +250,13 @@ async fn all_albums(client: &Client) -> Result<Vec<Album>> {
 async fn walk_albums(client: &Client) -> Result<Contents> {
     let mut contents = Contents::default();
     let artists = request(client.get_artists(None)).await?;
-    contents.artists = artists
-        .index
-        .into_iter()
-        .flat_map(|index| index.artist)
-        .map(Artist::from)
-        .collect();
+    contents.artists = sorted(
+        artists
+            .index
+            .into_iter()
+            .flat_map(|index| index.artist)
+            .collect(),
+    );
     contents.albums = all_albums(client).await?;
     for album in &contents.albums {
         let songs = request(client.get_album(&album.id)).await?.song;

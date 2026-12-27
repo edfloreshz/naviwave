@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 use souvlaki::{MediaControlEvent, SeekDirection};
 
-use super::covers::Covers;
+use super::{artists::OpenArtist, covers::Covers};
 use crate::{
     audio::{Player, Snapshot, Source},
     subsonic::{Song, Subsonic},
@@ -79,6 +79,7 @@ pub struct Playback {
 
 impl EventEmitter<VolumeChanged> for Playback {}
 impl EventEmitter<PlaysReported> for Playback {}
+impl EventEmitter<OpenArtist> for Playback {}
 
 impl Playback {
     pub fn new(

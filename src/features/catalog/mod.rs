@@ -13,7 +13,7 @@ use crate::store;
 use crate::subsonic::{Album, AlbumOrder, AlbumSource, Problem, Song, Subsonic};
 use index::Index;
 
-pub use index::SearchResults;
+pub use index::{ArtistSummary, SearchResults};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(15);
@@ -89,6 +89,10 @@ impl Catalog {
 
     pub fn albums(&self, source: &AlbumSource) -> Option<Vec<Album>> {
         self.index.as_ref()?.albums(source)
+    }
+
+    pub fn artists(&self) -> Option<Vec<ArtistSummary>> {
+        self.index.as_ref().map(Index::artists)
     }
 
     pub fn last_plays(&self, source: &AlbumSource) -> Option<Vec<Album>> {

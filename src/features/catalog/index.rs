@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
@@ -13,6 +16,12 @@ pub struct SearchResults {
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
+}
+
+pub struct ArtistSummary {
+    pub artist: Artist,
+    pub albums: usize,
+    pub cover: Option<String>,
 }
 
 pub struct Index {
@@ -76,7 +85,19 @@ impl Index {
             }
             AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed) => return None,
             AlbumSource::Artist(artist) => {
-                albums.retain(|album| album.artist_ids.contains(&artist.id));
+                let credits = |artists: &[Artist]| artists.iter().any(|it| it.id == artist.id);
+                if albums.iter().any(|album| credits(&album.artists)) {
+                    albums.retain(|album| credits(&album.artists));
+                } else {
+                    let appears: HashSet<_> = self
+                        .contents
+                        .songs
+                        .iter()
+                        .filter(|song| credits(&song.artists))
+                        .filter_map(|song| song.album_id.as_deref())
+                        .collect();
+                    albums.retain(|album| appears.contains(album.id.as_str()));
+                }
                 albums.sort_by_key(|album| album.year);
                 if albums.is_empty() {
                     return None;
@@ -84,6 +105,31 @@ impl Index {
             }
         }
         Some(albums.into_iter().cloned().collect())
+    }
+
+    pub fn artists(&self) -> Vec<ArtistSummary> {
+        let mut albums: HashMap<&str, Vec<&Album>> = HashMap::new();
+        for album in &self.contents.albums {
+            for artist in &album.artists {
+                albums.entry(&artist.id).or_default().push(album);
+            }
+        }
+        self.contents
+            .artists
+            .iter()
+            .filter_map(|artist| {
+                let albums = albums.get(artist.id.as_str())?;
+                let latest = albums
+                    .iter()
+                    .filter(|album| album.cover.is_some())
+                    .max_by_key(|album| album.year);
+                Some(ArtistSummary {
+                    artist: artist.clone(),
+                    albums: albums.len(),
+                    cover: latest.and_then(|album| album.cover.clone()),
+                })
+            })
+            .collect()
     }
 
     pub fn album_songs(&self, album: &str) -> Vec<Arc<Song>> {

@@ -9,10 +9,11 @@ use gpui_kit::{
 use super::{GAP, album_card, columns};
 use crate::{
     features::{
+        artists::{OpenArtist, artist_handler},
         catalog::{Catalog, PlaysChanged},
         covers::Covers,
     },
-    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Subsonic},
+    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Subsonic},
     ui::{MARGIN, heading, message},
 };
 
@@ -46,6 +47,7 @@ pub struct AlbumGrid {
 }
 
 impl EventEmitter<OpenAlbum> for AlbumGrid {}
+impl EventEmitter<OpenArtist> for AlbumGrid {}
 
 impl AlbumGrid {
     pub fn new(
@@ -88,6 +90,10 @@ impl AlbumGrid {
 
     pub fn title(&self) -> &str {
         self.source.title()
+    }
+
+    pub fn shows_artist(&self, artist: &Artist) -> bool {
+        matches!(&self.source, AlbumSource::Artist(shown) if shown.id == artist.id)
     }
 
     fn recall(&mut self, cx: &mut Context<Self>) {
@@ -238,6 +244,7 @@ impl AlbumGrid {
         if more {
             self.load(cx);
         }
+        let open_artist = artist_handler(cx);
         albums
             .chunks(columns)
             .enumerate()
@@ -246,7 +253,7 @@ impl AlbumGrid {
                     albums.iter().enumerate().map(|(column, album)| {
                         let index = start + row * columns + column;
                         let album = album.clone();
-                        album_card(index, &album, cell, &self.covers, cx).on_click(
+                        album_card(index, &album, cell, &self.covers, &open_artist, cx).on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(OpenAlbum(album.clone()))),
                         )
                     }),

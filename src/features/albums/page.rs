@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use crate::{
     features::{
+        artists::{OpenArtist, artist_handler, artist_links},
         catalog::Catalog,
         covers::{Covers, cover},
         playback::{Playback, song_row},
@@ -31,6 +32,8 @@ pub struct AlbumPage {
     error: Option<SharedString>,
     scroll: UniformListScrollHandle,
 }
+
+impl EventEmitter<OpenArtist> for AlbumPage {}
 
 impl AlbumPage {
     pub fn new(
@@ -102,6 +105,7 @@ impl AlbumPage {
             details.push(clock(length));
         }
         let muted = cx.theme().muted_foreground;
+        let open_artist = artist_handler(cx);
 
         div()
             .flex()
@@ -129,7 +133,7 @@ impl AlbumPage {
                                     .line_clamp(2)
                                     .child(album.name),
                             )
-                            .child(div().truncate().child(album.artist))
+                            .child(artist_links(&album.artist, &album.artists, &open_artist))
                             .child(div().text_color(muted).child(details.join(" · ")))
                             .child(
                                 div()
@@ -213,6 +217,7 @@ impl AlbumPage {
         let songs = self.songs();
         let discs = songs.last().is_some_and(|song| song.disc > 1);
         let muted = cx.theme().muted_foreground;
+        let open_artist = artist_handler(cx);
         range
             .filter_map(|index| Some((index, songs.get(index)?)))
             .map(|(index, song)| {
@@ -227,7 +232,8 @@ impl AlbumPage {
                     .text_right()
                     .text_color(muted)
                     .child(number);
-                let detail = (song.artist != self.album.artist).then(|| song.artist.clone());
+                let detail = (song.artist != self.album.artist)
+                    .then(|| artist_links(&song.artist, &song.artists, &open_artist));
                 song_row(index, song, number, detail, &self.playback, cx).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.play(Some(index), cx);

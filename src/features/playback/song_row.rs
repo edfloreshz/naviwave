@@ -20,7 +20,7 @@ pub fn song_row(
     index: usize,
     song: &Arc<Song>,
     lead: Div,
-    detail: Option<String>,
+    detail: Option<Div>,
     playback: &Entity<Playback>,
     cx: &mut App,
 ) -> Stateful<Div> {
@@ -48,7 +48,7 @@ pub fn song_row(
         .child(lead)
         .child(div().flex_1().truncate().child(song.title.clone()))
         .when_some(detail, |row, detail| {
-            row.child(div().flex_1().truncate().text_color(muted).child(detail))
+            row.child(detail.flex_1().text_color(muted))
         })
         .child(
             div()

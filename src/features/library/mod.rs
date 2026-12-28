@@ -1,21 +1,17 @@
+mod header;
 mod pages;
 mod shortcuts;
 mod sidebar;
 
 use gpui_kit::{
-    assets::IconName,
-    component::{
-        Sizable as _,
-        button::{Button, ButtonVariants as _},
-        input::{InputEvent, InputState},
-    },
+    component::input::{InputEvent, InputState},
     *,
 };
 
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
     artists::{ArtistsPage, OpenArtist},
-    catalog::{Catalog, PlaysChanged, Rejected, SavedCatalog},
+    catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
     playback::{Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
@@ -28,7 +24,6 @@ use crate::{
     config::{Account, Config},
     store,
     subsonic::{Album, AlbumOrder, AlbumSource, Artist, Server, Subsonic},
-    ui::MARGIN,
 };
 use pages::{OpenPage, Page};
 use sidebar::SIDEBAR_WIDTH;
@@ -93,7 +88,7 @@ impl Library {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
-                InputEvent::Change => this.search_changed(cx),
+                InputEvent::Change => this.search_changed(window, cx),
                 InputEvent::PressEnter { .. } => this.focus.focus(window, cx),
                 _ => {}
             }),
@@ -116,9 +111,13 @@ impl Library {
             cx.subscribe(&playback, |this, _, _: &PlaysReported, cx| {
                 this.catalog.update(cx, |_, cx| cx.emit(PlaysChanged));
             }),
-            cx.subscribe(&playback, |this, _, OpenArtist(artist), cx| {
-                this.open_artist(artist.clone(), cx);
-            }),
+            cx.subscribe_in(
+                &playback,
+                window,
+                |this, _, OpenArtist(artist), window, cx| {
+                    this.open_artist(artist.clone(), window, cx);
+                },
+            ),
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
@@ -132,6 +131,7 @@ impl Library {
             &catalog,
             &covers,
             &favourites,
+            window,
             cx,
         );
 
@@ -184,11 +184,12 @@ impl Library {
                     &self.catalog,
                     &self.covers,
                     &self.favourites,
+                    window,
                     cx,
                 ),
-                Section::Artists => self.artists_page(cx),
-                Section::Songs => self.songs_page(cx),
-                Section::Favourites => self.favourites_page(cx),
+                Section::Artists => self.artists_page(window, cx),
+                Section::Songs => self.songs_page(window, cx),
+                Section::Favourites => self.favourites_page(window, cx),
             };
         }
         self.stack.clear();
@@ -199,21 +200,20 @@ impl Library {
         self.leave_search(window, cx);
         if self.shown_playlist(cx).is_none_or(|shown| shown != id) {
             self.section = None;
-            let page = cx.new(|_| {
+            let page = cx.new(|cx| {
                 PlaylistPage::new(
                     id.to_owned(),
                     self.playlists.clone(),
                     self.covers.clone(),
                     self.playback.clone(),
+                    cx,
                 )
             });
-            let subscription = cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
-                this.open_artist(artist.clone(), cx);
-            });
-            self.root = OpenPage {
-                page: Page::Playlist(page),
-                _subscriptions: vec![subscription],
-            };
+            let subscription =
+                cx.subscribe_in(&page, window, |this, _, OpenArtist(artist), window, cx| {
+                    this.open_artist(artist.clone(), window, cx);
+                });
+            self.root = OpenPage::new(Page::Playlist(page), vec![subscription], window, cx);
         }
         self.stack.clear();
         cx.notify();
@@ -232,18 +232,16 @@ impl Library {
         self.focus.focus(window, cx);
     }
 
-    fn artists_page(&self, cx: &mut Context<Self>) -> OpenPage {
+    fn artists_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
         let page = cx.new(|cx| ArtistsPage::new(self.catalog.clone(), self.covers.clone(), cx));
-        let subscription = cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
-            this.open_artist(artist.clone(), cx);
-        });
-        OpenPage {
-            page: Page::Artists(page),
-            _subscriptions: vec![subscription],
-        }
+        let subscription =
+            cx.subscribe_in(&page, window, |this, _, OpenArtist(artist), window, cx| {
+                this.open_artist(artist.clone(), window, cx);
+            });
+        OpenPage::new(Page::Artists(page), vec![subscription], window, cx)
     }
 
-    fn songs_page(&self, cx: &mut Context<Self>) -> OpenPage {
+    fn songs_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
         let page = cx.new(|cx| {
             SongsPage::new(
                 self.catalog.clone(),
@@ -253,18 +251,15 @@ impl Library {
                 cx,
             )
         });
-        let mut subscriptions = links(&page, cx);
+        let mut subscriptions = links(&page, window, cx);
         subscriptions.push(cx.subscribe(&page, |this, _, OrderChanged(order), cx| {
             this.song_order = *order;
             cx.emit(LibraryEvent::SongOrder(*order));
         }));
-        OpenPage {
-            page: Page::Songs(page),
-            _subscriptions: subscriptions,
-        }
+        OpenPage::new(Page::Songs(page), subscriptions, window, cx)
     }
 
-    fn favourites_page(&self, cx: &mut Context<Self>) -> OpenPage {
+    fn favourites_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
         let page = cx.new(|cx| {
             FavouritesPage::new(
                 self.favourites.clone(),
@@ -273,13 +268,15 @@ impl Library {
                 cx,
             )
         });
-        OpenPage {
-            page: Page::Favourites(page.clone()),
-            _subscriptions: links(&page, cx),
-        }
+        OpenPage::new(
+            Page::Favourites(page.clone()),
+            links(&page, window, cx),
+            window,
+            cx,
+        )
     }
 
-    fn open_artist(&mut self, artist: Artist, cx: &mut Context<Self>) {
+    fn open_artist(&mut self, artist: Artist, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Page::Albums(page)) = self.stack.last().map(|open| &open.page)
             && page.read(cx).shows_artist(&artist)
         {
@@ -292,13 +289,14 @@ impl Library {
             &self.catalog,
             &self.covers,
             &self.favourites,
+            window,
             cx,
         );
         self.stack.push(page);
         cx.notify();
     }
 
-    fn open_album(&mut self, album: Album, cx: &mut Context<Self>) {
+    fn open_album(&mut self, album: Album, window: &mut Window, cx: &mut Context<Self>) {
         let page = cx.new(|cx| {
             AlbumPage::new(
                 album,
@@ -309,17 +307,20 @@ impl Library {
                 cx,
             )
         });
-        let subscription = cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
-            this.open_artist(artist.clone(), cx);
-        });
-        self.stack.push(OpenPage {
-            page: Page::Album(page),
-            _subscriptions: vec![subscription],
-        });
+        let subscription =
+            cx.subscribe_in(&page, window, |this, _, OpenArtist(artist), window, cx| {
+                this.open_artist(artist.clone(), window, cx);
+            });
+        self.stack.push(OpenPage::new(
+            Page::Album(page),
+            vec![subscription],
+            window,
+            cx,
+        ));
         cx.notify();
     }
 
-    fn search_changed(&mut self, cx: &mut Context<Self>) {
+    fn search_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().trim().to_owned();
         let open = match self.stack.first().map(|open| &open.page) {
             Some(Page::Search(page)) => Some(page.clone()),
@@ -335,17 +336,20 @@ impl Library {
         let page = match open {
             Some(page) => {
                 self.stack.truncate(1);
+                let filter = self.current().filter.clone();
+                filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+                page.update(cx, |page, cx| page.filter(Filter::default(), cx));
                 page
             }
             None => {
                 self.stack.clear();
-                self.open_search(cx)
+                self.open_search(window, cx)
             }
         };
         page.update(cx, |page, cx| page.search(query, cx));
     }
 
-    fn open_search(&mut self, cx: &mut Context<Self>) -> Entity<SearchPage> {
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPage> {
         let page = cx.new(|cx| {
             SearchPage::new(
                 self.catalog.clone(),
@@ -354,16 +358,19 @@ impl Library {
                 cx,
             )
         });
-        let subscription = cx.subscribe(&page, |this, _, event, cx| match event {
-            SearchEvent::OpenAlbum(album) => this.open_album(album.clone(), cx),
-            SearchEvent::OpenArtist(artist) => {
-                this.open_artist(artist.clone(), cx);
-            }
-        });
-        self.stack.push(OpenPage {
-            page: Page::Search(page.clone()),
-            _subscriptions: vec![subscription],
-        });
+        let subscription =
+            cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
+                SearchEvent::OpenAlbum(album) => this.open_album(album.clone(), window, cx),
+                SearchEvent::OpenArtist(artist) => {
+                    this.open_artist(artist.clone(), window, cx);
+                }
+            });
+        self.stack.push(OpenPage::new(
+            Page::Search(page.clone()),
+            vec![subscription],
+            window,
+            cx,
+        ));
         page
     }
 
@@ -376,22 +383,8 @@ impl Library {
         }
     }
 
-    fn back_button(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (current, below) = self.stack.split_last()?;
-        if matches!(current.page, Page::Search(_)) {
-            return None;
-        }
-        let previous = below.last().unwrap_or(&self.root);
-        Some(
-            div().flex().px(MARGIN).pt_4().child(
-                Button::new("back")
-                    .icon(IconName::ArrowLeft)
-                    .label(previous.page.title(cx))
-                    .ghost()
-                    .small()
-                    .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
-            ),
-        )
+    fn current(&self) -> &OpenPage {
+        self.stack.last().unwrap_or(&self.root)
     }
 }
 
@@ -403,7 +396,7 @@ impl Render for Library {
         if show_queue {
             width -= QUEUE_WIDTH;
         }
-        let page = &self.stack.last().unwrap_or(&self.root).page;
+        let page = &self.current().page;
         let page_id = page.id();
         let page = page.view(width, cx);
         let queue = show_queue.then(|| {
@@ -429,7 +422,7 @@ impl Render for Library {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .children(self.back_button(cx))
+                            .child(self.header(width, cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )
                     .children(queue),
@@ -444,6 +437,7 @@ fn album_grid(
     catalog: &Entity<Catalog>,
     covers: &Entity<Covers>,
     favourites: &Entity<Favourites>,
+    window: &mut Window,
     cx: &mut Context<Library>,
 ) -> OpenPage {
     let page = cx.new(|cx| {
@@ -456,22 +450,24 @@ fn album_grid(
             cx,
         )
     });
-    OpenPage {
-        page: Page::Albums(page.clone()),
-        _subscriptions: links(&page, cx),
-    }
+    OpenPage::new(
+        Page::Albums(page.clone()),
+        links(&page, window, cx),
+        window,
+        cx,
+    )
 }
 
-fn links<T>(page: &Entity<T>, cx: &mut Context<Library>) -> Vec<Subscription>
+fn links<T>(page: &Entity<T>, window: &mut Window, cx: &mut Context<Library>) -> Vec<Subscription>
 where
     T: EventEmitter<OpenAlbum> + EventEmitter<OpenArtist>,
 {
     vec![
-        cx.subscribe(page, |this, _, OpenAlbum(album), cx| {
-            this.open_album(album.clone(), cx);
+        cx.subscribe_in(page, window, |this, _, OpenAlbum(album), window, cx| {
+            this.open_album(album.clone(), window, cx);
         }),
-        cx.subscribe(page, |this, _, OpenArtist(artist), cx| {
-            this.open_artist(artist.clone(), cx);
+        cx.subscribe_in(page, window, |this, _, OpenArtist(artist), window, cx| {
+            this.open_artist(artist.clone(), window, cx);
         }),
     ]
 }

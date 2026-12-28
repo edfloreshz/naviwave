@@ -9,13 +9,13 @@ use gpui_kit::{
 use super::{
     albums::{GAP, album_card, columns},
     artists::{ArtistHandler, song_credits},
-    catalog::{Catalog, SearchResults},
+    catalog::{Catalog, Filter, SearchResults},
     covers::{Covers, cover},
     playback::{Playback, song_row},
 };
 use crate::{
     subsonic::{Album, Artist},
-    ui::{MARGIN, SMALL_COVER, heading, message, section},
+    ui::{MARGIN, SMALL_COVER, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -38,6 +38,7 @@ pub struct SearchPage {
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     query: String,
+    filter: Filter,
     results: Option<SearchResults>,
     rows: Vec<Row>,
     list: ListState,
@@ -64,6 +65,7 @@ impl SearchPage {
             covers,
             playback,
             query: String::new(),
+            filter: Filter::default(),
             results: None,
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, OVERDRAW),
@@ -79,10 +81,18 @@ impl SearchPage {
         }
     }
 
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.refresh(cx);
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.results = self.catalog.read(cx).search(&self.query);
         self.rows.clear();
-        if let Some(results) = &self.results {
+        if let Some(results) = &mut self.results {
+            results.artists.retain(|artist| self.filter.artist(artist));
+            results.albums.retain(|album| self.filter.album(album));
+            results.songs.retain(|song| self.filter.song(song));
             if !results.artists.is_empty() {
                 self.rows.push(Row::Artists);
             }
@@ -101,11 +111,7 @@ impl SearchPage {
     pub fn view(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
         self.width = width;
         let muted = cx.theme().muted_foreground;
-        let view = div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(heading("Search results"));
+        let view = div().flex().flex_col().size_full();
 
         let Some(results) = &self.results else {
             return view.child(match self.catalog.read(cx).error() {
@@ -119,6 +125,9 @@ impl SearchPage {
                 None => message("Getting your library ready for searching…").text_color(muted),
             });
         };
+        if results.is_empty() && !self.filter.is_empty() {
+            return view.child(self.filter.no_match(cx));
+        }
         if results.is_empty() {
             let text = format!("Nothing found for “{}”.", self.query);
             return view.child(message(text).text_color(muted));
@@ -134,6 +143,7 @@ impl SearchPage {
                         cx.processor(|this, index, _, cx| this.row(index, cx)),
                     )
                     .size_full()
+                    .pt_4()
                     .pb_6(),
                 )
                 .vertical_scrollbar(&self.list),

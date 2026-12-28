@@ -8,6 +8,7 @@ use gpui_kit::{
         menu::{DropdownMenu as _, PopupMenuItem},
         scroll::ScrollableElement as _,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 
@@ -15,10 +16,11 @@ use super::{Playlists, confirm_delete, rename};
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler, song_credits},
+        catalog::Filter,
         covers::{Covers, cover},
         playback::{Playback, song_row},
     },
-    subsonic::{Playlist, PlaylistChange, Song},
+    subsonic::{PlaylistChange, Song},
     ui::{MARGIN, SMALL_COVER, clock, drag_label, message},
 };
 
@@ -41,7 +43,10 @@ pub struct PlaylistPage {
     playlists: Entity<Playlists>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
+    filter: Filter,
+    shown: Vec<usize>,
     scroll: UniformListScrollHandle,
+    _subscription: Subscription,
 }
 
 impl EventEmitter<OpenArtist> for PlaylistPage {}
@@ -52,14 +57,36 @@ impl PlaylistPage {
         playlists: Entity<Playlists>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
+        cx: &mut Context<Self>,
     ) -> Self {
-        Self {
+        let subscription = cx.observe(&playlists, |this, _, cx| this.arrange(cx));
+        let mut this = Self {
             id,
             playlists,
             covers,
             playback,
+            filter: Filter::default(),
+            shown: Vec::new(),
             scroll: UniformListScrollHandle::new(),
-        }
+            _subscription: subscription,
+        };
+        this.arrange(cx);
+        this
+    }
+
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange(cx);
+    }
+
+    fn arrange(&mut self, cx: &mut Context<Self>) {
+        let songs = self.songs(cx).into_iter().enumerate();
+        self.shown = songs
+            .filter(|(_, song)| self.filter.song(song))
+            .map(|(index, _)| index)
+            .collect();
+        cx.notify();
     }
 
     pub fn id(&self) -> &String {
@@ -102,15 +129,7 @@ impl PlaylistPage {
                         .flex_1()
                         .min_w_0()
                         .gap_1()
-                        .child(
-                            div()
-                                .text_2xl()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .line_clamp(2)
-                                .child(playlist.name.clone()),
-                        )
-                        .child(div().text_color(muted).child(details))
-                        .child(self.buttons(&playlist, cx)),
+                        .child(div().text_color(muted).child(details)),
                 ),
         );
         if playlist.songs.is_none() {
@@ -134,12 +153,15 @@ impl PlaylistPage {
             };
             return page.child(message(text).text_color(muted));
         }
+        if self.shown.is_empty() && !self.filter.is_empty() {
+            return page.child(self.filter.no_match(cx));
+        }
         page.child(
             div()
                 .flex_1()
                 .min_h_0()
                 .child(
-                    uniform_list("songs", songs.len(), cx.processor(Self::rows))
+                    uniform_list("songs", self.shown.len(), cx.processor(Self::rows))
                         .size_full()
                         .track_scroll(&self.scroll),
                 )
@@ -177,11 +199,13 @@ impl PlaylistPage {
             .children(tiles)
     }
 
-    fn buttons(&self, playlist: &Playlist, cx: &mut Context<Self>) -> Div {
-        let empty = playlist.songs.as_ref().is_none_or(Vec::is_empty);
+    pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(playlist) = self.playlists.read(cx).get(&self.id).cloned() else {
+            return Vec::new();
+        };
+        let empty = self.shown.is_empty();
         let more = playlist.editable.then(|| {
             let playlists = self.playlists.clone();
-            let playlist = playlist.clone();
             Button::new("playlist-more")
                 .icon(IconName::Ellipsis)
                 .ghost()
@@ -203,41 +227,39 @@ impl PlaylistPage {
                     )
                 })
         });
-        div()
-            .flex()
-            .gap_2()
-            .mt_3()
-            .child(
-                Button::new("play-playlist")
-                    .icon(IconName::Play)
-                    .label("Play")
-                    .primary()
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, _, cx| this.play(None, cx))),
-            )
-            .child(
-                Button::new("shuffle-playlist")
-                    .icon(IconName::Shuffle)
-                    .label("Shuffle")
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let songs = this.songs(cx);
-                        this.playback
-                            .update(cx, |playback, cx| playback.shuffle_all(&songs, cx));
-                    })),
-            )
-            .child(
-                Button::new("queue-playlist")
-                    .icon(IconName::ListPlus)
-                    .label("Add to queue")
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let songs = this.songs(cx);
-                        this.playback
-                            .update(cx, |playback, cx| playback.enqueue(&songs, cx));
-                    })),
-            )
-            .children(more)
+        let mut actions = vec![
+            Button::new("play-playlist")
+                .icon(IconName::Play)
+                .label("Play")
+                .primary()
+                .disabled(empty)
+                .on_click(cx.listener(|this, _, _, cx| this.play(None, cx)))
+                .into_any_element(),
+            Button::new("shuffle-playlist")
+                .icon(IconName::Shuffle)
+                .ghost()
+                .tooltip("Shuffle")
+                .disabled(empty)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let songs = this.shown_songs(cx);
+                    this.playback
+                        .update(cx, |playback, cx| playback.shuffle_all(&songs, cx));
+                }))
+                .into_any_element(),
+            Button::new("queue-playlist")
+                .icon(IconName::ListPlus)
+                .ghost()
+                .tooltip("Add to queue")
+                .disabled(empty)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let songs = this.shown_songs(cx);
+                    this.playback
+                        .update(cx, |playback, cx| playback.enqueue(&songs, cx));
+                }))
+                .into_any_element(),
+        ];
+        actions.extend(more.map(IntoElement::into_any_element));
+        actions
     }
 
     fn songs(&self, cx: &App) -> Vec<Arc<Song>> {
@@ -248,8 +270,16 @@ impl PlaylistPage {
             .unwrap_or_default()
     }
 
-    fn play(&self, start: Option<usize>, cx: &mut Context<Self>) {
+    fn shown_songs(&self, cx: &App) -> Vec<Arc<Song>> {
         let songs = self.songs(cx);
+        let shown = self.shown.iter();
+        shown
+            .filter_map(|index| songs.get(*index).cloned())
+            .collect()
+    }
+
+    fn play(&self, start: Option<usize>, cx: &mut Context<Self>) {
+        let songs = self.shown_songs(cx);
         self.playback
             .update(cx, |playback, cx| playback.play_all(&songs, start, cx));
     }
@@ -266,18 +296,24 @@ impl PlaylistPage {
         let editable = playlist.editable;
         let start = range.start;
         let songs = playlist.songs.as_deref().unwrap_or_default();
-        let songs = songs.get(range).unwrap_or_default().to_vec();
+        let shown = self.shown.get(range).unwrap_or_default();
+        let songs: Vec<_> = shown
+            .iter()
+            .filter_map(|index| Some((*index, songs.get(*index)?.clone())))
+            .collect();
+        let movable = self.filter.is_empty();
         let open_artist = artist_handler(cx);
         let target = cx.theme().primary;
         songs
             .into_iter()
             .enumerate()
-            .map(|(offset, song)| {
-                let index = start + offset;
+            .map(|(offset, (index, song))| {
+                let row = start + offset;
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(&song, &open_artist);
-                let row = song_row(index, &song, cover, Some(detail), &self.playback, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(Some(index), cx)));
+                let group = format!("song-{row}");
+                let row = song_row(row, &song, cover, Some(detail), &self.playback, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.play(Some(row), cx)));
                 if !editable {
                     return row;
                 }
@@ -285,35 +321,37 @@ impl PlaylistPage {
                     index,
                     song: song.clone(),
                 };
-                row.border_t_2()
-                    .border_color(transparent_black())
-                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                    .drag_over::<DraggedSong>(move |row, _, _, _| row.border_color(target))
-                    .on_drop(cx.listener(move |this, dragged: &DraggedSong, _, cx| {
-                        let from = dragged.index;
-                        if from != index {
-                            let change = PlaylistChange::Move { from, to: index };
-                            this.change(from, &dragged.song, change, cx);
-                        }
-                    }))
-                    .child(
-                        div()
-                            .flex_none()
-                            .opacity(0.)
-                            .group_hover(format!("song-{index}"), |button| button.opacity(1.))
-                            .child(
-                                Button::new("remove")
-                                    .icon(IconName::X)
-                                    .ghost()
-                                    .small()
-                                    .tooltip("Remove from playlist")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        let change = PlaylistChange::Remove(index);
-                                        this.change(index, &song, change, cx);
-                                    })),
-                            ),
-                    )
+                row.when(movable, |row| {
+                    row.border_t_2()
+                        .border_color(transparent_black())
+                        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                        .drag_over::<DraggedSong>(move |row, _, _, _| row.border_color(target))
+                        .on_drop(cx.listener(move |this, dragged: &DraggedSong, _, cx| {
+                            let from = dragged.index;
+                            if from != index {
+                                let change = PlaylistChange::Move { from, to: index };
+                                this.change(from, &dragged.song, change, cx);
+                            }
+                        }))
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .opacity(0.)
+                        .group_hover(group, |button| button.opacity(1.))
+                        .child(
+                            Button::new("remove")
+                                .icon(IconName::X)
+                                .ghost()
+                                .small()
+                                .tooltip("Remove from playlist")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    let change = PlaylistChange::Remove(index);
+                                    this.change(index, &song, change, cx);
+                                })),
+                        ),
+                )
             })
             .collect()
     }

@@ -5,7 +5,8 @@ use std::{ops::Range, sync::Arc};
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Icon, Sizable as _, button::Button, scroll::ScrollableElement as _,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _, button::Button,
+        scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
     *,
@@ -14,13 +15,13 @@ use gpui_kit::{
 use super::{
     albums::OpenAlbum,
     artists::{OpenArtist, artist_handler, artist_links},
-    catalog::Catalog,
+    catalog::{Catalog, Filter},
     covers::{Covers, cover},
     playback::{Playback, song_heading, song_row},
 };
 use crate::{
     subsonic::Song,
-    ui::{MARGIN, SMALL_COVER, heading, message},
+    ui::{SMALL_COVER, message},
 };
 use order::SongColumn;
 
@@ -33,6 +34,7 @@ pub struct SongsPage {
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     songs: Option<Vec<Arc<Song>>>,
+    filter: Filter,
     order: SongOrder,
     sorting: Option<Task<()>>,
     scroll: UniformListScrollHandle,
@@ -54,6 +56,7 @@ impl SongsPage {
         let subscription = cx.observe(&catalog, |this, _, cx| this.arrange(cx));
         let mut this = Self {
             songs: None,
+            filter: Filter::default(),
             order,
             sorting: None,
             catalog,
@@ -66,10 +69,32 @@ impl SongsPage {
         this
     }
 
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange(cx);
+    }
+
+    pub fn details(&self) -> Option<SharedString> {
+        let count = self.songs.as_ref()?.len();
+        let unit = if count == 1 { "song" } else { "songs" };
+        Some(format!("{} {unit}", grouped(count)).into())
+    }
+
+    pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let empty = self.songs.as_ref().is_none_or(Vec::is_empty);
+        let shuffle = Button::new("shuffle-songs")
+            .icon(IconName::Shuffle)
+            .label("Shuffle")
+            .disabled(empty)
+            .on_click(cx.listener(|this, _, _, cx| this.shuffle(cx)));
+        vec![shuffle.into_any_element()]
+    }
+
     fn arrange(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         self.sorting = None;
-        let songs = self.catalog.read(cx).songs();
+        let songs = self.catalog.read(cx).songs(&self.filter);
         let order = self.order;
         let songs = match songs {
             Some(songs) if order != SongOrder::default() => songs,
@@ -151,34 +176,7 @@ impl SongsPage {
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
         let count = self.songs.as_ref().map_or(0, Vec::len);
-        let unit = if count == 1 { "song" } else { "songs" };
-        let view = div().flex().flex_col().size_full().child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .pr(MARGIN)
-                .child(heading("Songs"))
-                .when(count > 0, |header| {
-                    header.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .text_color(muted)
-                                    .child(format!("{} {unit}", grouped(count))),
-                            )
-                            .child(
-                                Button::new("shuffle-songs")
-                                    .icon(IconName::Shuffle)
-                                    .label("Shuffle")
-                                    .on_click(cx.listener(|this, _, _, cx| this.shuffle(cx))),
-                            ),
-                    )
-                }),
-        );
+        let view = div().flex().flex_col().size_full();
         if self.songs.is_none() && self.sorting.is_some() {
             return view;
         }
@@ -193,6 +191,9 @@ impl SongsPage {
                 }
                 None => message("Loading songs…").text_color(muted),
             });
+        }
+        if count == 0 && !self.filter.is_empty() {
+            return view.child(self.filter.no_match(cx));
         }
         if count == 0 {
             return view.child(message("No songs on this server yet.").text_color(muted));

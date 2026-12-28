@@ -8,15 +8,16 @@ use gpui_kit::{
 use super::OpenArtist;
 use crate::{
     features::{
-        catalog::{ArtistSummary, Catalog},
+        catalog::{ArtistSummary, Catalog, Filter},
         covers::{Covers, cover},
     },
-    ui::{MARGIN, heading, message},
+    ui::{MARGIN, message},
 };
 
 pub struct ArtistsPage {
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
+    filter: Filter,
     artists: Option<Vec<ArtistSummary>>,
     scroll: UniformListScrollHandle,
     _subscription: Subscription,
@@ -26,11 +27,9 @@ impl EventEmitter<OpenArtist> for ArtistsPage {}
 
 impl ArtistsPage {
     pub fn new(catalog: Entity<Catalog>, covers: Entity<Covers>, cx: &mut Context<Self>) -> Self {
-        let subscription = cx.observe(&catalog, |this, catalog, cx| {
-            this.artists = catalog.read(cx).artists();
-            cx.notify();
-        });
+        let subscription = cx.observe(&catalog, |this, _, cx| this.arrange(cx));
         Self {
+            filter: Filter::default(),
             artists: catalog.read(cx).artists(),
             catalog,
             covers,
@@ -39,13 +38,23 @@ impl ArtistsPage {
         }
     }
 
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange(cx);
+    }
+
+    fn arrange(&mut self, cx: &mut Context<Self>) {
+        self.artists = self.catalog.read(cx).artists();
+        if let Some(artists) = &mut self.artists {
+            artists.retain(|summary| self.filter.artist(&summary.artist));
+        }
+        cx.notify();
+    }
+
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
-        let view = div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(heading("Artists"));
+        let view = div().flex().flex_col().size_full();
         let Some(artists) = &self.artists else {
             return view.child(match self.catalog.read(cx).error() {
                 Some(error) => {
@@ -58,6 +67,9 @@ impl ArtistsPage {
                 None => message("Loading artists…").text_color(muted),
             });
         };
+        if artists.is_empty() && !self.filter.is_empty() {
+            return view.child(self.filter.no_match(cx));
+        }
         if artists.is_empty() {
             return view.child(message("No artists on this server yet.").text_color(muted));
         }

@@ -1,0 +1,90 @@
+use gpui_kit::{
+    assets::IconName,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        input::Input,
+        tooltip::Tooltip,
+    },
+    *,
+};
+
+use super::{Library, pages::Page};
+use crate::ui::MARGIN;
+
+const HEIGHT: Pixels = px(56.);
+const FILTER_WIDTH: Pixels = px(200.);
+const ONE_LINE: Pixels = px(680.);
+
+impl Library {
+    pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let open = self.current();
+        let title = open.page.title(cx);
+        let details = open.page.details(cx);
+        let actions = open.page.actions(cx);
+        let full_title = title.clone();
+        let filter = Input::new(&open.filter)
+            .aria_label("Filter this page")
+            .prefix(Icon::new(IconName::ListFilter).small().text_color(muted))
+            .cleanable(true);
+        let (beside, below) = if width < ONE_LINE && !actions.is_empty() {
+            (None, Some(div().pb_3().child(filter)))
+        } else {
+            (Some(div().flex_none().w(FILTER_WIDTH).child(filter)), None)
+        };
+        let line = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(HEIGHT)
+            .children(self.back_button(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_baseline()
+                    .gap_3()
+                    .child(
+                        div()
+                            .id("page-title")
+                            .min_w_0()
+                            .truncate()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title)
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(full_title.clone()).build(window, cx)
+                            }),
+                    )
+                    .children(
+                        details.map(|details| div().flex_none().text_color(muted).child(details)),
+                    ),
+            )
+            .children(beside)
+            .children(actions);
+        div()
+            .flex_none()
+            .px(MARGIN)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(line)
+            .children(below)
+    }
+
+    fn back_button(&self, cx: &mut Context<Self>) -> Option<Button> {
+        let (current, below) = self.stack.split_last()?;
+        if matches!(current.page, Page::Search(_)) {
+            return None;
+        }
+        let previous = below.last().unwrap_or(&self.root);
+        Some(
+            Button::new("back")
+                .icon(IconName::ArrowLeft)
+                .ghost()
+                .tooltip(format!("Back to {}", previous.page.title(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+        )
+    }
+}

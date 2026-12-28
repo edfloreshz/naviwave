@@ -19,16 +19,6 @@ pub fn clock(duration: Duration) -> String {
     }
 }
 
-pub fn heading(title: impl Into<SharedString>) -> Div {
-    div()
-        .px(MARGIN)
-        .py_4()
-        .text_2xl()
-        .font_weight(FontWeight::SEMIBOLD)
-        .truncate()
-        .child(title.into())
-}
-
 pub fn message(text: impl IntoElement) -> Div {
     div()
         .flex()

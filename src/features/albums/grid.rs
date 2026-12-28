@@ -10,12 +10,12 @@ use super::{GAP, album_card, columns};
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler},
-        catalog::{Catalog, PlaysChanged},
+        catalog::{Catalog, Filter, PlaysChanged},
         covers::Covers,
         favourites::{Favourites, star_button},
     },
     subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favourite, Subsonic},
-    ui::{MARGIN, heading, message},
+    ui::{MARGIN, message},
 };
 
 const CAPTION: Pixels = px(64.);
@@ -37,6 +37,8 @@ pub struct AlbumGrid {
     favourites: Entity<Favourites>,
     source: AlbumSource,
     albums: Vec<Album>,
+    filter: Filter,
+    shown: Vec<Album>,
     state: State,
     complete: bool,
     loading: bool,
@@ -77,6 +79,8 @@ impl AlbumGrid {
             favourites,
             source,
             albums: Vec::new(),
+            filter: Filter::default(),
+            shown: Vec::new(),
             state: State::Empty,
             complete: false,
             loading: false,
@@ -113,6 +117,39 @@ impl AlbumGrid {
         {
             self.albums = albums;
             self.state = State::Outdated;
+        }
+        self.arrange();
+    }
+
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange();
+        self.load_rest(cx);
+        cx.notify();
+    }
+
+    fn arrange(&mut self) {
+        let albums = self.albums.iter();
+        self.shown = albums
+            .filter(|album| self.filter.album(album))
+            .cloned()
+            .collect();
+    }
+
+    fn load_rest(&mut self, cx: &mut Context<Self>) {
+        if !self.filter.is_empty() && self.error.is_none() {
+            self.load(cx);
+        }
+    }
+
+    pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        match &self.source {
+            AlbumSource::Artist(artist) => {
+                let artist = Favourite::Artist(artist.clone());
+                vec![star_button(artist, &self.favourites, cx).into_any_element()]
+            }
+            AlbumSource::Library(_) => Vec::new(),
         }
     }
 
@@ -164,6 +201,8 @@ impl AlbumGrid {
                         this.albums.truncate(offset);
                         this.albums.extend(albums);
                         this.state = State::Loaded;
+                        this.arrange();
+                        this.load_rest(cx);
                     }
                     Err(error) => this.error = Some(error.to_string().into()),
                 }
@@ -176,7 +215,7 @@ impl AlbumGrid {
 
     pub fn view(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
         (self.columns, self.cell) = columns(width);
-        let rows = self.albums.len().div_ceil(self.columns);
+        let rows = self.shown.len().div_ceil(self.columns);
         let error = self.error.clone();
         let scroll = self.scroll.clone();
         let empty = match self.source {
@@ -189,28 +228,12 @@ impl AlbumGrid {
                 "Your server hasn't recorded any plays yet."
             }
         };
-        let title = self.source.title().to_owned();
-        let star = match &self.source {
-            AlbumSource::Artist(artist) => Some(star_button(
-                Favourite::Artist(artist.clone()),
-                &self.favourites,
-                cx,
-            )),
-            AlbumSource::Library(_) => None,
-        };
         let muted = cx.theme().muted_foreground;
 
         div()
             .flex()
             .flex_col()
             .size_full()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(heading(title).pr_2())
-                    .children(star),
-            )
             .when(rows > 0, |page| {
                 page.child(
                     div()
@@ -223,13 +246,20 @@ impl AlbumGrid {
                                 cx.processor(move |this, rows, _, cx| this.rows(rows, cx)),
                             )
                             .size_full()
+                            .pt_4()
                             .track_scroll(&scroll),
                         )
                         .vertical_scrollbar(&scroll),
                 )
             })
             .when(rows == 0 && error.is_none(), |page| {
-                page.child(message(empty).text_color(muted))
+                page.child(if self.albums.is_empty() {
+                    message(empty).text_color(muted)
+                } else if self.loading {
+                    message("Looking through the rest of your albums…").text_color(muted)
+                } else {
+                    self.filter.no_match(cx)
+                })
             })
             .when_some(error, |page, error| {
                 page.child(
@@ -256,9 +286,9 @@ impl AlbumGrid {
     fn rows(&mut self, rows: Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
         let (columns, cell) = (self.columns, self.cell);
         let start = rows.start * columns;
-        let end = (rows.end * columns).min(self.albums.len());
-        let more = (rows.end + 4) * columns >= self.albums.len() && self.error.is_none();
-        let albums = self.albums[start..end].to_vec();
+        let end = (rows.end * columns).min(self.shown.len());
+        let more = (rows.end + 4) * columns >= self.shown.len() && self.error.is_none();
+        let albums = self.shown[start..end].to_vec();
         if more {
             self.load(cx);
         }

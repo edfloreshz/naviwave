@@ -4,9 +4,9 @@ use super::Library;
 use crate::{
     features::{playback::Playback, playlists::name_new},
     menu::{
-        self, Back, NewPlaylist, NextSong, PreviousSong, Search, SetRepeat, Show, SkipBackward,
-        SkipForward, ToggleFavourite, TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown,
-        VolumeUp,
+        self, Back, FilterPage, NewPlaylist, NextSong, PreviousSong, Search, SetRepeat, Show,
+        SkipBackward, SkipForward, ToggleFavourite, TogglePlayback, ToggleQueue, ToggleShuffle,
+        VolumeDown, VolumeUp,
     },
 };
 
@@ -27,6 +27,12 @@ impl Library {
                 this.search.update(cx, |search, cx| {
                     search.focus(window, cx);
                     search.select_all(window, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &FilterPage, window, cx| {
+                this.current().filter.clone().update(cx, |filter, cx| {
+                    filter.focus(window, cx);
+                    filter.select_all(window, cx);
                 });
             }))
             .on_action(self.playback(|playback, SetRepeat(repeat), _, cx| {

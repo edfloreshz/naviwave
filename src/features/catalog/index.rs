@@ -5,6 +5,7 @@ use std::{
 
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
+use super::Filter;
 use crate::subsonic::{Album, AlbumOrder, AlbumSource, Artist, Contents, Song};
 
 const ARTISTS: usize = 8;
@@ -141,8 +142,13 @@ impl Index {
         albums.find(|album| album.id == id).cloned()
     }
 
-    pub fn songs(&self) -> Vec<Arc<Song>> {
-        self.contents.songs.clone()
+    pub fn songs(&self, filter: &Filter) -> Vec<Arc<Song>> {
+        self.songs
+            .iter()
+            .zip(&self.contents.songs)
+            .filter(|(key, _)| filter.normalized(&key.text))
+            .map(|(_, song)| song.clone())
+            .collect()
     }
 
     pub fn album_songs(&self, album: &str) -> Vec<Arc<Song>> {

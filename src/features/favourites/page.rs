@@ -1,7 +1,8 @@
 use gpui_kit::{
     assets::IconName,
-    component::{ActiveTheme as _, button::Button, scroll::ScrollableElement as _},
-    prelude::FluentBuilder as _,
+    component::{
+        ActiveTheme as _, Disableable as _, button::Button, scroll::ScrollableElement as _,
+    },
     *,
 };
 
@@ -10,11 +11,12 @@ use crate::{
     features::{
         albums::{GAP, OpenAlbum, album_card, columns},
         artists::{OpenArtist, artist_handler, song_credits},
+        catalog::Filter,
         covers::{Covers, cover},
         playback::{Playback, song_row},
     },
     subsonic::Starred,
-    ui::{MARGIN, SMALL_COVER, heading, message, section},
+    ui::{MARGIN, SMALL_COVER, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -32,6 +34,8 @@ pub struct FavouritesPage {
     favourites: Entity<Favourites>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
+    filter: Filter,
+    all: Option<Starred>,
     starred: Option<Starred>,
     rows: Vec<Row>,
     list: ListState,
@@ -52,14 +56,16 @@ impl FavouritesPage {
     ) -> Self {
         let subscription = cx.observe(&favourites, |this, favourites, cx| {
             let starred = favourites.read(cx).starred();
-            if this.starred.as_ref() != starred {
-                this.starred = starred.cloned();
-                this.arrange();
+            if this.all.as_ref() != starred {
+                this.all = starred.cloned();
+                this.choose();
             }
             cx.notify();
         });
         let mut this = Self {
-            starred: favourites.read(cx).starred().cloned(),
+            filter: Filter::default(),
+            all: favourites.read(cx).starred().cloned(),
+            starred: None,
             favourites,
             covers,
             playback,
@@ -69,8 +75,35 @@ impl FavouritesPage {
             cell: Pixels::ZERO,
             _subscription: subscription,
         };
-        this.arrange();
+        this.choose();
         this
+    }
+
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.choose();
+        self.list.scroll_to(ListOffset::default());
+        cx.notify();
+    }
+
+    pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let starred = self.starred.as_ref();
+        let shuffle = Button::new("shuffle-favourites")
+            .icon(IconName::Shuffle)
+            .label("Shuffle songs")
+            .disabled(starred.is_none_or(|starred| starred.songs.is_empty()))
+            .on_click(cx.listener(|this, _, _, cx| this.shuffle(cx)));
+        vec![shuffle.into_any_element()]
+    }
+
+    fn choose(&mut self) {
+        self.starred = self.all.clone();
+        if let Some(starred) = &mut self.starred {
+            starred.artists.retain(|artist| self.filter.artist(artist));
+            starred.albums.retain(|album| self.filter.album(album));
+            starred.songs.retain(|song| self.filter.song(song));
+        }
+        self.arrange();
     }
 
     fn arrange(&mut self) {
@@ -101,26 +134,7 @@ impl FavouritesPage {
             self.arrange();
         }
         let muted = cx.theme().muted_foreground;
-        let songs = self
-            .starred
-            .as_ref()
-            .is_some_and(|starred| !starred.songs.is_empty());
-        let view = div().flex().flex_col().size_full().child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .pr(MARGIN)
-                .child(heading("Favourites"))
-                .when(songs, |header| {
-                    header.child(
-                        Button::new("shuffle-favourites")
-                            .icon(IconName::Shuffle)
-                            .label("Shuffle songs")
-                            .on_click(cx.listener(|this, _, _, cx| this.shuffle(cx))),
-                    )
-                }),
-        );
+        let view = div().flex().flex_col().size_full();
         if self.starred.is_none() {
             return view.child(match self.favourites.read(cx).error() {
                 Some(error) => message(error).child(
@@ -132,6 +146,9 @@ impl FavouritesPage {
                 ),
                 None => message("Loading favourites…").text_color(muted),
             });
+        }
+        if self.rows.is_empty() && !self.filter.is_empty() {
+            return view.child(self.filter.no_match(cx));
         }
         if self.rows.is_empty() {
             let text = "Songs, albums and artists you star will show up here.";
@@ -147,6 +164,7 @@ impl FavouritesPage {
                         cx.processor(|this, index, _, cx| this.row(index, cx)),
                     )
                     .size_full()
+                    .pt_4()
                     .pb_6(),
                 )
                 .vertical_scrollbar(&self.list),

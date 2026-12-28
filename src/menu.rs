@@ -24,6 +24,7 @@ actions!(
         FullScreen,
         NewPlaylist,
         Search,
+        FilterPage,
         Back,
         ToggleQueue,
         TogglePlayback,
@@ -52,6 +53,7 @@ pub fn init(cx: &mut App) {
     bind("secondary-w", CloseWindow, None, cx);
     bind("secondary-n", NewPlaylist, library, cx);
     bind("secondary-f", Search, library, cx);
+    bind("alt-secondary-f", FilterPage, library, cx);
     bind("secondary-[", Back, library, cx);
     bind("alt-secondary-u", ToggleQueue, library, cx);
     bind("space", TogglePlayback, Some(LIBRARY_NOT_TYPING), cx);
@@ -128,6 +130,7 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action("Search", Search),
+            MenuItem::action("Filter Page", FilterPage),
         ]),
         Menu::new("View").items(sections.into_iter().chain([
             MenuItem::separator(),

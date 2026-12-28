@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler, artist_links},
-        catalog::Catalog,
+        catalog::{Catalog, Filter},
         covers::{Covers, cover},
         favourites::star_button,
         playback::{Playback, song_row},
@@ -31,6 +31,8 @@ pub struct AlbumPage {
     playback: Entity<Playback>,
     album: Album,
     songs: Option<Vec<Arc<Song>>>,
+    filter: Filter,
+    shown: Vec<Arc<Song>>,
     error: Option<SharedString>,
     scroll: UniformListScrollHandle,
 }
@@ -53,6 +55,8 @@ impl AlbumPage {
             playback,
             album,
             songs: None,
+            filter: Filter::default(),
+            shown: Vec::new(),
             error: None,
             scroll: UniformListScrollHandle::new(),
         };
@@ -64,10 +68,26 @@ impl AlbumPage {
         &self.album.name
     }
 
+    pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange();
+        cx.notify();
+    }
+
+    fn arrange(&mut self) {
+        let songs = self.songs.iter().flatten();
+        self.shown = songs
+            .filter(|song| self.filter.song(song))
+            .cloned()
+            .collect();
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         self.error = None;
         cx.notify();
         self.songs = self.catalog.read(cx).album_songs(&self.album.id);
+        self.arrange();
         if self.songs.is_some() {
             return;
         }
@@ -79,6 +99,7 @@ impl AlbumPage {
                     Ok(songs) => this.songs = Some(songs),
                     Err(error) => this.error = Some(error.to_string().into()),
                 }
+                this.arrange();
                 cx.notify();
             })
             .ok();
@@ -87,9 +108,51 @@ impl AlbumPage {
     }
 
     fn play(&self, start: Option<usize>, cx: &mut Context<Self>) {
-        let songs = self.songs();
-        self.playback
-            .update(cx, |playback, cx| playback.play_all(&songs, start, cx));
+        self.playback.update(cx, |playback, cx| {
+            playback.play_all(&self.shown, start, cx);
+        });
+    }
+
+    pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let empty = self.shown.is_empty();
+        let playback = self.playback.read(cx);
+        let (favourites, playlists) = (playback.favourites().clone(), playback.playlists().clone());
+        let add = add_button(
+            Button::new("add-album-to-playlist").ghost().disabled(empty),
+            self.shown.clone(),
+            &playlists,
+        );
+        vec![
+            Button::new("play-album")
+                .icon(IconName::Play)
+                .label("Play")
+                .primary()
+                .disabled(empty)
+                .on_click(cx.listener(|this, _, _, cx| this.play(None, cx)))
+                .into_any_element(),
+            Button::new("shuffle-album")
+                .icon(IconName::Shuffle)
+                .ghost()
+                .tooltip("Shuffle")
+                .disabled(empty)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.playback
+                        .update(cx, |playback, cx| playback.shuffle_all(&this.shown, cx));
+                }))
+                .into_any_element(),
+            Button::new("queue-album")
+                .icon(IconName::ListPlus)
+                .ghost()
+                .tooltip("Add to queue")
+                .disabled(empty)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.playback
+                        .update(cx, |playback, cx| playback.enqueue(&this.shown, cx));
+                }))
+                .into_any_element(),
+            add.into_any_element(),
+            star_button(Favourite::Album(self.album.clone()), &favourites, cx).into_any_element(),
+        ]
     }
 
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
@@ -98,6 +161,7 @@ impl AlbumPage {
         let error = self.error.clone();
         let songs = self.songs.as_deref().unwrap_or_default();
         let count = songs.len();
+        let shown = self.shown.len();
         let length: Duration = songs.iter().map(|song| song.duration).sum();
         let loading = self.songs.is_none();
         let mut details: Vec<String> = album.year.iter().map(i32::to_string).collect();
@@ -108,12 +172,6 @@ impl AlbumPage {
         }
         let muted = cx.theme().muted_foreground;
         let open_artist = artist_handler(cx);
-        let star = star_button(
-            Favourite::Album(album.clone()),
-            self.playback.read(cx).favourites(),
-            cx,
-        );
-
         div()
             .flex()
             .flex_col()
@@ -133,63 +191,8 @@ impl AlbumPage {
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(
-                                div()
-                                    .text_2xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .line_clamp(2)
-                                    .child(album.name),
-                            )
                             .child(artist_links(&album.artist, &album.artists, &open_artist))
-                            .child(div().text_color(muted).child(details.join(" · ")))
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_2()
-                                    .mt_3()
-                                    .child(
-                                        Button::new("play-album")
-                                            .icon(IconName::Play)
-                                            .label("Play")
-                                            .primary()
-                                            .disabled(count == 0)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.play(None, cx);
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new("shuffle-album")
-                                            .icon(IconName::Shuffle)
-                                            .label("Shuffle")
-                                            .disabled(count == 0)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                let songs = this.songs();
-                                                this.playback.update(cx, |playback, cx| {
-                                                    playback.shuffle_all(&songs, cx)
-                                                });
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new("queue-album")
-                                            .icon(IconName::ListPlus)
-                                            .label("Add to queue")
-                                            .disabled(count == 0)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                let songs = this.songs();
-                                                this.playback.update(cx, |playback, cx| {
-                                                    playback.enqueue(&songs, cx)
-                                                });
-                                            })),
-                                    )
-                                    .child(add_button(
-                                        Button::new("add-album-to-playlist")
-                                            .ghost()
-                                            .disabled(count == 0),
-                                        songs.to_vec(),
-                                        self.playback.read(cx).playlists(),
-                                    ))
-                                    .child(star),
-                            ),
+                            .child(div().text_color(muted).child(details.join(" · "))),
                     ),
             )
             .when(loading && error.is_none(), |page| {
@@ -205,7 +208,10 @@ impl AlbumPage {
                     ),
                 )
             })
-            .when(!loading, |page| {
+            .when(!loading && shown == 0 && !self.filter.is_empty(), |page| {
+                page.child(self.filter.no_match(cx))
+            })
+            .when(shown > 0, |page| {
                 page.child(
                     div()
                         .flex_1()
@@ -213,7 +219,7 @@ impl AlbumPage {
                         .child(
                             uniform_list(
                                 "songs",
-                                count,
+                                shown,
                                 cx.processor(move |this, range, _, cx| this.rows(range, cx)),
                             )
                             .size_full()
@@ -224,17 +230,13 @@ impl AlbumPage {
             })
     }
 
-    fn songs(&self) -> Vec<Arc<Song>> {
-        self.songs.clone().unwrap_or_default()
-    }
-
     fn rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let songs = self.songs();
-        let discs = songs.last().is_some_and(|song| song.disc > 1);
+        let mut songs = self.songs.iter().flatten();
+        let discs = songs.any(|song| song.disc > 1);
         let muted = cx.theme().muted_foreground;
         let open_artist = artist_handler(cx);
         range
-            .filter_map(|index| Some((index, songs.get(index)?)))
+            .filter_map(|index| Some((index, self.shown.get(index)?)))
             .map(|(index, song)| {
                 let number = match song.track {
                     Some(track) if discs => format!("{}-{track}", song.disc),

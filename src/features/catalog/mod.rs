@@ -1,3 +1,4 @@
+mod filter;
 mod index;
 
 use std::{
@@ -13,6 +14,7 @@ use crate::store;
 use crate::subsonic::{Album, AlbumOrder, AlbumSource, Problem, Song, Subsonic};
 use index::Index;
 
+pub use filter::Filter;
 pub use index::{ArtistSummary, SearchResults, normalize};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
@@ -99,8 +101,8 @@ impl Catalog {
         self.index.as_ref()?.album(id)
     }
 
-    pub fn songs(&self) -> Option<Vec<Arc<Song>>> {
-        self.index.as_ref().map(Index::songs)
+    pub fn songs(&self, filter: &Filter) -> Option<Vec<Arc<Song>>> {
+        Some(self.index.as_ref()?.songs(filter))
     }
 
     pub fn last_plays(&self, source: &AlbumSource) -> Option<Vec<Album>> {

@@ -1,8 +1,14 @@
-use gpui_kit::*;
+use gpui_kit::{
+    component::input::{InputEvent, InputState},
+    *,
+};
+
+use super::Library;
 
 use crate::features::{
     albums::{AlbumGrid, AlbumPage},
     artists::ArtistsPage,
+    catalog::Filter,
     favourites::FavouritesPage,
     playlists::PlaylistPage,
     search::SearchPage,
@@ -10,6 +16,7 @@ use crate::features::{
 };
 use crate::subsonic::AlbumOrder;
 
+#[derive(Clone)]
 pub enum Page {
     Artists(Entity<ArtistsPage>),
     Albums(Entity<AlbumGrid>),
@@ -41,7 +48,42 @@ impl Section {
 
 pub struct OpenPage {
     pub page: Page,
-    pub _subscriptions: Vec<Subscription>,
+    pub filter: Entity<InputState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl OpenPage {
+    pub fn new(
+        page: Page,
+        mut subscriptions: Vec<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<Library>,
+    ) -> Self {
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Filter")
+                .clean_on_escape()
+        });
+        let filtered = page.clone();
+        subscriptions.push(cx.subscribe_in(
+            &filter,
+            window,
+            move |this, input, event, window, cx| match event {
+                InputEvent::Change => {
+                    let filter = Filter::new(&input.read(cx).value());
+                    filtered.filter(filter, cx);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => this.focus.focus(window, cx),
+                _ => {}
+            },
+        ));
+        Self {
+            page,
+            filter,
+            _subscriptions: subscriptions,
+        }
+    }
 }
 
 impl Page {
@@ -66,6 +108,36 @@ impl Page {
             Self::Songs(_) => Section::Songs.title().into(),
             Self::Favourites(_) => Section::Favourites.title().into(),
             Self::Playlist(page) => page.read(cx).title(cx),
+        }
+    }
+
+    pub fn details(&self, cx: &App) -> Option<SharedString> {
+        match self {
+            Self::Songs(page) => page.read(cx).details(),
+            _ => None,
+        }
+    }
+
+    pub fn actions(&self, cx: &mut App) -> Vec<AnyElement> {
+        match self {
+            Self::Artists(_) | Self::Search(_) => Vec::new(),
+            Self::Albums(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Album(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Songs(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Favourites(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Playlist(page) => page.update(cx, |page, cx| page.actions(cx)),
+        }
+    }
+
+    pub fn filter(&self, filter: Filter, cx: &mut App) {
+        match self {
+            Self::Artists(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Albums(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Album(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Search(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Songs(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Favourites(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Playlist(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
         }
     }
 

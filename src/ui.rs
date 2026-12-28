@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{component::ActiveTheme as _, *};
+use gpui_kit::*;
 
 pub const MARGIN: Pixels = px(24.);
 pub const SMALL_COVER: Pixels = px(32.);
@@ -51,17 +51,4 @@ pub fn section(title: &'static str) -> Div {
             .font_weight(FontWeight::SEMIBOLD)
             .child(title),
     )
-}
-
-pub fn drag_label(title: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .px_3()
-        .py_2()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
-        .text_color(cx.theme().foreground)
-        .text_sm()
-        .child(title.into())
 }

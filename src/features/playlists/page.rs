@@ -23,7 +23,7 @@ use crate::{
         sorting::{Order, SortBy, SortOption, sort_button},
     },
     subsonic::{PlaylistChange, Song},
-    ui::{MARGIN, SMALL_COVER, clock, drag_label, message},
+    ui::{MARGIN, SMALL_COVER, clock, message},
 };
 
 const COVER: Pixels = px(180.);
@@ -47,12 +47,6 @@ pub struct DraggedSong {
 impl Dragged for DraggedSong {
     fn music(&self) -> Music {
         Music::Song(self.song.clone())
-    }
-}
-
-impl Render for DraggedSong {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        drag_label(self.song.title.clone(), cx)
     }
 }
 
@@ -353,7 +347,7 @@ impl PlaylistPage {
                 let row = song_row(row, &song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(Some(row), cx)));
                 if !editable {
-                    return draggable(row, Music::Song(song.clone()))
+                    return draggable(row, Music::Song(song.clone()), &self.covers)
                         .context_menu(song_menu(song, self.playback.clone(), None))
                         .into_any_element();
                 }
@@ -370,9 +364,9 @@ impl PlaylistPage {
                     song: song.clone(),
                 };
                 let row = if movable {
-                    row.border_t_2()
+                    draggable(row, dragged, &self.covers)
+                        .border_t_2()
                         .border_color(transparent_black())
-                        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                         .drag_over::<DraggedSong>(move |row, _, _, _| row.border_color(target))
                         .on_drop(cx.listener(move |this, dragged: &DraggedSong, _, cx| {
                             let from = dragged.index;
@@ -382,7 +376,7 @@ impl PlaylistPage {
                             }
                         }))
                 } else {
-                    draggable(row, Music::Song(song.clone()))
+                    draggable(row, Music::Song(song.clone()), &self.covers)
                 };
                 row.child(
                     div()

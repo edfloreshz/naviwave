@@ -50,30 +50,34 @@ pub fn album_card(
                 .group_hover(group.clone(), |star| star.opacity(1.))
         })
         .child(star_button(favourite, &favourites, cx).small());
-    draggable(div().id(("album", index)), Music::Album(album.clone()))
-        .group(group)
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(size)
-        .cursor_pointer()
-        .hover(|card| card.opacity(0.85))
-        .child(
-            div()
-                .relative()
-                .child(cover(covers, album.cover.as_deref(), size, cx))
-                .child(star),
-        )
-        .child(
-            div()
-                .mt_2()
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .child(album.name.clone()),
-        )
-        .child(
-            artist_links(&album.artist, &album.artists, open_artist)
-                .text_xs()
-                .text_color(cx.theme().muted_foreground),
-        )
+    draggable(
+        div().id(("album", index)),
+        Music::Album(album.clone()),
+        covers,
+    )
+    .group(group)
+    .flex()
+    .flex_col()
+    .flex_none()
+    .w(size)
+    .cursor_pointer()
+    .hover(|card| card.opacity(0.85))
+    .child(
+        div()
+            .relative()
+            .child(cover(covers, album.cover.as_deref(), size, cx))
+            .child(star),
+    )
+    .child(
+        div()
+            .mt_2()
+            .truncate()
+            .font_weight(FontWeight::MEDIUM)
+            .child(album.name.clone()),
+    )
+    .child(
+        artist_links(&album.artist, &album.artists, open_artist)
+            .text_xs()
+            .text_color(cx.theme().muted_foreground),
+    )
 }

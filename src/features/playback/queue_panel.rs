@@ -16,12 +16,12 @@ use super::Playback;
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
-        dragging::{Dragged, Music},
+        dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
     },
     subsonic::Song,
     titlebar::{HEADER_HEIGHT, window_handle},
-    ui::{clock, drag_label},
+    ui::clock,
 };
 
 pub const QUEUE_WIDTH: Pixels = px(300.);
@@ -35,12 +35,6 @@ pub struct DraggedEntry {
 impl Dragged for DraggedEntry {
     fn music(&self) -> Music {
         Music::Song(self.song.clone())
-    }
-}
-
-impl Render for DraggedEntry {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        drag_label(self.song.title.clone(), cx)
     }
 }
 
@@ -126,8 +120,7 @@ impl Playback {
                     id,
                     song: entry.song.clone(),
                 };
-                div()
-                    .id(("queue", id))
+                draggable(div().id(("queue", id)), dragged, &self.covers)
                     .group(group.clone())
                     .flex()
                     .items_center()
@@ -141,7 +134,6 @@ impl Playback {
                     .hover(move |row| row.bg(hover))
                     .when(active, |row| row.bg(cx.theme().list_active))
                     .on_click(cx.listener(move |this, _, _, cx| this.play(id, cx)))
-                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                     .drag_over::<DraggedEntry>(move |row, _, _, _| row.border_color(target))
                     .on_drop(cx.listener(move |this, dragged: &DraggedEntry, _, cx| {
                         this.edit_queue(cx, |queue| queue.move_to(dragged.id, index));

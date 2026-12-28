@@ -19,7 +19,7 @@ use crate::{
         playback::{Playback, song_row},
     },
     subsonic::{Playlist, PlaylistChange, Song},
-    ui::{MARGIN, clock, drag_label, message},
+    ui::{MARGIN, SMALL_COVER, clock, drag_label, message},
 };
 
 const COVER: Pixels = px(180.);
@@ -274,7 +274,7 @@ impl PlaylistPage {
             .enumerate()
             .map(|(offset, song)| {
                 let index = start + offset;
-                let cover = cover(&self.covers, song.cover.as_deref(), px(32.), cx);
+                let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(&song, &open_artist);
                 let row = song_row(index, &song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(Some(index), cx)));

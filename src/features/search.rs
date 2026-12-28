@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     subsonic::{Album, Artist},
-    ui::{MARGIN, heading, message, section},
+    ui::{MARGIN, SMALL_COVER, heading, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -196,7 +196,7 @@ impl SearchPage {
             Row::SongsTitle => section("Songs").pb_3().into_any_element(),
             Row::Song(index) => {
                 let song = &results.songs[index];
-                let cover = cover(&self.covers, song.cover.as_deref(), px(32.), cx);
+                let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(song, &open_artist);
                 song_row(index, song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))

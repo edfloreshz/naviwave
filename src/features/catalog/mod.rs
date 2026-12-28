@@ -13,7 +13,7 @@ use crate::store;
 use crate::subsonic::{Album, AlbumOrder, AlbumSource, Problem, Song, Subsonic};
 use index::Index;
 
-pub use index::{ArtistSummary, SearchResults};
+pub use index::{ArtistSummary, SearchResults, normalize};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(15);

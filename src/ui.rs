@@ -3,6 +3,7 @@ use std::time::Duration;
 use gpui_kit::{component::ActiveTheme as _, *};
 
 pub const MARGIN: Pixels = px(24.);
+pub const SMALL_COVER: Pixels = px(32.);
 
 pub fn clock(duration: Duration) -> String {
     let seconds = duration.as_secs();

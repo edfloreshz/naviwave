@@ -21,11 +21,11 @@ use super::{
     playback::{Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
-    songs::SongsPage,
+    songs::{OrderChanged, SongOrder, SongsPage},
 };
 use crate::{
     audio::Player,
-    config::Account,
+    config::{Account, Config},
     store,
     subsonic::{Album, AlbumOrder, AlbumSource, Artist, Server, Subsonic},
     ui::MARGIN,
@@ -40,6 +40,7 @@ pub enum LibraryEvent {
     SignOut,
     Rejected(SharedString),
     Volume(f32),
+    SongOrder(SongOrder),
 }
 
 pub struct Library {
@@ -52,6 +53,7 @@ pub struct Library {
     playback: Entity<Playback>,
     playlists: Entity<Playlists>,
     search: Entity<InputState>,
+    song_order: SongOrder,
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
@@ -68,7 +70,7 @@ impl Library {
         player: Player,
         account: Account,
         saved: Option<SavedCatalog>,
-        volume: f32,
+        config: &Config,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -81,7 +83,7 @@ impl Library {
                 covers.clone(),
                 folder,
                 player,
-                volume,
+                config.volume.unwrap_or(1.),
                 window,
                 cx,
             )
@@ -143,6 +145,7 @@ impl Library {
             playback,
             playlists,
             search,
+            song_order: config.song_order,
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
@@ -246,12 +249,18 @@ impl Library {
                 self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
+                self.song_order,
                 cx,
             )
         });
+        let mut subscriptions = links(&page, cx);
+        subscriptions.push(cx.subscribe(&page, |this, _, OrderChanged(order), cx| {
+            this.song_order = *order;
+            cx.emit(LibraryEvent::SongOrder(*order));
+        }));
         OpenPage {
-            page: Page::Songs(page.clone()),
-            _subscriptions: links(&page, cx),
+            page: Page::Songs(page),
+            _subscriptions: subscriptions,
         }
     }
 

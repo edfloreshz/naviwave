@@ -155,14 +155,18 @@ impl Shell {
     ) {
         self.screen = match Player::open_default() {
             Ok(player) => {
-                let volume = self.config.volume.unwrap_or(1.);
-                let view =
-                    cx.new(|cx| Library::new(subsonic, player, account, saved, volume, window, cx));
+                let view = cx.new(|cx| {
+                    Library::new(subsonic, player, account, saved, &self.config, window, cx)
+                });
                 let subscription =
                     cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
                         LibraryEvent::SignOut => this.sign_out(window, cx),
                         LibraryEvent::Rejected(error) => {
                             this.welcome(Some(error.clone()), window, cx);
+                        }
+                        LibraryEvent::SongOrder(order) => {
+                            this.config.song_order = *order;
+                            this.save(cx);
                         }
                         LibraryEvent::Volume(volume) => {
                             this.config.volume = Some(*volume);

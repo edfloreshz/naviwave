@@ -14,8 +14,36 @@ use super::Playback;
 use crate::features::{favourites::star_button, playlists::add_button};
 use crate::{
     subsonic::{Favourite, Song},
-    ui::{MARGIN, clock},
+    ui::{MARGIN, SMALL_COVER, clock},
 };
+
+const STAR_WIDTH: Pixels = px(24.);
+const ADD_WIDTH: Pixels = px(52.);
+const TIME_WIDTH: Pixels = px(48.);
+
+pub fn song_heading(title: impl IntoElement, detail: Div, time: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w_full()
+        .h(px(32.))
+        .px(MARGIN)
+        .gap_4()
+        .child(div().flex_none().w(SMALL_COVER))
+        .child(div().flex().flex_1().min_w_0().child(title))
+        .child(detail.flex_1())
+        .child(div().flex_none().w(STAR_WIDTH))
+        .child(div().flex_none().w(ADD_WIDTH))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                .min_w(TIME_WIDTH)
+                .child(time),
+        )
+}
 
 pub fn song_row(
     index: usize,
@@ -62,6 +90,7 @@ pub fn song_row(
         .child(
             div()
                 .flex_none()
+                .w(STAR_WIDTH)
                 .when(!starred, |button| {
                     button
                         .opacity(0.)
@@ -73,6 +102,7 @@ pub fn song_row(
             div()
                 .flex_none()
                 .flex()
+                .w(ADD_WIDTH)
                 .gap_1()
                 .opacity(0.)
                 .group_hover(group, |button| button.opacity(1.))
@@ -94,6 +124,8 @@ pub fn song_row(
         .child(
             div()
                 .flex_none()
+                .min_w(TIME_WIDTH)
+                .text_right()
                 .text_color(muted)
                 .child(clock(song.duration)),
         )

@@ -1,8 +1,12 @@
+mod order;
+
 use std::{ops::Range, sync::Arc};
 
 use gpui_kit::{
     assets::IconName,
-    component::{ActiveTheme as _, button::Button, scroll::ScrollableElement as _},
+    component::{
+        ActiveTheme as _, Icon, Sizable as _, button::Button, scroll::ScrollableElement as _,
+    },
     prelude::FluentBuilder as _,
     *,
 };
@@ -12,44 +16,136 @@ use super::{
     artists::{OpenArtist, artist_handler, artist_links},
     catalog::Catalog,
     covers::{Covers, cover},
-    playback::{Playback, song_row},
+    playback::{Playback, song_heading, song_row},
 };
 use crate::{
     subsonic::Song,
-    ui::{MARGIN, heading, message},
+    ui::{MARGIN, SMALL_COVER, heading, message},
 };
+use order::SongColumn;
+
+pub use order::SongOrder;
+
+pub struct OrderChanged(pub SongOrder);
 
 pub struct SongsPage {
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     songs: Option<Vec<Arc<Song>>>,
+    order: SongOrder,
+    sorting: Option<Task<()>>,
     scroll: UniformListScrollHandle,
     _subscription: Subscription,
 }
 
 impl EventEmitter<OpenAlbum> for SongsPage {}
 impl EventEmitter<OpenArtist> for SongsPage {}
+impl EventEmitter<OrderChanged> for SongsPage {}
 
 impl SongsPage {
     pub fn new(
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
+        order: SongOrder,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&catalog, |this, catalog, cx| {
-            this.songs = catalog.read(cx).songs();
-            cx.notify();
-        });
-        Self {
-            songs: catalog.read(cx).songs(),
+        let subscription = cx.observe(&catalog, |this, _, cx| this.arrange(cx));
+        let mut this = Self {
+            songs: None,
+            order,
+            sorting: None,
             catalog,
             covers,
             playback,
             scroll: UniformListScrollHandle::new(),
             _subscription: subscription,
-        }
+        };
+        this.arrange(cx);
+        this
+    }
+
+    fn arrange(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        self.sorting = None;
+        let songs = self.catalog.read(cx).songs();
+        let order = self.order;
+        let songs = match songs {
+            Some(songs) if order != SongOrder::default() => songs,
+            songs => {
+                self.songs = songs;
+                return;
+            }
+        };
+        let sorted = cx.background_spawn(async move { order.sort(songs) });
+        self.sorting = Some(cx.spawn(async move |this, cx| {
+            let sorted = sorted.await;
+            this.update(cx, |this, cx| {
+                this.songs = Some(sorted);
+                this.sorting = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn sort_by(&mut self, column: SongColumn, cx: &mut Context<Self>) {
+        self.order = self.order.choose(column);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.emit(OrderChanged(self.order));
+        self.arrange(cx);
+    }
+
+    fn column(&self, column: SongColumn, cx: &mut Context<Self>) -> Stateful<Div> {
+        let active = self.order.column == column;
+        let foreground = cx.theme().foreground;
+        let arrow = if self.order.descending {
+            IconName::ArrowDown
+        } else {
+            IconName::ArrowUp
+        };
+        div()
+            .id(column.title())
+            .role(Role::Button)
+            .aria_label(format!("Sort by {}", column.title().to_lowercase()))
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .hover(move |title| title.text_color(foreground))
+            .when(active, |title| title.text_color(foreground))
+            .child(column.title())
+            .when(active, |title| title.child(Icon::new(arrow).xsmall()))
+            .on_click(cx.listener(move |this, _, _, cx| this.sort_by(column, cx)))
+    }
+
+    fn headings(&self, cx: &mut Context<Self>) -> Div {
+        let detail = div()
+            .flex()
+            .min_w_0()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .child(self.column(SongColumn::Artist, cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .child(self.column(SongColumn::Album, cx)),
+            );
+        song_heading(
+            self.column(SongColumn::Title, cx),
+            detail,
+            self.column(SongColumn::Time, cx),
+        )
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .border_b_1()
+        .border_color(cx.theme().border)
     }
 
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
@@ -83,6 +179,9 @@ impl SongsPage {
                     )
                 }),
         );
+        if self.songs.is_none() && self.sorting.is_some() {
+            return view;
+        }
         if self.songs.is_none() {
             return view.child(match self.catalog.read(cx).error() {
                 Some(error) => {
@@ -98,7 +197,7 @@ impl SongsPage {
         if count == 0 {
             return view.child(message("No songs on this server yet.").text_color(muted));
         }
-        view.child(
+        view.child(self.headings(cx)).child(
             div()
                 .flex_1()
                 .min_h_0()
@@ -122,7 +221,7 @@ impl SongsPage {
         range
             .filter_map(|index| Some((index, songs.get(index)?)))
             .map(|(index, song)| {
-                let cover = cover(&self.covers, song.cover.as_deref(), px(32.), cx);
+                let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let album = div()
                     .id("album-link")
                     .truncate()

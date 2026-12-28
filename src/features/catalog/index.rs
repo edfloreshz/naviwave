@@ -228,7 +228,7 @@ impl Query {
     }
 }
 
-fn normalize(text: &str) -> String {
+pub fn normalize(text: &str) -> String {
     let mut clean = String::with_capacity(text.len());
     for character in text.nfkd() {
         match character {

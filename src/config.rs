@@ -3,6 +3,8 @@ use std::{fs, path::PathBuf};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::features::songs::SongOrder;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Account {
     pub url: String,
@@ -14,6 +16,7 @@ pub struct Account {
 pub struct Config {
     pub account: Option<Account>,
     pub volume: Option<f32>,
+    pub song_order: SongOrder,
 }
 
 impl Config {

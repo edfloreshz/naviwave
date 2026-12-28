@@ -18,6 +18,7 @@ use super::{
     playback::{GoToAlbum, Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
+    settings::{Settings, SettingsEvent, SettingsPage},
     songs::SongsPage,
     sorting::{Order, OrderChanged, Orders},
 };
@@ -38,6 +39,7 @@ pub enum LibraryEvent {
     Rejected(SharedString),
     Volume(f32),
     Orders(Orders),
+    Settings(Settings),
 }
 
 pub struct Library {
@@ -51,6 +53,7 @@ pub struct Library {
     playlists: Entity<Playlists>,
     search: Entity<InputState>,
     orders: Orders,
+    settings: Settings,
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
@@ -84,6 +87,10 @@ impl Library {
                 window,
                 cx,
             )
+        });
+        let settings = config.settings;
+        playback.update(cx, |playback, cx| {
+            playback.report_plays(settings.report_plays, cx);
         });
         let favourites = playback.read(cx).favourites().clone();
         let playlists = playback.read(cx).playlists().clone();
@@ -149,7 +156,7 @@ impl Library {
             cx,
         );
 
-        Self {
+        let mut this = Self {
             subsonic,
             host: Server::from_url(&account.url).host().into(),
             account,
@@ -160,13 +167,18 @@ impl Library {
             playlists,
             search,
             orders: config.orders,
+            settings,
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
             focus,
             menu: None,
             _subscriptions: subscriptions,
+        };
+        if this.section != Some(settings.start_page) {
+            this.show(settings.start_page, window, cx);
         }
+        this
     }
 
     pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -203,6 +215,7 @@ impl Library {
                 Section::Artists => self.artists_page(window, cx),
                 Section::Songs => self.songs_page(window, cx),
                 Section::Favourites => self.favourites_page(window, cx),
+                Section::Settings => self.settings_page(window, cx),
             };
         }
         self.stack.clear();
@@ -291,6 +304,29 @@ impl Library {
         let mut subscriptions = links(&page, window, cx);
         subscriptions.push(remember(&page, |orders| &mut orders.favourites, cx));
         OpenPage::new(Page::Favourites(page), subscriptions, window, cx)
+    }
+
+    fn settings_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
+        let page = cx.new(|cx| {
+            SettingsPage::new(
+                self.settings,
+                self.account.clone(),
+                self.catalog.clone(),
+                self.covers.clone(),
+                cx,
+            )
+        });
+        let subscription = cx.subscribe(&page, |this, _, event, cx| match event {
+            SettingsEvent::Changed(settings) => {
+                this.settings = *settings;
+                this.playback.update(cx, |playback, cx| {
+                    playback.report_plays(settings.report_plays, cx);
+                });
+                cx.emit(LibraryEvent::Settings(*settings));
+            }
+            SettingsEvent::SignOut => this.sign_out(cx),
+        });
+        OpenPage::new(Page::Settings(page), vec![subscription], window, cx)
     }
 
     fn open_artist(&mut self, artist: Artist, window: &mut Window, cx: &mut Context<Self>) {

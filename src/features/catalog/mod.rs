@@ -54,6 +54,7 @@ pub struct Catalog {
     plays: Plays,
     error: Option<SharedString>,
     offline: bool,
+    syncing: bool,
     _sync: Task<()>,
     _counting: Task<()>,
 }
@@ -76,6 +77,7 @@ impl Catalog {
             plays: plays.unwrap_or_default(),
             error: None,
             offline: false,
+            syncing: false,
             _sync: Task::ready(()),
             _counting: Task::ready(()),
         };
@@ -89,6 +91,15 @@ impl Catalog {
 
     pub fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    pub fn is_syncing(&self) -> bool {
+        self.syncing
+    }
+
+    pub fn counts(&self) -> Option<(usize, usize)> {
+        let contents = self.index.as_ref()?.contents();
+        Some((contents.songs.len(), contents.albums.len()))
     }
 
     pub fn error(&self) -> Option<SharedString> {
@@ -195,9 +206,18 @@ impl Catalog {
     }
 
     pub fn sync(&mut self, cx: &mut Context<Self>) {
+        let modified = self.index.as_ref().and_then(Index::modified);
+        self.sync_since(modified, cx);
+    }
+
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.sync_since(None, cx);
+    }
+
+    fn sync_since(&mut self, mut modified: Option<i64>, cx: &mut Context<Self>) {
         self.error = None;
+        self.syncing = true;
         cx.notify();
-        let mut modified = self.index.as_ref().and_then(Index::modified);
         let subsonic = self.subsonic.clone();
         let folder = self.folder.clone();
         self._sync = cx.spawn(async move |this, cx| {
@@ -230,7 +250,9 @@ impl Catalog {
                         return;
                     }
                     let updated = this.update(cx, |this, cx| {
-                        let changed = this.offline != offline || !matches!(result, Ok(None));
+                        let finished = std::mem::take(&mut this.syncing);
+                        let changed =
+                            finished || this.offline != offline || !matches!(result, Ok(None));
                         this.offline = offline;
                         this.error = None;
                         match result {

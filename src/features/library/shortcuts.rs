@@ -30,10 +30,13 @@ impl Library {
                 });
             }))
             .on_action(cx.listener(|this, _: &FilterPage, window, cx| {
-                this.current().filter.clone().update(cx, |filter, cx| {
-                    filter.focus(window, cx);
-                    filter.select_all(window, cx);
-                });
+                let open = this.current();
+                if open.page.can_filter() {
+                    open.filter.clone().update(cx, |filter, cx| {
+                        filter.focus(window, cx);
+                        filter.select_all(window, cx);
+                    });
+                }
             }))
             .on_action(self.playback(|playback, SetRepeat(repeat), _, cx| {
                 playback.set_repeat(*repeat, cx);

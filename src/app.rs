@@ -38,6 +38,11 @@ impl Shell {
             config: Config::load(),
             screen: Screen::Starting,
         };
+        this.config.settings.appearance.apply(window, cx);
+        cx.observe_window_appearance(window, |this, window, cx| {
+            this.config.settings.appearance.apply(window, cx);
+        })
+        .detach();
         match this.config.account.clone() {
             Some(account) => this.reconnect(account, window, cx),
             None => this.welcome(None, window, cx),
@@ -167,6 +172,11 @@ impl Shell {
                         }
                         LibraryEvent::Orders(orders) => {
                             this.config.orders = *orders;
+                            this.save(cx);
+                        }
+                        LibraryEvent::Settings(settings) => {
+                            this.config.settings = *settings;
+                            settings.appearance.apply(window, cx);
                             this.save(cx);
                         }
                         LibraryEvent::Volume(volume) => {

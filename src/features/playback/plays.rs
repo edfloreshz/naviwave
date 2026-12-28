@@ -27,6 +27,7 @@ pub struct Plays {
     folder: Option<PathBuf>,
     waiting: Vec<Play>,
     sending: Option<Task<()>>,
+    enabled: bool,
 }
 
 impl EventEmitter<PlaysReported> for Plays {}
@@ -42,18 +43,29 @@ impl Plays {
             folder,
             waiting,
             sending: None,
+            enabled: true,
         };
         this.send(cx);
         this
     }
 
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
     pub fn announce(&self, song: &Song, cx: &mut Context<Self>) {
+        if !self.enabled {
+            return;
+        }
         let announced = self.subsonic.now_playing(&song.id);
         cx.background_spawn(async move { announced.await.ok() })
             .detach();
     }
 
     pub fn record(&mut self, song: &Song, heard: Duration, cx: &mut Context<Self>) {
+        if !self.enabled {
+            return;
+        }
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()

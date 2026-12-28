@@ -68,6 +68,7 @@ pub fn init(cx: &mut App) {
     for (section, number) in SECTIONS.into_iter().zip(1..) {
         bind(&format!("secondary-{number}"), Show(section), library, cx);
     }
+    bind("secondary-,", Show(Section::Settings), library, cx);
     if cfg!(target_os = "macos") {
         bind("cmd-h", Hide, None, cx);
         bind("alt-cmd-h", HideOthers, None, cx);
@@ -111,6 +112,8 @@ pub fn show(status: Status, cx: &App) {
     let sections = SECTIONS.map(|section| MenuItem::action(section.title(), Show(section)));
     cx.set_menus([
         Menu::new("naviui").items([
+            MenuItem::action("Settings…", Show(Section::Settings)),
+            MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
             MenuItem::action("Hide naviui", Hide),

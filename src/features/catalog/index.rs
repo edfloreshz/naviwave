@@ -6,7 +6,10 @@ use std::{
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
 use super::Filter;
-use crate::subsonic::{Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Song};
+use crate::{
+    subsonic::{Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Song},
+    ui::count,
+};
 
 const ARTISTS: usize = 8;
 const ALBUMS: usize = 16;
@@ -227,8 +230,7 @@ impl Index {
 
 impl ArtistSummary {
     pub fn detail(&self) -> String {
-        let unit = if self.albums == 1 { "album" } else { "albums" };
-        format!("{} {unit}", self.albums)
+        count(self.albums, "album")
     }
 }
 

@@ -34,6 +34,11 @@ pub fn day(date: &str) -> String {
     }
 }
 
+pub fn count(number: usize, thing: &str) -> String {
+    let plural = if number == 1 { "" } else { "s" };
+    format!("{number} {thing}{plural}")
+}
+
 pub fn message(text: impl IntoElement) -> Div {
     div()
         .flex()

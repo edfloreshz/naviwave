@@ -539,6 +539,10 @@ impl Playback {
         }
     }
 
+    pub fn report_plays(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.plays.update(cx, |plays, _| plays.set_enabled(enabled));
+    }
+
     pub fn forget(&mut self, cx: &mut Context<Self>) {
         self.folder = None;
         self.plays.update(cx, |plays, _| plays.forget());

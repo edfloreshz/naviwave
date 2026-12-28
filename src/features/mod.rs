@@ -9,6 +9,7 @@ pub mod menus;
 pub mod playback;
 pub mod playlists;
 pub mod search;
+pub mod settings;
 pub mod songs;
 pub mod sorting;
 pub mod welcome;

@@ -26,14 +26,19 @@ impl Library {
         let details = open.page.details(cx);
         let actions = open.page.actions(cx);
         let full_title = title.clone();
-        let filter = Input::new(&open.filter)
-            .aria_label("Filter this page")
-            .prefix(Icon::new(IconName::ListFilter).small().text_color(muted))
-            .cleanable(true);
+        let filter = open.page.can_filter().then(|| {
+            Input::new(&open.filter)
+                .aria_label("Filter this page")
+                .prefix(Icon::new(IconName::ListFilter).small().text_color(muted))
+                .cleanable(true)
+        });
         let (beside, below) = if width < ONE_LINE && !actions.is_empty() {
-            (None, Some(div().pb_3().child(filter)))
+            (None, filter.map(|filter| div().pb_3().child(filter)))
         } else {
-            (Some(div().flex_none().w(FILTER_WIDTH).child(filter)), None)
+            (
+                filter.map(|filter| div().flex_none().w(FILTER_WIDTH).child(filter)),
+                None,
+            )
         };
         let line = div()
             .flex()

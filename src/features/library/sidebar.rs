@@ -1,7 +1,7 @@
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Icon, Sizable as _,
+        ActiveTheme as _, Icon, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         input::Input,
         sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
@@ -90,7 +90,7 @@ impl Library {
         let account = div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .w_full()
             .child(
                 div()
@@ -109,6 +109,17 @@ impl Library {
                             .text_color(cx.theme().muted_foreground)
                             .child(status),
                     ),
+            )
+            .child(
+                Button::new("settings")
+                    .icon(IconName::Settings)
+                    .ghost()
+                    .small()
+                    .selected(!searching && self.section == Some(Section::Settings))
+                    .tooltip("Settings")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.show(Section::Settings, window, cx);
+                    })),
             )
             .child(
                 Button::new("sign-out")
@@ -159,6 +170,7 @@ fn icon(section: Section) -> IconName {
         Section::Artists => IconName::MicVocal,
         Section::Songs => IconName::Music,
         Section::Favourites => IconName::Star,
+        Section::Settings => IconName::Settings,
         Section::Albums(AlbumOrder::Name) => IconName::DiscAlbum,
         Section::Albums(AlbumOrder::Added) => IconName::CalendarPlus,
         Section::Albums(AlbumOrder::Played) => IconName::Clock,

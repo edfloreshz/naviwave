@@ -110,6 +110,23 @@ impl Covers {
         None
     }
 
+    pub fn saved_size(&self, cx: &App) -> Task<u64> {
+        let folder = self.folder.clone();
+        cx.background_spawn(async move { folder.map_or(0, |folder| size_of(&folder)) })
+    }
+
+    pub fn delete_saved(&mut self, cx: &mut Context<Self>) -> Task<u64> {
+        self.clear(cx);
+        cx.notify();
+        let folder = self.folder.clone();
+        cx.background_spawn(async move {
+            folder.map_or(0, |folder| {
+                fs::remove_dir_all(&folder).ok();
+                size_of(&folder)
+            })
+        })
+    }
+
     pub fn clear(&mut self, cx: &mut App) {
         for cover in self.covers.drain().map(|(_, cover)| cover) {
             if let State::Ready(image) = cover.state {
@@ -160,6 +177,13 @@ fn save(file: &Path, bytes: &[u8]) -> io::Result<()> {
     let partial = file.with_extension("partial");
     fs::write(&partial, bytes)?;
     fs::rename(partial, file)
+}
+
+fn size_of(folder: &Path) -> u64 {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    files
+        .filter_map(|file| Some(file.metadata().ok()?.len()))
+        .sum()
 }
 
 fn prune(folder: &Path) -> io::Result<()> {

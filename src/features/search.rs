@@ -13,6 +13,7 @@ use super::{
     artists::{ArtistHandler, song_credits},
     catalog::{Catalog, Filter, SearchResults},
     covers::{Covers, cover},
+    dragging::{Music, draggable},
     menus::{album_menu, song_menu},
     playback::{Playback, song_row},
 };
@@ -220,7 +221,8 @@ impl SearchPage {
                 let song = &results.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(song, &open_artist);
-                song_row(index, song, cover, Some(detail), &self.playback, cx)
+                let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
+                draggable(row, Music::Song(song.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()

@@ -8,7 +8,6 @@ use gpui_kit::{
         menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
         scroll::ScrollableElement as _,
     },
-    prelude::FluentBuilder as _,
     *,
 };
 
@@ -18,6 +17,7 @@ use crate::{
         artists::{OpenArtist, artist_handler, song_credits},
         catalog::Filter,
         covers::{Covers, cover},
+        dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
         playback::{Playback, song_row},
         sorting::{Order, SortBy, SortOption, sort_button},
@@ -39,9 +39,15 @@ const SORTS: &[SortOption] = &[
 ];
 
 #[derive(Clone)]
-struct DraggedSong {
+pub struct DraggedSong {
     index: usize,
     song: Arc<Song>,
+}
+
+impl Dragged for DraggedSong {
+    fn music(&self) -> Music {
+        Music::Song(self.song.clone())
+    }
 }
 
 impl Render for DraggedSong {
@@ -347,7 +353,7 @@ impl PlaylistPage {
                 let row = song_row(row, &song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(Some(row), cx)));
                 if !editable {
-                    return row
+                    return draggable(row, Music::Song(song.clone()))
                         .context_menu(song_menu(song, self.playback.clone(), None))
                         .into_any_element();
                 }
@@ -363,7 +369,7 @@ impl PlaylistPage {
                     index,
                     song: song.clone(),
                 };
-                row.when(movable, |row| {
+                let row = if movable {
                     row.border_t_2()
                         .border_color(transparent_black())
                         .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
@@ -375,8 +381,10 @@ impl PlaylistPage {
                                 this.change(from, &dragged.song, change, cx);
                             }
                         }))
-                })
-                .child(
+                } else {
+                    draggable(row, Music::Song(song.clone()))
+                };
+                row.child(
                     div()
                         .flex_none()
                         .opacity(0.)

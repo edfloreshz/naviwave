@@ -1,3 +1,4 @@
+mod drop_menu;
 mod header;
 mod pages;
 mod shortcuts;

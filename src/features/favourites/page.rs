@@ -14,6 +14,7 @@ use crate::{
         artists::{OpenArtist, artist_handler, song_credits},
         catalog::{Filter, normalize},
         covers::{Covers, cover},
+        dragging::{Music, draggable},
         menus::{album_menu, song_menu},
         playback::{Playback, song_row},
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
@@ -288,7 +289,8 @@ impl FavouritesPage {
                 let song = &starred.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(song, &open_artist);
-                song_row(index, song, cover, Some(detail), &self.playback, cx)
+                let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
+                draggable(row, Music::Song(song.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()

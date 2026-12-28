@@ -63,14 +63,33 @@ pub fn add_items(
                     item.icon(IconName::Check).disabled(true)
                 })
                 .on_click(move |_, window, cx| {
-                    let added = PlaylistChange::Add(missing.clone());
-                    playlists.update(cx, |playlists, cx| {
-                        playlists.change(&playlist.id, added, cx);
-                    });
-                    let text = format!("Added to {}", playlist.name);
-                    window.push_notification(text, cx);
+                    add_missing(&playlists, &playlist.id, &missing, window, cx);
                 }),
         );
     }
     menu
+}
+
+pub fn add_missing(
+    playlists: &Entity<Playlists>,
+    id: &str,
+    songs: &[Arc<Song>],
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(playlist) = playlists.read(cx).get(id) else {
+        return;
+    };
+    let missing = playlist.missing(songs);
+    let text = if missing.is_empty() {
+        format!("Already in {}", playlist.name)
+    } else {
+        format!("Added to {}", playlist.name)
+    };
+    if !missing.is_empty() {
+        playlists.update(cx, |playlists, cx| {
+            playlists.change(id, PlaylistChange::Add(missing), cx);
+        });
+    }
+    window.push_notification(text, cx);
 }

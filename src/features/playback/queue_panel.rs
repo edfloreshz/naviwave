@@ -1,4 +1,4 @@
-use std::{ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     assets::IconName,
@@ -16,8 +16,10 @@ use super::Playback;
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
+        dragging::{Dragged, Music},
         menus::{Removal, song_menu},
     },
+    subsonic::Song,
     titlebar::{HEADER_HEIGHT, window_handle},
     ui::{clock, drag_label},
 };
@@ -25,14 +27,20 @@ use crate::{
 pub const QUEUE_WIDTH: Pixels = px(300.);
 
 #[derive(Clone)]
-struct DraggedEntry {
+pub struct DraggedEntry {
     id: u64,
-    title: SharedString,
+    song: Arc<Song>,
+}
+
+impl Dragged for DraggedEntry {
+    fn music(&self) -> Music {
+        Music::Song(self.song.clone())
+    }
 }
 
 impl Render for DraggedEntry {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        drag_label(self.title.clone(), cx)
+        drag_label(self.song.title.clone(), cx)
     }
 }
 
@@ -116,7 +124,7 @@ impl Playback {
                 });
                 let dragged = DraggedEntry {
                     id,
-                    title: entry.song.title.clone().into(),
+                    song: entry.song.clone(),
                 };
                 div()
                     .id(("queue", id))

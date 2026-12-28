@@ -12,8 +12,8 @@ use crate::{
 };
 
 pub use dialogs::{confirm_delete, name_new, rename};
-pub use menu::{add_button, add_items};
-pub use page::PlaylistPage;
+pub use menu::{add_button, add_items, add_missing};
+pub use page::{DraggedSong, PlaylistPage};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_AFTER: Duration = Duration::from_secs(15);

@@ -9,9 +9,13 @@ use gpui_kit::{
     *,
 };
 
-use super::{Library, pages::Section};
+use super::{
+    Library,
+    drop_menu::{DropMenu, drop_area},
+    pages::Section,
+};
 use crate::{
-    features::{menus::playlist_menu, playlists::name_new},
+    features::{dragging::DropTarget, menus::playlist_menu, playlists::name_new},
     subsonic::AlbumOrder,
     titlebar::{HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
 };
@@ -52,16 +56,30 @@ impl Library {
                 .context_menu(menu)
         });
         let playlists = SidebarMenu::new().children(playlists.collect::<Vec<_>>());
+        let targets = self.playlists.read(cx).all().iter().map(|playlist| {
+            let target = DropTarget::Playlist(playlist.id.clone());
+            playlist.editable.then_some(target)
+        });
+        let playlists = DropMenu::new(playlists, targets.collect(), &self.playback);
+        let items = DropMenu::new(
+            SidebarMenu::new().children(items),
+            Vec::new(),
+            &self.playback,
+        );
         let entity = self.playlists.clone();
+        let playback = self.playback.clone();
+        let color = cx.theme().primary;
         let playlists = SidebarGroup::new("Playlists")
             .suffix(move |_, _| {
                 let playlists = entity.clone();
-                Button::new("new-playlist")
+                let button = Button::new("new-playlist")
                     .icon(IconName::Plus)
                     .ghost()
                     .xsmall()
                     .tooltip("New playlist")
-                    .on_click(move |_, window, cx| name_new(&playlists, Vec::new(), window, cx))
+                    .on_click(move |_, window, cx| name_new(&playlists, Vec::new(), window, cx));
+                let area = div().rounded(px(4.));
+                drop_area(area, &DropTarget::NewPlaylist, &playback, color).child(button)
             })
             .child(playlists);
         let status = if self.catalog.read(cx).is_offline() {
@@ -122,7 +140,7 @@ impl Library {
                     )
                     .cleanable(true),
             )
-            .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
+            .child(SidebarGroup::new("Library").child(items))
             .child(playlists)
             .footer(account);
         div()

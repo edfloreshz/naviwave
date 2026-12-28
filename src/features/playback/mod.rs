@@ -38,7 +38,7 @@ use saved::Place;
 pub use commands::Status;
 pub use plays::PlaysReported;
 pub use queue::Repeat;
-pub use queue_panel::QUEUE_WIDTH;
+pub use queue_panel::{DraggedEntry, QUEUE_WIDTH};
 pub use song_row::{song_heading, song_row};
 
 const TICK: Duration = Duration::from_millis(100);

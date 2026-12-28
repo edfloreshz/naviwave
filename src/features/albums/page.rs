@@ -17,6 +17,7 @@ use crate::{
         artists::{OpenArtist, artist_handler, artist_links},
         catalog::{Catalog, Filter},
         covers::{Covers, cover},
+        dragging::{Music, draggable},
         favourites::star_button,
         menus::song_menu,
         playback::{Playback, song_row},
@@ -258,7 +259,8 @@ impl AlbumPage {
                     .child(number);
                 let detail = (song.artist != self.album.artist)
                     .then(|| artist_links(&song.artist, &song.artists, &open_artist));
-                song_row(index, song, number, detail, &self.playback, cx)
+                let row = song_row(index, song, number, detail, &self.playback, cx);
+                draggable(row, Music::Song(song.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.play(Some(index), cx)))
                     .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()

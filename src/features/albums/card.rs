@@ -8,6 +8,7 @@ use crate::{
     features::{
         artists::{ArtistHandler, artist_links},
         covers::{Covers, cover},
+        dragging::{Music, draggable},
         favourites::star_button,
         playback::Playback,
     },
@@ -49,8 +50,7 @@ pub fn album_card(
                 .group_hover(group.clone(), |star| star.opacity(1.))
         })
         .child(star_button(favourite, &favourites, cx).small());
-    div()
-        .id(("album", index))
+    draggable(div().id(("album", index)), Music::Album(album.clone()))
         .group(group)
         .flex()
         .flex_col()

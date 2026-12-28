@@ -15,6 +15,7 @@ use super::{
     artists::{OpenArtist, artist_handler, artist_links},
     catalog::{Catalog, Filter},
     covers::{Covers, cover},
+    dragging::{Music, draggable},
     menus::song_menu,
     playback::{Playback, song_heading, song_row},
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
@@ -269,7 +270,8 @@ impl SongsPage {
                                 .child(self.extra(song)),
                         )
                     });
-                song_row(index, song, cover, Some(detail), &self.playback, cx)
+                let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
+                draggable(row, Music::Song(song.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()

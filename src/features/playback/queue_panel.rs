@@ -120,7 +120,7 @@ impl Playback {
                     id,
                     song: entry.song.clone(),
                 };
-                draggable(div().id(("queue", id)), dragged, &self.covers)
+                draggable(div().id(("queue", id)), dragged, &playback)
                     .group(group.clone())
                     .flex()
                     .items_center()

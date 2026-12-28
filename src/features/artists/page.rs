@@ -11,7 +11,9 @@ use crate::{
     features::{
         catalog::{ArtistSummary, Catalog, Filter},
         covers::{Covers, cover},
-        favourites::{Favourites, star_button},
+        dragging::{Music, draggable},
+        favourites::star_button,
+        playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
     subsonic::Favourite,
@@ -26,7 +28,7 @@ const SORTS: &[SortOption] = &[
 pub struct ArtistsPage {
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
-    favourites: Entity<Favourites>,
+    playback: Entity<Playback>,
     order: Order,
     filter: Filter,
     artists: Option<Vec<ArtistSummary>>,
@@ -41,7 +43,7 @@ impl ArtistsPage {
     pub fn new(
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
-        favourites: Entity<Favourites>,
+        playback: Entity<Playback>,
         order: Order,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -49,7 +51,7 @@ impl ArtistsPage {
         let mut this = Self {
             filter: Filter::default(),
             artists: None,
-            favourites,
+            playback,
             order,
             catalog,
             covers,
@@ -136,22 +138,18 @@ impl ArtistsPage {
     ) -> Vec<Stateful<Div>> {
         let muted = cx.theme().muted_foreground;
         let hover = cx.theme().list_hover;
+        let favourites = self.playback.read(cx).favourites().clone();
         let artists = self.artists.as_deref().unwrap_or_default();
         range
             .filter_map(|index| Some((index, artists.get(index)?)))
             .map(|(index, summary)| {
                 let artist = summary.artist.clone();
-                let unit = if summary.albums == 1 {
-                    "album"
-                } else {
-                    "albums"
-                };
                 let group = SharedString::from(format!("artist-{index}"));
                 let favourite = Favourite::Artist(artist.clone());
-                let starred = self.favourites.read(cx).contains(&favourite);
-                let star = star_button(favourite, &self.favourites, cx).small();
-                div()
-                    .id(("artist", index))
+                let starred = favourites.read(cx).contains(&favourite);
+                let star = star_button(favourite, &favourites, cx).small();
+                let dragged = Music::Artist(artist.clone());
+                draggable(div().id(("artist", index)), dragged, &self.playback)
                     .group(group.clone())
                     .flex()
                     .items_center()
@@ -188,7 +186,7 @@ impl ArtistsPage {
                             .min_w(px(72.))
                             .text_right()
                             .text_color(muted)
-                            .child(format!("{} {unit}", summary.albums)),
+                            .child(summary.detail()),
                     )
             })
             .collect()

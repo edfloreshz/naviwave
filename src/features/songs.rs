@@ -271,7 +271,7 @@ impl SongsPage {
                         )
                     });
                 let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
-                draggable(row, Music::Song(song.clone()), &self.covers)
+                draggable(row, Music::Song(song.clone()), &self.playback)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()

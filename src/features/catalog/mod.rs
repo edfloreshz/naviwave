@@ -11,7 +11,7 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::store;
-use crate::subsonic::{Album, AlbumOrder, AlbumSource, Contents, Problem, Song, Subsonic};
+use crate::subsonic::{Album, AlbumOrder, AlbumSource, Artist, Contents, Problem, Song, Subsonic};
 use index::Index;
 
 pub use filter::Filter;
@@ -105,6 +105,16 @@ impl Catalog {
 
     pub fn artists(&self) -> Option<Vec<ArtistSummary>> {
         self.index.as_ref().map(Index::artists)
+    }
+
+    pub fn artist(&self, id: &str) -> Option<ArtistSummary> {
+        let mut artists = self.artists()?.into_iter();
+        artists.find(|summary| summary.artist.id == id)
+    }
+
+    pub fn artist_songs(&self, artist: &Artist) -> Vec<Arc<Song>> {
+        let index = self.index.as_ref();
+        index.map_or_else(Vec::new, |index| index.artist_songs(artist))
     }
 
     pub fn album(&self, id: &str) -> Option<Album> {

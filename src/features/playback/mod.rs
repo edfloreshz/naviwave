@@ -217,6 +217,10 @@ impl Playback {
         &self.catalog
     }
 
+    pub fn covers(&self) -> &Entity<Covers> {
+        &self.covers
+    }
+
     pub fn favourites(&self) -> &Entity<Favourites> {
         &self.favourites
     }

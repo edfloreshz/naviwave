@@ -53,7 +53,7 @@ pub fn album_card(
     draggable(
         div().id(("album", index)),
         Music::Album(album.clone()),
-        covers,
+        playback,
     )
     .group(group)
     .flex()

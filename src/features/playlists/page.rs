@@ -347,7 +347,7 @@ impl PlaylistPage {
                 let row = song_row(row, &song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(Some(row), cx)));
                 if !editable {
-                    return draggable(row, Music::Song(song.clone()), &self.covers)
+                    return draggable(row, Music::Song(song.clone()), &self.playback)
                         .context_menu(song_menu(song, self.playback.clone(), None))
                         .into_any_element();
                 }
@@ -364,7 +364,7 @@ impl PlaylistPage {
                     song: song.clone(),
                 };
                 let row = if movable {
-                    draggable(row, dragged, &self.covers)
+                    draggable(row, dragged, &self.playback)
                         .border_t_2()
                         .border_color(transparent_black())
                         .drag_over::<DraggedSong>(move |row, _, _, _| row.border_color(target))
@@ -376,7 +376,7 @@ impl PlaylistPage {
                             }
                         }))
                 } else {
-                    draggable(row, Music::Song(song.clone()), &self.covers)
+                    draggable(row, Music::Song(song.clone()), &self.playback)
                 };
                 row.child(
                     div()

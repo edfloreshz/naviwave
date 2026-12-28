@@ -250,7 +250,7 @@ impl Library {
             ArtistsPage::new(
                 self.catalog.clone(),
                 self.covers.clone(),
-                self.favourites.clone(),
+                self.playback.clone(),
                 self.orders.artists,
                 cx,
             )

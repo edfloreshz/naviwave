@@ -81,10 +81,10 @@ pub fn add_missing(
         return;
     };
     let missing = playlist.missing(songs);
-    let text = if missing.is_empty() {
-        format!("Already in {}", playlist.name)
-    } else {
-        format!("Added to {}", playlist.name)
+    let text = match missing.len() {
+        0 => format!("Already in {}", playlist.name),
+        1 => format!("Added to {}", playlist.name),
+        count => format!("Added {count} songs to {}", playlist.name),
     };
     if !missing.is_empty() {
         playlists.update(cx, |playlists, cx| {

@@ -6,23 +6,25 @@ use gpui_kit::{
 };
 
 use super::{
+    catalog::ArtistSummary,
     covers::{Covers, cover},
     playback::Playback,
     playlists::{add_missing, name_new},
 };
 use crate::{
-    subsonic::{Album, Song},
+    subsonic::{Album, Artist, Song},
     ui::SMALL_COVER,
 };
 
 const ALBUM_COVER: Pixels = px(88.);
-const SONG_WIDTH: Pixels = px(230.);
+const ROW_WIDTH: Pixels = px(230.);
 const POINTER_GAP: Pixels = px(12.);
 
 #[derive(Clone)]
 pub enum Music {
     Song(Arc<Song>),
     Album(Album),
+    Artist(Artist),
 }
 
 pub trait Dragged: 'static {
@@ -36,32 +38,57 @@ impl Dragged for Music {
 }
 
 struct Preview {
-    music: Music,
     covers: Entity<Covers>,
+    cover: Option<String>,
+    title: String,
+    detail: String,
+    tall: bool,
     grabbed: Point<Pixels>,
+}
+
+impl Preview {
+    fn new(music: Music, grabbed: Point<Pixels>, playback: &Entity<Playback>, cx: &App) -> Self {
+        let playback = playback.read(cx);
+        let tall = matches!(music, Music::Album(_));
+        let (cover, title, detail) = match music {
+            Music::Song(song) => (song.cover.clone(), song.title.clone(), song.artist.clone()),
+            Music::Album(album) => (album.cover, album.name, album.artist),
+            Music::Artist(artist) => {
+                let summary = playback.catalog().read(cx).artist(&artist.id);
+                let detail = summary.as_ref().map(ArtistSummary::detail);
+                let cover = summary.and_then(|summary| summary.cover);
+                (cover, artist.name, detail.unwrap_or_default())
+            }
+        };
+        Self {
+            covers: playback.covers().clone(),
+            cover,
+            title,
+            detail,
+            tall,
+            grabbed,
+        }
+    }
 }
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (id, title, artist, size) = match &self.music {
-            Music::Song(song) => (&song.cover, &song.title, &song.artist, SMALL_COVER),
-            Music::Album(album) => (&album.cover, &album.name, &album.artist, ALBUM_COVER),
-        };
-        let cover = cover(&self.covers, id.as_deref(), size, cx);
+        let size = if self.tall { ALBUM_COVER } else { SMALL_COVER };
+        let cover = cover(&self.covers, self.cover.as_deref(), size, cx);
         let text = div()
             .min_w_0()
             .child(
                 div()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(title.clone()),
+                    .child(self.title.clone()),
             )
             .child(
                 div()
                     .truncate()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(artist.clone()),
+                    .child(self.detail.clone()),
             );
         let card = div()
             .flex()
@@ -74,14 +101,14 @@ impl Render for Preview {
             .text_color(cx.theme().foreground)
             .text_sm()
             .shadow_lg();
-        let card = match &self.music {
-            Music::Song(_) => card
-                .w(SONG_WIDTH)
+        let card = if self.tall {
+            card.flex_col().gap_2().child(cover).child(text.w(size))
+        } else {
+            card.w(ROW_WIDTH)
                 .items_center()
                 .gap_3()
                 .child(cover)
-                .child(text.flex_1()),
-            Music::Album(_) => card.flex_col().gap_2().child(cover).child(text.w(size)),
+                .child(text.flex_1())
         };
         div()
             .flex()
@@ -93,12 +120,11 @@ impl Render for Preview {
 
 impl Music {
     fn songs(&self, playback: &Entity<Playback>, cx: &App) -> Vec<Arc<Song>> {
+        let catalog = playback.read(cx).catalog().read(cx);
         match self {
             Self::Song(song) => vec![song.clone()],
-            Self::Album(album) => {
-                let catalog = playback.read(cx).catalog().read(cx);
-                catalog.album_songs(&album.id).unwrap_or_default()
-            }
+            Self::Album(album) => catalog.album_songs(&album.id).unwrap_or_default(),
+            Self::Artist(artist) => catalog.artist_songs(artist),
         }
     }
 }
@@ -119,7 +145,7 @@ impl DropTarget {
     ) {
         let songs = music.songs(playback, cx);
         if songs.is_empty() {
-            window.push_notification("The songs on this album haven't loaded yet", cx);
+            window.push_notification("Those songs haven't loaded yet", cx);
             return;
         }
         let playlists = playback.read(cx).playlists().clone();
@@ -133,15 +159,11 @@ impl DropTarget {
 pub fn draggable<T: Dragged>(
     element: Stateful<Div>,
     dragged: T,
-    covers: &Entity<Covers>,
+    playback: &Entity<Playback>,
 ) -> Stateful<Div> {
-    let covers = covers.clone();
+    let playback = playback.clone();
     element.on_drag(dragged, move |dragged, grabbed, _, cx| {
-        cx.new(|_| Preview {
-            music: dragged.music(),
-            covers: covers.clone(),
-            grabbed,
-        })
+        cx.new(|cx| Preview::new(dragged.music(), grabbed, &playback, cx))
     })
 }
 

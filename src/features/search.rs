@@ -165,12 +165,15 @@ impl SearchPage {
             Row::Artists => {
                 let artists = results.artists.iter().enumerate().map(|(index, artist)| {
                     let artist = artist.clone();
-                    Button::new(("artist", index))
+                    let dragged = Music::Artist(artist.clone());
+                    let button = Button::new(("artist", index))
                         .icon(IconName::User)
                         .label(artist.name.clone())
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SearchEvent::OpenArtist(artist.clone()));
-                        }))
+                        }));
+                    let holder = div().id(("artist-holder", index)).child(button);
+                    draggable(holder, dragged, &self.playback)
                 });
                 section("Artists")
                     .child(
@@ -222,7 +225,7 @@ impl SearchPage {
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(song, &open_artist);
                 let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
-                draggable(row, Music::Song(song.clone()), &self.covers)
+                draggable(row, Music::Song(song.clone()), &self.playback)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
                     .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()

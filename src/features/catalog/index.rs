@@ -183,6 +183,35 @@ impl Index {
             .collect()
     }
 
+    pub fn artist_songs(&self, artist: &Artist) -> Vec<Arc<Song>> {
+        let credits = |artists: &[Artist]| artists.iter().any(|it| it.id == artist.id);
+        let albums = self.contents.albums.iter();
+        let albums: HashMap<_, _> = albums
+            .filter(|album| credits(&album.artists))
+            .map(|album| (album.id.as_str(), album.year))
+            .collect();
+        let year = |song: &Song| albums.get(song.album_id.as_deref()?).copied();
+        let songs = self.contents.songs.iter();
+        let mut songs: Vec<_> = songs
+            .filter(|song| match albums.is_empty() {
+                true => credits(&song.artists),
+                false => year(song).is_some(),
+            })
+            .cloned()
+            .collect();
+        songs.sort_by(|a, b| {
+            let key = |song: &Song| year(song).flatten().or(song.year);
+            (key(a), &a.album, &a.album_id, a.disc, a.track).cmp(&(
+                key(b),
+                &b.album,
+                &b.album_id,
+                b.disc,
+                b.track,
+            ))
+        });
+        songs
+    }
+
     pub fn album_songs(&self, album: &str) -> Vec<Arc<Song>> {
         let mut songs: Vec<_> = self
             .contents
@@ -193,6 +222,13 @@ impl Index {
             .collect();
         songs.sort_by(|a, b| (a.disc, a.track, &a.title).cmp(&(b.disc, b.track, &b.title)));
         songs
+    }
+}
+
+impl ArtistSummary {
+    pub fn detail(&self) -> String {
+        let unit = if self.albums == 1 { "album" } else { "albums" };
+        format!("{} {unit}", self.albums)
     }
 }
 

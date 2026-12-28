@@ -5,6 +5,7 @@ mod features;
 mod menu;
 mod store;
 mod subsonic;
+mod titlebar;
 mod ui;
 
 use gpui_kit::*;
@@ -22,6 +23,8 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1200.), px(760.)), cx)),
                 window_min_size: Some(size(px(960.), px(520.))),
+                titlebar: Some(titlebar::options()),
+                app_owns_titlebar_drag: titlebar::REPLACES_TITLEBAR,
                 ..Default::default()
             };
             open_window(options, cx, |window, cx| {

@@ -413,7 +413,7 @@ impl Render for Library {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.sidebar(cx))
+                    .child(self.sidebar(window, cx))
                     .child(
                         div()
                             .id(("page", page_id))

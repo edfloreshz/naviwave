@@ -16,6 +16,7 @@ use crate::{
     },
     menu,
     subsonic::Subsonic,
+    titlebar::{HEADER_HEIGHT, window_handle},
 };
 
 enum Screen {
@@ -227,11 +228,17 @@ impl Render for Shell {
             Screen::Welcome(view, _) => view.clone().into_any_element(),
             Screen::Library(view, _) => view.clone().into_any_element(),
         };
+        let handle = (!matches!(self.screen, Screen::Library(..))).then(|| {
+            let strip = div().absolute().top_0().left_0().w_full().h(HEADER_HEIGHT);
+            window_handle("window-top", strip)
+        });
         div()
+            .relative()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .text_sm()
+            .children(handle)
             .child(screen)
     }
 }

@@ -12,7 +12,10 @@ use gpui_kit::{
 };
 
 use super::Playback;
-use crate::ui::{clock, drag_label};
+use crate::{
+    titlebar::{HEADER_HEIGHT, window_handle},
+    ui::{clock, drag_label},
+};
 
 pub const QUEUE_WIDTH: Pixels = px(300.);
 
@@ -39,13 +42,15 @@ impl Playback {
             .h_full()
             .border_l_1()
             .border_color(cx.theme().border)
-            .child(
+            .child(window_handle(
+                "queue-heading",
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .justify_between()
                     .px_4()
-                    .py_3()
+                    .h(HEADER_HEIGHT)
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Queue"))
                     .child(
                         Button::new("clear-queue")
@@ -58,7 +63,7 @@ impl Playback {
                                 this.edit_queue(cx, |queue| queue.clear_upcoming());
                             })),
                     ),
-            )
+            ))
             .child(if count == 0 {
                 div()
                     .p_4()

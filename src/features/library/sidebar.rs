@@ -10,9 +10,14 @@ use gpui_kit::{
 };
 
 use super::{Library, pages::Section};
-use crate::{features::playlists::name_new, subsonic::AlbumOrder};
+use crate::{
+    features::playlists::name_new,
+    subsonic::AlbumOrder,
+    titlebar::{HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
+};
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
+const SEARCH_GAP: Pixels = px(12.);
 
 pub const SECTIONS: [Section; 7] = [
     Section::Albums(AlbumOrder::Name),
@@ -25,7 +30,7 @@ pub const SECTIONS: [Section; 7] = [
 ];
 
 impl Library {
-    pub fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let searching = !self.search.read(cx).value().trim().is_empty();
         let items = SECTIONS.map(|section| {
             SidebarMenuItem::new(section.title())
@@ -94,7 +99,16 @@ impl Library {
                     .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
             );
 
-        Sidebar::new("sidebar")
+        let buttons = (REPLACES_TITLEBAR && !window.is_fullscreen()).then(|| {
+            let space = div()
+                .flex_none()
+                .h(HEADER_HEIGHT - SEARCH_GAP)
+                .bg(cx.theme().sidebar)
+                .border_r_1()
+                .border_color(cx.theme().sidebar_border);
+            window_handle("window-buttons", space)
+        });
+        let sidebar = Sidebar::new("sidebar")
             .collapsible(SidebarCollapsible::None)
             .w(SIDEBAR_WIDTH)
             .header(
@@ -108,7 +122,15 @@ impl Library {
             )
             .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
             .child(playlists)
-            .footer(account)
+            .footer(account);
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(SIDEBAR_WIDTH)
+            .h_full()
+            .children(buttons)
+            .child(div().flex_1().min_h_0().child(sidebar))
     }
 }
 

@@ -10,14 +10,16 @@ use gpui_kit::{
 };
 
 use super::{Library, pages::Page};
-use crate::ui::MARGIN;
+use crate::{
+    titlebar::{HEADER_HEIGHT, WindowHandle, window_handle},
+    ui::MARGIN,
+};
 
-const HEIGHT: Pixels = px(56.);
 const FILTER_WIDTH: Pixels = px(200.);
 const ONE_LINE: Pixels = px(680.);
 
 impl Library {
-    pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> Div {
+    pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> WindowHandle {
         let muted = cx.theme().muted_foreground;
         let open = self.current();
         let title = open.page.title(cx);
@@ -37,7 +39,7 @@ impl Library {
             .flex()
             .items_center()
             .gap_2()
-            .h(HEIGHT)
+            .h(HEADER_HEIGHT)
             .children(self.back_button(cx))
             .child(
                 div()
@@ -64,13 +66,14 @@ impl Library {
             )
             .children(beside)
             .children(actions);
-        div()
+        let header = div()
             .flex_none()
             .px(MARGIN)
             .border_b_1()
             .border_color(cx.theme().border)
             .child(line)
-            .children(below)
+            .children(below);
+        window_handle("header", header)
     }
 
     fn back_button(&self, cx: &mut Context<Self>) -> Option<Button> {

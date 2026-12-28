@@ -18,6 +18,7 @@ use crate::{
         covers::{Covers, cover},
         favourites::star_button,
         playback::{Playback, song_row},
+        playlists::add_button,
     },
     subsonic::{Album, Favourite, Song, Subsonic},
     ui::{MARGIN, clock, message},
@@ -180,6 +181,13 @@ impl AlbumPage {
                                                 });
                                             })),
                                     )
+                                    .child(add_button(
+                                        Button::new("add-album-to-playlist")
+                                            .ghost()
+                                            .disabled(count == 0),
+                                        songs.to_vec(),
+                                        self.playback.read(cx).playlists(),
+                                    ))
                                     .child(star),
                             ),
                     ),

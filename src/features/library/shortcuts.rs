@@ -2,10 +2,11 @@ use gpui_kit::*;
 
 use super::Library;
 use crate::{
-    features::playback::Playback,
+    features::{playback::Playback, playlists::name_new},
     menu::{
-        self, Back, NextSong, PreviousSong, Search, SetRepeat, Show, SkipBackward, SkipForward,
-        ToggleFavourite, TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
+        self, Back, NewPlaylist, NextSong, PreviousSong, Search, SetRepeat, Show, SkipBackward,
+        SkipForward, ToggleFavourite, TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown,
+        VolumeUp,
     },
 };
 
@@ -19,6 +20,9 @@ impl Library {
                 this.show(*section, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            .on_action(cx.listener(|this, _: &NewPlaylist, window, cx| {
+                name_new(&this.playlists, Vec::new(), window, cx);
+            }))
             .on_action(cx.listener(|this, _: &Search, window, cx| {
                 this.search.update(cx, |search, cx| {
                     search.focus(window, cx);

@@ -19,6 +19,7 @@ use super::{
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
     playback::{Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
+    playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
     songs::SongsPage,
 };
@@ -49,13 +50,14 @@ pub struct Library {
     covers: Entity<Covers>,
     favourites: Entity<Favourites>,
     playback: Entity<Playback>,
+    playlists: Entity<Playlists>,
     search: Entity<InputState>,
-    section: Section,
+    section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 7],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -85,6 +87,7 @@ impl Library {
             )
         });
         let favourites = playback.read(cx).favourites().clone();
+        let playlists = playback.read(cx).playlists().clone();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
@@ -92,6 +95,17 @@ impl Library {
                 InputEvent::PressEnter { .. } => this.focus.focus(window, cx),
                 _ => {}
             }),
+            cx.subscribe_in(
+                &playlists,
+                window,
+                |this, _, event, window, cx| match event {
+                    PlaylistsEvent::Created(id) => this.show_playlist(id, window, cx),
+                    PlaylistsEvent::Deleted(id) if this.shown_playlist(cx) == Some(id) => {
+                        this.show(Section::Albums(AlbumOrder::default()), window, cx);
+                    }
+                    _ => {}
+                },
+            ),
             cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
             cx.subscribe(&catalog, |this, _, Rejected(error), cx| {
                 this.covers.update(cx, |covers, cx| covers.clear(cx));
@@ -127,8 +141,9 @@ impl Library {
             covers,
             favourites,
             playback,
+            playlists,
             search,
-            section: Section::Albums(order),
+            section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
             focus,
@@ -147,6 +162,7 @@ impl Library {
         self.playback.update(cx, |playback, cx| playback.forget(cx));
         self.favourites
             .update(cx, |favourites, _| favourites.forget());
+        self.playlists.update(cx, |playlists, _| playlists.forget());
         if let Some(folder) = self.account.cache_folder() {
             cx.background_spawn(async move { store::remove(&folder) })
                 .detach();
@@ -155,11 +171,9 @@ impl Library {
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
-        self.focus.focus(window, cx);
-        if self.section != section || self.stack.is_empty() {
-            self.section = section;
+        self.leave_search(window, cx);
+        if self.section != Some(section) || self.stack.is_empty() {
+            self.section = Some(section);
             self.root = match section {
                 Section::Albums(order) => album_grid(
                     AlbumSource::Library(order),
@@ -176,6 +190,43 @@ impl Library {
         }
         self.stack.clear();
         cx.notify();
+    }
+
+    fn show_playlist(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_search(window, cx);
+        if self.shown_playlist(cx).is_none_or(|shown| shown != id) {
+            self.section = None;
+            let page = cx.new(|_| {
+                PlaylistPage::new(
+                    id.to_owned(),
+                    self.playlists.clone(),
+                    self.covers.clone(),
+                    self.playback.clone(),
+                )
+            });
+            let subscription = cx.subscribe(&page, |this, _, OpenArtist(artist), cx| {
+                this.open_artist(artist.clone(), cx);
+            });
+            self.root = OpenPage {
+                page: Page::Playlist(page),
+                _subscriptions: vec![subscription],
+            };
+        }
+        self.stack.clear();
+        cx.notify();
+    }
+
+    fn shown_playlist<'a>(&self, cx: &'a App) -> Option<&'a String> {
+        match &self.root.page {
+            Page::Playlist(page) => Some(page.read(cx).id()),
+            _ => None,
+        }
+    }
+
+    fn leave_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.focus.focus(window, cx);
     }
 
     fn artists_page(&self, cx: &mut Context<Self>) -> OpenPage {

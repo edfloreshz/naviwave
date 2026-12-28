@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use opensubsonic::data::{AlbumId3, ArtistId3, Child};
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,71 @@ pub enum Favourite {
     Artist(Artist),
     Album(Album),
     Song(Arc<Song>),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    pub editable: bool,
+    pub count: usize,
+    pub changed: Option<String>,
+    pub songs: Option<Vec<Arc<Song>>>,
+}
+
+#[derive(Clone)]
+pub enum PlaylistChange {
+    Rename(String),
+    Add(Vec<Arc<Song>>),
+    Remove(usize),
+    Move { from: usize, to: usize },
+    Delete,
+}
+
+impl PlaylistChange {
+    pub fn describe(&self) -> &'static str {
+        match self {
+            Self::Rename(_) => "rename the playlist",
+            Self::Add(_) => "add to the playlist",
+            Self::Remove(_) => "remove the song from the playlist",
+            Self::Move { .. } => "reorder the playlist",
+            Self::Delete => "delete the playlist",
+        }
+    }
+}
+
+impl Playlist {
+    pub fn missing(&self, songs: &[Arc<Song>]) -> Vec<Arc<Song>> {
+        let known = self.songs.as_deref().unwrap_or_default();
+        let known: HashSet<&str> = known.iter().map(|song| song.id.as_str()).collect();
+        songs
+            .iter()
+            .filter(|song| !known.contains(song.id.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    pub fn apply(&mut self, change: PlaylistChange) {
+        if let PlaylistChange::Rename(name) = change {
+            self.name = name;
+            return;
+        }
+        let Some(songs) = &mut self.songs else {
+            return;
+        };
+        match change {
+            PlaylistChange::Add(added) => songs.extend(added),
+            PlaylistChange::Remove(index) if index < songs.len() => {
+                songs.remove(index);
+            }
+            PlaylistChange::Move { from, to } if from.max(to) < songs.len() => {
+                let song = songs.remove(from);
+                songs.insert(to, song);
+            }
+            _ => {}
+        }
+        self.count = songs.len();
+    }
 }
 
 impl Starred {

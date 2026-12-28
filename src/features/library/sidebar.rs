@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::{Library, pages::Section};
-use crate::subsonic::AlbumOrder;
+use crate::{features::playlists::name_new, subsonic::AlbumOrder};
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 
@@ -30,9 +30,33 @@ impl Library {
         let items = SECTIONS.map(|section| {
             SidebarMenuItem::new(section.title())
                 .icon(icon(section))
-                .active(!searching && section == self.section)
+                .active(!searching && self.section == Some(section))
                 .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
         });
+        let shown = self.shown_playlist(cx).cloned();
+        let playlists = self.playlists.read(cx).all().iter().map(|playlist| {
+            let id = playlist.id.clone();
+            SidebarMenuItem::new(playlist.name.clone())
+                .id(SharedString::from(id.clone()))
+                .icon(IconName::ListMusic)
+                .active(!searching && shown.as_ref() == Some(&id))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.show_playlist(&id, window, cx)),
+                )
+        });
+        let playlists = SidebarMenu::new().children(playlists.collect::<Vec<_>>());
+        let entity = self.playlists.clone();
+        let playlists = SidebarGroup::new("Playlists")
+            .suffix(move |_, _| {
+                let playlists = entity.clone();
+                Button::new("new-playlist")
+                    .icon(IconName::Plus)
+                    .ghost()
+                    .xsmall()
+                    .tooltip("New playlist")
+                    .on_click(move |_, window, cx| name_new(&playlists, Vec::new(), window, cx))
+            })
+            .child(playlists);
         let status = if self.catalog.read(cx).is_offline() {
             "Offline".into()
         } else {
@@ -83,6 +107,7 @@ impl Library {
                     .cleanable(true),
             )
             .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
+            .child(playlists)
             .footer(account)
     }
 }

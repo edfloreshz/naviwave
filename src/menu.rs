@@ -22,6 +22,7 @@ actions!(
         Minimise,
         Zoom,
         FullScreen,
+        NewPlaylist,
         Search,
         Back,
         ToggleQueue,
@@ -49,6 +50,7 @@ pub fn init(cx: &mut App) {
     let library = Some(LIBRARY);
     bind("secondary-q", Quit, None, cx);
     bind("secondary-w", CloseWindow, None, cx);
+    bind("secondary-n", NewPlaylist, library, cx);
     bind("secondary-f", Search, library, cx);
     bind("secondary-[", Back, library, cx);
     bind("alt-secondary-u", ToggleQueue, library, cx);
@@ -115,6 +117,7 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::separator(),
             MenuItem::action("Quit naviui", Quit),
         ]),
+        Menu::new("File").items([MenuItem::action("New Playlist…", NewPlaylist)]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),
             MenuItem::os_action("Redo", Redo, OsAction::Redo),

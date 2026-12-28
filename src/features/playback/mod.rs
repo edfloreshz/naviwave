@@ -19,7 +19,12 @@ use gpui_kit::{
 };
 use souvlaki::{MediaControlEvent, SeekDirection};
 
-use super::{artists::OpenArtist, covers::Covers, favourites::Favourites};
+use super::{
+    artists::OpenArtist,
+    covers::Covers,
+    favourites::Favourites,
+    playlists::{Playlists, PlaylistsEvent},
+};
 use crate::{
     audio::{Player, Snapshot, Source},
     subsonic::{Song, Subsonic},
@@ -52,6 +57,7 @@ pub struct Playback {
     subsonic: Subsonic,
     covers: Entity<Covers>,
     favourites: Entity<Favourites>,
+    playlists: Entity<Playlists>,
     queue: Queue,
     show_queue: bool,
     queue_scroll: UniformListScrollHandle,
@@ -78,7 +84,7 @@ pub struct Playback {
     saving: bool,
     saved_place: Option<Place>,
     controls: Option<Controls>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 impl EventEmitter<VolumeChanged> for Playback {}
@@ -106,8 +112,14 @@ impl Playback {
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
         let favourites = cx.new(|cx| Favourites::new(subsonic.clone(), folder.clone(), cx));
+        let playlists = cx.new(|cx| Playlists::new(subsonic.clone(), folder.clone(), cx));
         let plays = cx.new(|cx| Plays::new(subsonic.clone(), folder.clone(), cx));
         let subscriptions = [
+            cx.subscribe(&playlists, |this, _, event, cx| {
+                if let PlaylistsEvent::Failed(error) = event {
+                    this.show_error(error.clone(), cx);
+                }
+            }),
             cx.subscribe(&plays, |_, _, _: &PlaysReported, cx| cx.emit(PlaysReported)),
             cx.subscribe(&progress, |this, _, event, cx| match event {
                 SliderEvent::Change(_) => this.scrubbing = true,
@@ -165,6 +177,7 @@ impl Playback {
             subsonic,
             covers,
             favourites,
+            playlists,
             queue,
             show_queue: false,
             queue_scroll: UniformListScrollHandle::new(),
@@ -196,6 +209,10 @@ impl Playback {
 
     pub fn favourites(&self) -> &Entity<Favourites> {
         &self.favourites
+    }
+
+    pub fn playlists(&self) -> &Entity<Playlists> {
+        &self.playlists
     }
 
     pub fn shows_queue(&self) -> bool {

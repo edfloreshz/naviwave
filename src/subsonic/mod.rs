@@ -1,4 +1,5 @@
 mod models;
+mod playlists;
 mod problem;
 mod server;
 
@@ -24,7 +25,10 @@ use crate::{
     config::Account,
 };
 
-pub use models::{Album, AlbumOrder, AlbumSource, Artist, Contents, Favourite, Song, Starred};
+pub use models::{
+    Album, AlbumOrder, AlbumSource, Artist, Contents, Favourite, Playlist, PlaylistChange, Song,
+    Starred,
+};
 pub use problem::Problem;
 pub use server::{Server, find_server};
 
@@ -53,6 +57,7 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
 #[derive(Clone)]
 pub struct Subsonic {
     client: Client,
+    username: Arc<str>,
 }
 
 impl Subsonic {
@@ -62,7 +67,10 @@ impl Subsonic {
             .map_err(describe)?
             .with_http_client(HTTP.clone())
             .with_client_name("naviui");
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            username: account.username.as_str().into(),
+        })
     }
 
     pub fn connect(

@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::Playback;
-use crate::features::favourites::star_button;
+use crate::features::{favourites::star_button, playlists::add_button};
 use crate::{
     subsonic::{Favourite, Song},
     ui::{MARGIN, clock},
@@ -33,6 +33,11 @@ pub fn song_row(
     let favourites = playback.read(cx).favourites().clone();
     let favourite = Favourite::Song(song.clone());
     let starred = favourites.read(cx).contains(&favourite);
+    let add = add_button(
+        Button::new("add-to-playlist").ghost().small(),
+        vec![song.clone()],
+        playback.read(cx).playlists(),
+    );
     let playback = playback.clone();
     div()
         .id(("song", index))
@@ -67,8 +72,11 @@ pub fn song_row(
         .child(
             div()
                 .flex_none()
+                .flex()
+                .gap_1()
                 .opacity(0.)
                 .group_hover(group, |button| button.opacity(1.))
+                .child(add)
                 .child(
                     Button::new("enqueue")
                         .icon(IconName::ListPlus)

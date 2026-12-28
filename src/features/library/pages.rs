@@ -4,6 +4,7 @@ use crate::features::{
     albums::{AlbumGrid, AlbumPage},
     artists::ArtistsPage,
     favourites::FavouritesPage,
+    playlists::PlaylistPage,
     search::SearchPage,
     songs::SongsPage,
 };
@@ -16,6 +17,7 @@ pub enum Page {
     Search(Entity<SearchPage>),
     Songs(Entity<SongsPage>),
     Favourites(Entity<FavouritesPage>),
+    Playlist(Entity<PlaylistPage>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -51,6 +53,7 @@ impl Page {
             Self::Search(page) => page.entity_id(),
             Self::Songs(page) => page.entity_id(),
             Self::Favourites(page) => page.entity_id(),
+            Self::Playlist(page) => page.entity_id(),
         }
     }
 
@@ -62,6 +65,7 @@ impl Page {
             Self::Search(_) => "Search results".into(),
             Self::Songs(_) => Section::Songs.title().into(),
             Self::Favourites(_) => Section::Favourites.title().into(),
+            Self::Playlist(page) => page.read(cx).title(cx),
         }
     }
 
@@ -73,6 +77,7 @@ impl Page {
             Self::Search(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Songs(page) => page.update(cx, |page, cx| page.view(cx)),
             Self::Favourites(page) => page.update(cx, |page, cx| page.view(width, cx)),
+            Self::Playlist(page) => page.update(cx, |page, cx| page.view(cx)),
         }
     }
 }

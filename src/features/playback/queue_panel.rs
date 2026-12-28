@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::Playback;
-use crate::ui::clock;
+use crate::ui::{clock, drag_label};
 
 pub const QUEUE_WIDTH: Pixels = px(300.);
 
@@ -24,16 +24,7 @@ struct DraggedEntry {
 
 impl Render for DraggedEntry {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_3()
-            .py_2()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .text_sm()
-            .child(self.title.clone())
+        drag_label(self.title.clone(), cx)
     }
 }
 

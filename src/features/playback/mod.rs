@@ -21,6 +21,7 @@ use souvlaki::{MediaControlEvent, SeekDirection};
 
 use super::{
     artists::OpenArtist,
+    catalog::Catalog,
     covers::Covers,
     favourites::Favourites,
     playlists::{Playlists, PlaylistsEvent},
@@ -46,6 +47,7 @@ const SAVE_EVERY: Duration = Duration::from_secs(5);
 const RESTART_AFTER: Duration = Duration::from_secs(3);
 
 pub struct VolumeChanged(pub f32);
+pub struct GoToAlbum(pub String);
 
 struct Next {
     track: u64,
@@ -55,6 +57,7 @@ struct Next {
 
 pub struct Playback {
     subsonic: Subsonic,
+    catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     favourites: Entity<Favourites>,
     playlists: Entity<Playlists>,
@@ -90,10 +93,11 @@ pub struct Playback {
 impl EventEmitter<VolumeChanged> for Playback {}
 impl EventEmitter<PlaysReported> for Playback {}
 impl EventEmitter<OpenArtist> for Playback {}
+impl EventEmitter<GoToAlbum> for Playback {}
 
 impl Playback {
     pub fn new(
-        subsonic: Subsonic,
+        catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         folder: Option<PathBuf>,
         player: Player,
@@ -102,6 +106,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) -> Self {
         player.set_volume(volume);
+        let subsonic = catalog.read(cx).subsonic().clone();
         let slider = |value: f32| {
             SliderState::new()
                 .min(0.)
@@ -175,6 +180,7 @@ impl Playback {
         Self {
             snapshot: player.snapshot(),
             subsonic,
+            catalog,
             covers,
             favourites,
             playlists,
@@ -205,6 +211,10 @@ impl Playback {
             controls,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn catalog(&self) -> &Entity<Catalog> {
+        &self.catalog
     }
 
     pub fn favourites(&self) -> &Entity<Favourites> {
@@ -243,8 +253,16 @@ impl Playback {
     }
 
     pub fn enqueue(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
+        self.add(cx, |queue| queue.append(songs));
+    }
+
+    pub fn play_next(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
+        self.add(cx, |queue| queue.insert_next(songs));
+    }
+
+    fn add(&mut self, cx: &mut Context<Self>, add: impl FnOnce(&mut Queue)) {
         let idle = self.queue.current().is_none();
-        self.edit_queue(cx, |queue| queue.append(songs));
+        self.edit_queue(cx, add);
         if idle && let Some(id) = self.queue.entries().first().map(|entry| entry.id) {
             self.play(id, cx);
         }

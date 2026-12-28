@@ -14,10 +14,11 @@ use super::{
     catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
-    playback::{Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
+    playback::{GoToAlbum, Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
-    songs::{OrderChanged, SongOrder, SongsPage},
+    songs::SongsPage,
+    sorting::{Order, OrderChanged, Orders},
 };
 use crate::{
     audio::Player,
@@ -35,7 +36,7 @@ pub enum LibraryEvent {
     SignOut,
     Rejected(SharedString),
     Volume(f32),
-    SongOrder(SongOrder),
+    Orders(Orders),
 }
 
 pub struct Library {
@@ -48,13 +49,13 @@ pub struct Library {
     playback: Entity<Playback>,
     playlists: Entity<Playlists>,
     search: Entity<InputState>,
-    song_order: SongOrder,
+    orders: Orders,
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -74,7 +75,7 @@ impl Library {
         let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder.clone(), cx));
         let playback = cx.new(|cx| {
             Playback::new(
-                subsonic.clone(),
+                catalog.clone(),
                 covers.clone(),
                 folder,
                 player,
@@ -109,7 +110,10 @@ impl Library {
                 cx.emit(LibraryEvent::Rejected(error.clone()));
             }),
             cx.subscribe(&playback, |this, _, _: &PlaysReported, cx| {
-                this.catalog.update(cx, |_, cx| cx.emit(PlaysChanged));
+                this.catalog.update(cx, |catalog, cx| {
+                    catalog.count_plays(cx);
+                    cx.emit(PlaysChanged);
+                });
             }),
             cx.subscribe_in(
                 &playback,
@@ -118,6 +122,16 @@ impl Library {
                     this.open_artist(artist.clone(), window, cx);
                 },
             ),
+            cx.subscribe_in(&playback, window, |this, _, GoToAlbum(id), window, cx| {
+                if let Some(album) = this.catalog.read(cx).album(id)
+                    && !matches!(
+                        &this.current().page,
+                        Page::Album(page) if page.read(cx).shows(&album)
+                    )
+                {
+                    this.open_album(album, window, cx);
+                }
+            }),
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
@@ -127,10 +141,9 @@ impl Library {
         let order = AlbumOrder::default();
         let root = album_grid(
             AlbumSource::Library(order),
-            &subsonic,
-            &catalog,
             &covers,
-            &favourites,
+            &playback,
+            config.orders,
             window,
             cx,
         );
@@ -145,7 +158,7 @@ impl Library {
             playback,
             playlists,
             search,
-            song_order: config.song_order,
+            orders: config.orders,
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
@@ -180,10 +193,9 @@ impl Library {
             self.root = match section {
                 Section::Albums(order) => album_grid(
                     AlbumSource::Library(order),
-                    &self.subsonic,
-                    &self.catalog,
                     &self.covers,
-                    &self.favourites,
+                    &self.playback,
+                    self.orders,
                     window,
                     cx,
                 ),
@@ -233,12 +245,21 @@ impl Library {
     }
 
     fn artists_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
-        let page = cx.new(|cx| ArtistsPage::new(self.catalog.clone(), self.covers.clone(), cx));
+        let page = cx.new(|cx| {
+            ArtistsPage::new(
+                self.catalog.clone(),
+                self.covers.clone(),
+                self.favourites.clone(),
+                self.orders.artists,
+                cx,
+            )
+        });
         let subscription =
             cx.subscribe_in(&page, window, |this, _, OpenArtist(artist), window, cx| {
                 this.open_artist(artist.clone(), window, cx);
             });
-        OpenPage::new(Page::Artists(page), vec![subscription], window, cx)
+        let ordered = remember(&page, |orders| &mut orders.artists, cx);
+        OpenPage::new(Page::Artists(page), vec![subscription, ordered], window, cx)
     }
 
     fn songs_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
@@ -247,15 +268,12 @@ impl Library {
                 self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
-                self.song_order,
+                self.orders.songs,
                 cx,
             )
         });
         let mut subscriptions = links(&page, window, cx);
-        subscriptions.push(cx.subscribe(&page, |this, _, OrderChanged(order), cx| {
-            this.song_order = *order;
-            cx.emit(LibraryEvent::SongOrder(*order));
-        }));
+        subscriptions.push(remember(&page, |orders| &mut orders.songs, cx));
         OpenPage::new(Page::Songs(page), subscriptions, window, cx)
     }
 
@@ -265,15 +283,13 @@ impl Library {
                 self.favourites.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
+                self.orders.favourites,
                 cx,
             )
         });
-        OpenPage::new(
-            Page::Favourites(page.clone()),
-            links(&page, window, cx),
-            window,
-            cx,
-        )
+        let mut subscriptions = links(&page, window, cx);
+        subscriptions.push(remember(&page, |orders| &mut orders.favourites, cx));
+        OpenPage::new(Page::Favourites(page), subscriptions, window, cx)
     }
 
     fn open_artist(&mut self, artist: Artist, window: &mut Window, cx: &mut Context<Self>) {
@@ -285,10 +301,9 @@ impl Library {
         let source = AlbumSource::Artist(artist);
         let page = album_grid(
             source,
-            &self.subsonic,
-            &self.catalog,
             &self.covers,
-            &self.favourites,
+            &self.playback,
+            self.orders,
             window,
             cx,
         );
@@ -433,29 +448,42 @@ impl Render for Library {
 
 fn album_grid(
     source: AlbumSource,
-    subsonic: &Subsonic,
-    catalog: &Entity<Catalog>,
     covers: &Entity<Covers>,
-    favourites: &Entity<Favourites>,
+    playback: &Entity<Playback>,
+    orders: Orders,
     window: &mut Window,
     cx: &mut Context<Library>,
 ) -> OpenPage {
+    let (order, place): (Order, fn(&mut Orders) -> &mut Order) = match source {
+        AlbumSource::Artist(_) => (orders.artist_albums, |orders| &mut orders.artist_albums),
+        AlbumSource::Library(_) => (orders.albums, |orders| &mut orders.albums),
+    };
+    let catalog = playback.read(cx).catalog().clone();
     let page = cx.new(|cx| {
         AlbumGrid::new(
             source,
-            subsonic.clone(),
-            catalog.clone(),
+            catalog.read(cx).subsonic().clone(),
+            catalog,
             covers.clone(),
-            favourites.clone(),
+            playback.clone(),
+            order,
             cx,
         )
     });
-    OpenPage::new(
-        Page::Albums(page.clone()),
-        links(&page, window, cx),
-        window,
-        cx,
-    )
+    let mut subscriptions = links(&page, window, cx);
+    subscriptions.push(remember(&page, place, cx));
+    OpenPage::new(Page::Albums(page), subscriptions, window, cx)
+}
+
+fn remember<T: EventEmitter<OrderChanged>>(
+    page: &Entity<T>,
+    place: fn(&mut Orders) -> &mut Order,
+    cx: &mut Context<Library>,
+) -> Subscription {
+    cx.subscribe(page, move |this, _, OrderChanged(order), cx| {
+        *place(&mut this.orders) = *order;
+        cx.emit(LibraryEvent::Orders(this.orders));
+    })
 }
 
 fn links<T>(page: &Entity<T>, window: &mut Window, cx: &mut Context<Library>) -> Vec<Subscription>

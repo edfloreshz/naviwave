@@ -24,9 +24,11 @@ pub struct Artist {
     pub name: String,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Contents {
     pub modified: Option<i64>,
+    #[serde(default)]
+    pub detailed: bool,
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
@@ -172,6 +174,8 @@ pub struct Album {
     pub artists: Vec<Artist>,
     pub year: Option<i32>,
     pub added: String,
+    #[serde(default)]
+    pub plays: i64,
     pub cover: Option<String>,
 }
 
@@ -189,6 +193,18 @@ pub struct Song {
     pub duration: Duration,
     pub cover: Option<String>,
     pub suffix: Option<String>,
+    #[serde(default)]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub added: String,
+    #[serde(default)]
+    pub plays: i64,
+}
+
+pub struct AlbumPlays {
+    pub album: String,
+    pub plays: i64,
+    pub songs: Vec<(String, i64)>,
 }
 
 impl From<ArtistId3> for Artist {
@@ -219,16 +235,17 @@ fn credited(artists: Option<Vec<ArtistId3>>, id: Option<String>, name: &str) -> 
         .collect()
 }
 
+fn date(created: Option<String>) -> String {
+    created.unwrap_or_default().trim_end_matches('Z').to_owned()
+}
+
 impl From<AlbumId3> for Album {
     fn from(album: AlbumId3) -> Self {
         let artist = album.display_artist.or(album.artist).unwrap_or_default();
         Self {
             artists: credited(album.artists, album.artist_id, &artist),
-            added: album
-                .created
-                .unwrap_or_default()
-                .trim_end_matches('Z')
-                .to_owned(),
+            added: date(album.created),
+            plays: album.play_count.unwrap_or_default(),
             id: album.id,
             name: album.name,
             artist,
@@ -253,6 +270,9 @@ impl From<Child> for Song {
             duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
             cover: song.cover_art,
             suffix: song.suffix,
+            year: song.year.filter(|year| *year > 0),
+            added: date(song.created),
+            plays: song.play_count.unwrap_or_default(),
         }
     }
 }

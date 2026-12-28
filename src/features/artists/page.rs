@@ -1,7 +1,8 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    component::{ActiveTheme as _, button::Button, scroll::ScrollableElement as _},
+    component::{ActiveTheme as _, Sizable as _, button::Button, scroll::ScrollableElement as _},
+    prelude::FluentBuilder as _,
     *,
 };
 
@@ -10,13 +11,23 @@ use crate::{
     features::{
         catalog::{ArtistSummary, Catalog, Filter},
         covers::{Covers, cover},
+        favourites::{Favourites, star_button},
+        sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
+    subsonic::Favourite,
     ui::{MARGIN, message},
 };
+
+const SORTS: &[SortOption] = &[
+    (SortBy::Title, "Name"),
+    (SortBy::Albums, "Number of albums"),
+];
 
 pub struct ArtistsPage {
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
+    favourites: Entity<Favourites>,
+    order: Order,
     filter: Filter,
     artists: Option<Vec<ArtistSummary>>,
     scroll: UniformListScrollHandle,
@@ -24,18 +35,43 @@ pub struct ArtistsPage {
 }
 
 impl EventEmitter<OpenArtist> for ArtistsPage {}
+impl EventEmitter<OrderChanged> for ArtistsPage {}
 
 impl ArtistsPage {
-    pub fn new(catalog: Entity<Catalog>, covers: Entity<Covers>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        catalog: Entity<Catalog>,
+        covers: Entity<Covers>,
+        favourites: Entity<Favourites>,
+        order: Order,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscription = cx.observe(&catalog, |this, _, cx| this.arrange(cx));
-        Self {
+        let mut this = Self {
             filter: Filter::default(),
-            artists: catalog.read(cx).artists(),
+            artists: None,
+            favourites,
+            order,
             catalog,
             covers,
             scroll: UniformListScrollHandle::new(),
             _subscription: subscription,
-        }
+        };
+        this.arrange(cx);
+        this
+    }
+
+    pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let page = cx.entity();
+        vec![sort_button(SORTS, self.order, move |order, cx| {
+            page.update(cx, |page, cx| page.set_order(order, cx));
+        })]
+    }
+
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.order = order;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.emit(OrderChanged(order));
+        self.arrange(cx);
     }
 
     pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
@@ -48,6 +84,12 @@ impl ArtistsPage {
         self.artists = self.catalog.read(cx).artists();
         if let Some(artists) = &mut self.artists {
             artists.retain(|summary| self.filter.artist(&summary.artist));
+            match (self.order.by, self.order.descending) {
+                (SortBy::Albums, true) => artists.sort_by_key(|it| std::cmp::Reverse(it.albums)),
+                (SortBy::Albums, false) => artists.sort_by_key(|it| it.albums),
+                (_, true) => artists.reverse(),
+                (_, false) => {}
+            }
         }
         cx.notify();
     }
@@ -104,8 +146,13 @@ impl ArtistsPage {
                 } else {
                     "albums"
                 };
+                let group = SharedString::from(format!("artist-{index}"));
+                let favourite = Favourite::Artist(artist.clone());
+                let starred = self.favourites.read(cx).contains(&favourite);
+                let star = star_button(favourite, &self.favourites, cx).small();
                 div()
                     .id(("artist", index))
+                    .group(group.clone())
                     .flex()
                     .items_center()
                     .gap_4()
@@ -128,6 +175,18 @@ impl ArtistsPage {
                     .child(
                         div()
                             .flex_none()
+                            .when(!starred, |button| {
+                                button
+                                    .opacity(0.)
+                                    .group_hover(group, |button| button.opacity(1.))
+                            })
+                            .child(star),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .min_w(px(72.))
+                            .text_right()
                             .text_color(muted)
                             .child(format!("{} {unit}", summary.albums)),
                     )

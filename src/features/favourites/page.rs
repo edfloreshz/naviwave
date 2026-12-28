@@ -1,7 +1,8 @@
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Disableable as _, button::Button, scroll::ScrollableElement as _,
+        ActiveTheme as _, Disableable as _, button::Button, menu::ContextMenuExt as _,
+        scroll::ScrollableElement as _,
     },
     *,
 };
@@ -11,15 +12,25 @@ use crate::{
     features::{
         albums::{GAP, OpenAlbum, album_card, columns},
         artists::{OpenArtist, artist_handler, song_credits},
-        catalog::Filter,
+        catalog::{Filter, normalize},
         covers::{Covers, cover},
+        menus::{album_menu, song_menu},
         playback::{Playback, song_row},
+        sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
     subsonic::Starred,
     ui::{MARGIN, SMALL_COVER, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
+const SORTS: &[SortOption] = &[
+    (SortBy::Original, "Date starred"),
+    (SortBy::Title, "Name"),
+    (SortBy::Artist, "Artist"),
+    (SortBy::Year, "Year"),
+    (SortBy::Added, "Date added"),
+    (SortBy::Plays, "Play count"),
+];
 
 #[derive(Clone, Copy)]
 enum Row {
@@ -34,6 +45,7 @@ pub struct FavouritesPage {
     favourites: Entity<Favourites>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
+    order: Order,
     filter: Filter,
     all: Option<Starred>,
     starred: Option<Starred>,
@@ -41,28 +53,38 @@ pub struct FavouritesPage {
     list: ListState,
     columns: usize,
     cell: Pixels,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<OpenAlbum> for FavouritesPage {}
 impl EventEmitter<OpenArtist> for FavouritesPage {}
+impl EventEmitter<OrderChanged> for FavouritesPage {}
 
 impl FavouritesPage {
     pub fn new(
         favourites: Entity<Favourites>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
+        order: Order,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&favourites, |this, favourites, cx| {
-            let starred = favourites.read(cx).starred();
-            if this.all.as_ref() != starred {
-                this.all = starred.cloned();
-                this.choose();
-            }
-            cx.notify();
-        });
+        let catalog = playback.read(cx).catalog().clone();
+        let subscriptions = [
+            cx.observe(&favourites, |this, favourites, cx| {
+                let starred = favourites.read(cx).starred();
+                if this.all.as_ref() != starred {
+                    this.all = starred.cloned();
+                    this.choose(cx);
+                }
+                cx.notify();
+            }),
+            cx.observe(&catalog, |this, _, cx| {
+                this.choose(cx);
+                cx.notify();
+            }),
+        ];
         let mut this = Self {
+            order,
             filter: Filter::default(),
             all: favourites.read(cx).starred().cloned(),
             starred: None,
@@ -73,15 +95,15 @@ impl FavouritesPage {
             list: ListState::new(0, ListAlignment::Top, OVERDRAW),
             columns: 1,
             cell: Pixels::ZERO,
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         };
-        this.choose();
+        this.choose(cx);
         this
     }
 
     pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.filter = filter;
-        self.choose();
+        self.choose(cx);
         self.list.scroll_to(ListOffset::default());
         cx.notify();
     }
@@ -93,15 +115,49 @@ impl FavouritesPage {
             .label("Shuffle songs")
             .disabled(starred.is_none_or(|starred| starred.songs.is_empty()))
             .on_click(cx.listener(|this, _, _, cx| this.shuffle(cx)));
-        vec![shuffle.into_any_element()]
+        let page = cx.entity();
+        let sort = sort_button(SORTS, self.order, move |order, cx| {
+            page.update(cx, |page, cx| page.set_order(order, cx));
+        });
+        vec![sort, shuffle.into_any_element()]
     }
 
-    fn choose(&mut self) {
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.order = order;
+        self.choose(cx);
+        self.list.scroll_to(ListOffset::default());
+        cx.emit(OrderChanged(order));
+        cx.notify();
+    }
+
+    fn choose(&mut self, cx: &App) {
         self.starred = self.all.clone();
         if let Some(starred) = &mut self.starred {
             starred.artists.retain(|artist| self.filter.artist(artist));
             starred.albums.retain(|album| self.filter.album(album));
             starred.songs.retain(|song| self.filter.song(song));
+            let catalog = self.playback.read(cx).catalog().read(cx);
+            for album in &mut starred.albums {
+                if let Some(known) = catalog.album(&album.id) {
+                    *album = known;
+                }
+            }
+            for song in &mut starred.songs {
+                if let Some(known) = catalog.song(&song.id) {
+                    *song = known.clone();
+                }
+            }
+            starred.albums = self.order.sort_albums(std::mem::take(&mut starred.albums));
+            let songs = std::mem::take(&mut starred.songs);
+            starred.songs = self.order.sort_songs(songs, |song| song);
+            if matches!(self.order.by, SortBy::Title | SortBy::Artist) {
+                starred
+                    .artists
+                    .sort_by_cached_key(|artist| normalize(&artist.name));
+                if self.order.descending {
+                    starred.artists.reverse();
+                }
+            }
         }
         self.arrange();
     }
@@ -203,12 +259,21 @@ impl FavouritesPage {
             Row::Albums(start) => {
                 let albums = starred.albums.iter().enumerate();
                 let albums = albums.skip(start).take(self.columns).map(|(index, album)| {
+                    let menu = album_menu(album.clone(), self.playback.clone());
                     let album = album.clone();
-                    album_card(index, &album, self.cell, &self.covers, &open_artist, cx).on_click(
-                        cx.listener(move |_, _, _, cx| {
-                            cx.emit(OpenAlbum(album.clone()));
-                        }),
+                    album_card(
+                        index,
+                        &album,
+                        self.cell,
+                        &self.covers,
+                        &self.playback,
+                        &open_artist,
+                        cx,
                     )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(OpenAlbum(album.clone()));
+                    }))
+                    .context_menu(menu)
                 });
                 div()
                     .flex()
@@ -225,6 +290,7 @@ impl FavouritesPage {
                 let detail = song_credits(song, &open_artist);
                 song_row(index, song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
+                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()
             }
         }

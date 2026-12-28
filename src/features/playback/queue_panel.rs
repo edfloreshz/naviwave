@@ -1,10 +1,11 @@
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
+        menu::ContextMenuExt as _,
         scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
@@ -13,6 +14,10 @@ use gpui_kit::{
 
 use super::Playback;
 use crate::{
+    features::{
+        artists::{artist_handler, artist_links},
+        menus::{Removal, song_menu},
+    },
     titlebar::{HEADER_HEIGHT, window_handle},
     ui::{clock, drag_label},
 };
@@ -87,17 +92,28 @@ impl Playback {
         range: Range<usize>,
         _: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
+    ) -> Vec<AnyElement> {
         let current = self.queue.current().map(|entry| entry.id);
         let muted = cx.theme().muted_foreground;
         let hover = cx.theme().list_hover;
         let target = cx.theme().primary;
+        let open_artist = artist_handler(cx);
+        let playback = cx.entity();
         range
             .filter_map(|index| Some((index, self.queue.entries().get(index)?)))
             .map(|(index, entry)| {
                 let id = entry.id;
                 let active = current == Some(id);
                 let group = SharedString::from(format!("queue-{id}"));
+                let removes = playback.clone();
+                let removal: Option<Removal> = (!active).then(|| {
+                    let remove: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+                        removes.update(cx, |this, cx| {
+                            this.edit_queue(cx, |queue| queue.remove(id));
+                        });
+                    });
+                    ("Remove from queue", remove)
+                });
                 let dragged = DraggedEntry {
                     id,
                     title: entry.song.title.clone().into(),
@@ -133,11 +149,9 @@ impl Playback {
                                     .child(entry.song.title.clone()),
                             )
                             .child(
-                                div()
-                                    .truncate()
+                                artist_links(&entry.song.artist, &entry.song.artists, &open_artist)
                                     .text_xs()
-                                    .text_color(muted)
-                                    .child(entry.song.artist.clone()),
+                                    .text_color(muted),
                             ),
                     )
                     .when(!active, |row| {
@@ -166,6 +180,8 @@ impl Playback {
                             .text_color(muted)
                             .child(clock(entry.song.duration)),
                     )
+                    .context_menu(song_menu(entry.song.clone(), playback.clone(), removal))
+                    .into_any_element()
             })
             .collect()
     }

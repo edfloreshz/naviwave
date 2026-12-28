@@ -120,7 +120,8 @@ impl Page {
 
     pub fn actions(&self, cx: &mut App) -> Vec<AnyElement> {
         match self {
-            Self::Artists(_) | Self::Search(_) => Vec::new(),
+            Self::Search(_) => Vec::new(),
+            Self::Artists(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Albums(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Songs(page) => page.update(cx, |page, cx| page.actions(cx)),

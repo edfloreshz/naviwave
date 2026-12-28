@@ -1,12 +1,10 @@
-mod order;
-
 use std::{ops::Range, sync::Arc};
 
 use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _, button::Button,
-        scroll::ScrollableElement as _,
+        menu::ContextMenuExt as _, scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
     *,
@@ -17,17 +15,25 @@ use super::{
     artists::{OpenArtist, artist_handler, artist_links},
     catalog::{Catalog, Filter},
     covers::{Covers, cover},
+    menus::song_menu,
     playback::{Playback, song_heading, song_row},
+    sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
 };
 use crate::{
     subsonic::Song,
-    ui::{SMALL_COVER, message},
+    ui::{SMALL_COVER, day, message},
 };
-use order::SongColumn;
 
-pub use order::SongOrder;
-
-pub struct OrderChanged(pub SongOrder);
+const SORTS: &[SortOption] = &[
+    (SortBy::Title, "Title"),
+    (SortBy::Artist, "Artist"),
+    (SortBy::Album, "Album"),
+    (SortBy::Year, "Year"),
+    (SortBy::Added, "Date added"),
+    (SortBy::Plays, "Play count"),
+    (SortBy::Time, "Length"),
+];
+const EXTRA_WIDTH: Pixels = px(92.);
 
 pub struct SongsPage {
     catalog: Entity<Catalog>,
@@ -35,7 +41,7 @@ pub struct SongsPage {
     playback: Entity<Playback>,
     songs: Option<Vec<Arc<Song>>>,
     filter: Filter,
-    order: SongOrder,
+    order: Order,
     sorting: Option<Task<()>>,
     scroll: UniformListScrollHandle,
     _subscription: Subscription,
@@ -50,7 +56,7 @@ impl SongsPage {
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
-        order: SongOrder,
+        order: Order,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription = cx.observe(&catalog, |this, _, cx| this.arrange(cx));
@@ -88,7 +94,11 @@ impl SongsPage {
             .label("Shuffle")
             .disabled(empty)
             .on_click(cx.listener(|this, _, _, cx| this.shuffle(cx)));
-        vec![shuffle.into_any_element()]
+        let page = cx.entity();
+        let sort = sort_button(SORTS, self.order, move |order, cx| {
+            page.update(cx, |page, cx| page.set_order(order, cx));
+        });
+        vec![sort, shuffle.into_any_element()]
     }
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
@@ -97,13 +107,13 @@ impl SongsPage {
         let songs = self.catalog.read(cx).songs(&self.filter);
         let order = self.order;
         let songs = match songs {
-            Some(songs) if order != SongOrder::default() => songs,
+            Some(songs) if order != Order::default() => songs,
             songs => {
                 self.songs = songs;
                 return;
             }
         };
-        let sorted = cx.background_spawn(async move { order.sort(songs) });
+        let sorted = cx.background_spawn(async move { order.sort_songs(songs, |song| song) });
         self.sorting = Some(cx.spawn(async move |this, cx| {
             let sorted = sorted.await;
             this.update(cx, |this, cx| {
@@ -115,15 +125,15 @@ impl SongsPage {
         }));
     }
 
-    fn sort_by(&mut self, column: SongColumn, cx: &mut Context<Self>) {
-        self.order = self.order.choose(column);
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.order = order;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.emit(OrderChanged(self.order));
         self.arrange(cx);
     }
 
-    fn column(&self, column: SongColumn, cx: &mut Context<Self>) -> Stateful<Div> {
-        let active = self.order.column == column;
+    fn column(&self, by: SortBy, cx: &mut Context<Self>) -> Stateful<Div> {
+        let active = self.order.by == by;
         let foreground = cx.theme().foreground;
         let arrow = if self.order.descending {
             IconName::ArrowDown
@@ -131,18 +141,31 @@ impl SongsPage {
             IconName::ArrowUp
         };
         div()
-            .id(column.title())
+            .id(by.title())
             .role(Role::Button)
-            .aria_label(format!("Sort by {}", column.title().to_lowercase()))
+            .aria_label(format!("Sort by {}", by.title().to_lowercase()))
             .flex()
             .items_center()
             .gap_1()
             .cursor_pointer()
             .hover(move |title| title.text_color(foreground))
             .when(active, |title| title.text_color(foreground))
-            .child(column.title())
+            .child(by.title())
             .when(active, |title| title.child(Icon::new(arrow).xsmall()))
-            .on_click(cx.listener(move |this, _, _, cx| this.sort_by(column, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.set_order(this.order.choose(by), cx)))
+    }
+
+    fn has_extra(&self) -> bool {
+        matches!(self.order.by, SortBy::Year | SortBy::Added | SortBy::Plays)
+    }
+
+    fn extra(&self, song: &Song) -> String {
+        match self.order.by {
+            SortBy::Year => song.year.map(|year| year.to_string()).unwrap_or_default(),
+            SortBy::Added => day(&song.added),
+            SortBy::Plays => grouped(song.plays.max(0) as usize),
+            _ => String::new(),
+        }
     }
 
     fn headings(&self, cx: &mut Context<Self>) -> Div {
@@ -150,22 +173,16 @@ impl SongsPage {
             .flex()
             .min_w_0()
             .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .child(self.column(SongColumn::Artist, cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .child(self.column(SongColumn::Album, cx)),
-            );
+            .child(div().flex().flex_1().child(self.column(SortBy::Artist, cx)))
+            .child(div().flex().flex_1().child(self.column(SortBy::Album, cx)))
+            .when(self.has_extra(), |detail| {
+                let extra = self.column(self.order.by, cx);
+                detail.child(div().flex().flex_none().w(EXTRA_WIDTH).child(extra))
+            });
         song_heading(
-            self.column(SongColumn::Title, cx),
+            self.column(SortBy::Title, cx),
             detail,
-            self.column(SongColumn::Time, cx),
+            self.column(SortBy::Time, cx),
         )
         .text_xs()
         .text_color(cx.theme().muted_foreground)
@@ -216,7 +233,7 @@ impl SongsPage {
         range: Range<usize>,
         _: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
+    ) -> Vec<AnyElement> {
         let open_artist = artist_handler(cx);
         let songs = self.songs.as_deref().unwrap_or_default();
         range
@@ -242,9 +259,20 @@ impl SongsPage {
                     .min_w_0()
                     .gap_4()
                     .child(artist_links(&song.artist, &song.artists, &open_artist).flex_1())
-                    .child(div().flex().flex_1().min_w_0().child(album));
+                    .child(div().flex().flex_1().min_w_0().child(album))
+                    .when(self.has_extra(), |detail| {
+                        detail.child(
+                            div()
+                                .flex_none()
+                                .w(EXTRA_WIDTH)
+                                .whitespace_nowrap()
+                                .child(self.extra(song)),
+                        )
+                    });
                 song_row(index, song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
+                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
+                    .into_any_element()
             })
             .collect()
     }

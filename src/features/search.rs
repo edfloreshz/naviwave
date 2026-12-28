@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use gpui_kit::{
     assets::IconName,
-    component::{ActiveTheme as _, button::Button, scroll::ScrollableElement as _},
+    component::{
+        ActiveTheme as _, button::Button, menu::ContextMenuExt as _, scroll::ScrollableElement as _,
+    },
     *,
 };
 
@@ -11,6 +13,7 @@ use super::{
     artists::{ArtistHandler, song_credits},
     catalog::{Catalog, Filter, SearchResults},
     covers::{Covers, cover},
+    menus::{album_menu, song_menu},
     playback::{Playback, song_row},
 };
 use crate::{
@@ -184,12 +187,21 @@ impl SearchPage {
                 let (columns, cell) = columns(self.width);
                 let albums = results.albums.iter().take(columns * 2).enumerate();
                 let albums = albums.map(|(index, album)| {
+                    let menu = album_menu(album.clone(), self.playback.clone());
                     let album = album.clone();
-                    album_card(index, &album, cell, &self.covers, &open_artist, cx).on_click(
-                        cx.listener(move |_, _, _, cx| {
-                            cx.emit(SearchEvent::OpenAlbum(album.clone()))
-                        }),
+                    album_card(
+                        index,
+                        &album,
+                        cell,
+                        &self.covers,
+                        &self.playback,
+                        &open_artist,
+                        cx,
                     )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SearchEvent::OpenAlbum(album.clone()))
+                    }))
+                    .context_menu(menu)
                 });
                 section("Albums")
                     .child(
@@ -210,6 +222,7 @@ impl SearchPage {
                 let detail = song_credits(song, &open_artist);
                 song_row(index, song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
+                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
                     .into_any_element()
             }
         }

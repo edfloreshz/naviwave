@@ -11,7 +11,7 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::store;
-use crate::subsonic::{Album, AlbumOrder, AlbumSource, Problem, Song, Subsonic};
+use crate::subsonic::{Album, AlbumOrder, AlbumSource, Contents, Problem, Song, Subsonic};
 use index::Index;
 
 pub use filter::Filter;
@@ -33,8 +33,12 @@ pub struct SavedCatalog {
 
 impl SavedCatalog {
     pub fn load(folder: &Path) -> Option<Self> {
+        let mut contents: Contents = store::load(folder, store::LIBRARY)?;
+        if !contents.detailed {
+            contents.modified = None;
+        }
         Some(Self {
-            index: Index::new(store::load(folder, store::LIBRARY)?),
+            index: Index::new(contents),
             plays: store::load(folder, store::PLAYS).unwrap_or_default(),
         })
     }
@@ -51,6 +55,7 @@ pub struct Catalog {
     error: Option<SharedString>,
     offline: bool,
     _sync: Task<()>,
+    _counting: Task<()>,
 }
 
 impl EventEmitter<Rejected> for Catalog {}
@@ -72,9 +77,14 @@ impl Catalog {
             error: None,
             offline: false,
             _sync: Task::ready(()),
+            _counting: Task::ready(()),
         };
         this.sync(cx);
         this
+    }
+
+    pub fn subsonic(&self) -> &Subsonic {
+        &self.subsonic
     }
 
     pub fn is_offline(&self) -> bool {
@@ -103,6 +113,40 @@ impl Catalog {
 
     pub fn songs(&self, filter: &Filter) -> Option<Vec<Arc<Song>>> {
         Some(self.index.as_ref()?.songs(filter))
+    }
+
+    pub fn song(&self, id: &str) -> Option<&Arc<Song>> {
+        self.index.as_ref()?.song(id)
+    }
+
+    pub fn count_plays(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = &self.index else {
+            return;
+        };
+        let updates = self.subsonic.new_plays(index.album_plays());
+        self._counting = cx.spawn(async move |this, cx| {
+            let Ok(updates) = updates.await else {
+                return;
+            };
+            if updates.is_empty() {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                let Some(index) = &mut this.index else {
+                    return;
+                };
+                index.update_plays(updates);
+                if let Some(folder) = this.folder.clone() {
+                    let contents = index.contents().clone();
+                    cx.background_spawn(
+                        async move { store::save(&folder, store::LIBRARY, &contents) },
+                    )
+                    .detach_and_log_err(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
     pub fn last_plays(&self, source: &AlbumSource) -> Option<Vec<Album>> {
@@ -181,7 +225,7 @@ impl Catalog {
                         this.error = None;
                         match result {
                             Ok(Some(index)) => this.index = Some(index),
-                            Ok(None) => {}
+                            Ok(None) => this.count_plays(cx),
                             Err(error) => this.error = Some(error.to_string().into()),
                         }
                         if changed {

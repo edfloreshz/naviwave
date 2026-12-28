@@ -165,8 +165,8 @@ impl Shell {
                         LibraryEvent::Rejected(error) => {
                             this.welcome(Some(error.clone()), window, cx);
                         }
-                        LibraryEvent::SongOrder(order) => {
-                            this.config.song_order = *order;
+                        LibraryEvent::Orders(orders) => {
+                            this.config.orders = *orders;
                             this.save(cx);
                         }
                         LibraryEvent::Volume(volume) => {

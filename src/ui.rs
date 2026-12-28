@@ -19,6 +19,21 @@ pub fn clock(duration: Duration) -> String {
     }
 }
 
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+pub fn day(date: &str) -> String {
+    let parts: Vec<_> = date.split(['-', 'T']).take(3).collect();
+    let month = |month: &str| MONTHS.get(month.parse::<usize>().ok()?.checked_sub(1)?);
+    match parts[..] {
+        [year, number, day] if let Some(month) = month(number) => {
+            format!("{} {month} {year}", day.trim_start_matches('0'))
+        }
+        _ => String::new(),
+    }
+}
+
 pub fn message(text: impl IntoElement) -> Div {
     div()
         .flex()

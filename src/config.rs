@@ -3,7 +3,7 @@ use std::{fs, path::PathBuf};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::features::songs::SongOrder;
+use crate::features::sorting::Orders;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Account {
@@ -16,7 +16,8 @@ pub struct Account {
 pub struct Config {
     pub account: Option<Account>,
     pub volume: Option<f32>,
-    pub song_order: SongOrder,
+    #[serde(flatten)]
+    pub orders: Orders,
 }
 
 impl Config {

@@ -17,6 +17,7 @@ use crate::{
         artists::{artist_handler, artist_links},
         covers::cover,
         favourites::star_button,
+        playlists::add_button,
     },
     subsonic::Favourite,
     ui::clock,
@@ -44,6 +45,14 @@ impl Playback {
         let star = song
             .clone()
             .map(|song| star_button(Favourite::Song(song), &self.favourites, cx).small());
+        let add = song.clone().map(|song| {
+            add_button(
+                Button::new("add-current-to-playlist").ghost().small(),
+                Anchor::BottomLeft,
+                vec![song],
+                &self.playlists,
+            )
+        });
         let cover_id = song.as_ref().and_then(|song| song.cover.as_deref());
         let cover = cover(&self.covers, cover_id, px(48.), cx);
 
@@ -88,7 +97,7 @@ impl Playback {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .w(px(220.))
+                            .w(px(260.))
                             .flex_none()
                             .when_some(song, |row, song| {
                                 row.child(cover)
@@ -112,7 +121,7 @@ impl Playback {
                                                 .text_color(muted),
                                             ),
                                     )
-                                    .children(star)
+                                    .child(div().flex().children(star).children(add))
                             }),
                     )
                     .child(

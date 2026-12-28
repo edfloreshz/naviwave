@@ -63,6 +63,7 @@ pub fn song_row(
     let starred = favourites.read(cx).contains(&favourite);
     let add = add_button(
         Button::new("add-to-playlist").ghost().small(),
+        Anchor::TopRight,
         vec![song.clone()],
         playback.read(cx).playlists(),
     );

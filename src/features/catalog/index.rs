@@ -6,7 +6,7 @@ use std::{
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
 use super::Filter;
-use crate::subsonic::{Album, AlbumOrder, AlbumSource, Artist, Contents, Song};
+use crate::subsonic::{Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Song};
 
 const ARTISTS: usize = 8;
 const ALBUMS: usize = 16;
@@ -30,6 +30,7 @@ pub struct Index {
     artists: Vec<Key>,
     albums: Vec<Key>,
     songs: Vec<Key>,
+    places: HashMap<String, usize>,
 }
 
 struct Key {
@@ -52,6 +53,8 @@ impl Index {
         songs.sort_by(|(a, _), (b, _)| a.text.split_at(a.name).cmp(&b.text.split_at(b.name)));
         let (songs, sorted) = songs.into_iter().unzip();
         contents.songs = sorted;
+        let places = contents.songs.iter().map(|song| song.id.clone());
+        let places = places.zip(0..).collect();
         Self {
             artists: contents
                 .artists
@@ -64,12 +67,42 @@ impl Index {
                 .map(|album| Key::new(&album.name, &[&album.artist]))
                 .collect(),
             songs,
+            places,
             contents,
         }
     }
 
     pub fn modified(&self) -> Option<i64> {
         self.contents.modified
+    }
+
+    pub fn contents(&self) -> &Contents {
+        &self.contents
+    }
+
+    pub fn song(&self, id: &str) -> Option<&Arc<Song>> {
+        self.contents.songs.get(*self.places.get(id)?)
+    }
+
+    pub fn album_plays(&self) -> HashMap<String, i64> {
+        let albums = self.contents.albums.iter();
+        albums
+            .map(|album| (album.id.clone(), album.plays))
+            .collect()
+    }
+
+    pub fn update_plays(&mut self, updates: Vec<AlbumPlays>) {
+        for update in updates {
+            let mut albums = self.contents.albums.iter_mut();
+            if let Some(album) = albums.find(|album| album.id == update.album) {
+                album.plays = update.plays;
+            }
+            for (id, plays) in update.songs {
+                if let Some(index) = self.places.get(&id) {
+                    Arc::make_mut(&mut self.contents.songs[*index]).plays = plays;
+                }
+            }
+        }
     }
 
     pub fn search(&self, query: &str) -> SearchResults {
@@ -103,7 +136,6 @@ impl Index {
                         .collect();
                     albums.retain(|album| appears.contains(album.id.as_str()));
                 }
-                albums.sort_by_key(|album| album.year);
                 if albums.is_empty() {
                     return None;
                 }

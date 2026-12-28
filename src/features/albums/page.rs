@@ -5,6 +5,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
+        menu::ContextMenuExt as _,
         scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
@@ -17,6 +18,7 @@ use crate::{
         catalog::{Catalog, Filter},
         covers::{Covers, cover},
         favourites::star_button,
+        menus::song_menu,
         playback::{Playback, song_row},
         playlists::add_button,
     },
@@ -66,6 +68,10 @@ impl AlbumPage {
 
     pub fn title(&self) -> &str {
         &self.album.name
+    }
+
+    pub fn shows(&self, album: &Album) -> bool {
+        self.album.id == album.id
     }
 
     pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
@@ -119,6 +125,7 @@ impl AlbumPage {
         let (favourites, playlists) = (playback.favourites().clone(), playback.playlists().clone());
         let add = add_button(
             Button::new("add-album-to-playlist").ghost().disabled(empty),
+            Anchor::TopRight,
             self.shown.clone(),
             &playlists,
         );
@@ -230,7 +237,7 @@ impl AlbumPage {
             })
     }
 
-    fn rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut songs = self.songs.iter().flatten();
         let discs = songs.any(|song| song.disc > 1);
         let muted = cx.theme().muted_foreground;
@@ -251,11 +258,10 @@ impl AlbumPage {
                     .child(number);
                 let detail = (song.artist != self.album.artist)
                     .then(|| artist_links(&song.artist, &song.artists, &open_artist));
-                song_row(index, song, number, detail, &self.playback, cx).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.play(Some(index), cx);
-                    },
-                ))
+                song_row(index, song, number, detail, &self.playback, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.play(Some(index), cx)))
+                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
+                    .into_any_element()
             })
             .collect()
     }

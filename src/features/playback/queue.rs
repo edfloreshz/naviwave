@@ -97,6 +97,19 @@ impl Queue {
         self.current
     }
 
+    pub fn insert_next(&mut self, songs: &[Arc<Song>]) {
+        let start = self.entries.len();
+        self.append(songs);
+        let mut added = self.entries.split_off(start);
+        let after = self.position().map_or(0, |index| index + 1);
+        if let Some(order) = &mut self.unshuffled {
+            let place = order.iter().position(|id| Some(*id) == self.current);
+            let place = place.map_or(order.len(), |index| index + 1);
+            order.splice(place..place, added.iter().map(|entry| entry.id));
+        }
+        self.entries.splice(after..after, added.drain(..));
+    }
+
     pub fn append(&mut self, songs: &[Arc<Song>]) {
         for song in songs {
             self.last_id += 1;

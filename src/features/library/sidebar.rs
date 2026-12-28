@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::{Library, pages::Section};
 use crate::{
-    features::playlists::name_new,
+    features::{menus::playlist_menu, playlists::name_new},
     subsonic::AlbumOrder,
     titlebar::{HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
 };
@@ -41,6 +41,7 @@ impl Library {
         let shown = self.shown_playlist(cx).cloned();
         let playlists = self.playlists.read(cx).all().iter().map(|playlist| {
             let id = playlist.id.clone();
+            let menu = playlist_menu(id.clone(), self.playback.clone());
             SidebarMenuItem::new(playlist.name.clone())
                 .id(SharedString::from(id.clone()))
                 .icon(IconName::ListMusic)
@@ -48,6 +49,7 @@ impl Library {
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.show_playlist(&id, window, cx)),
                 )
+                .context_menu(menu)
         });
         let playlists = SidebarMenu::new().children(playlists.collect::<Vec<_>>());
         let entity = self.playlists.clone();

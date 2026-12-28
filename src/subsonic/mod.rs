@@ -4,6 +4,7 @@ mod problem;
 mod server;
 
 use std::{
+    collections::HashMap,
     sync::{Arc, LazyLock},
     time::Duration,
 };
@@ -26,14 +27,15 @@ use crate::{
 };
 
 pub use models::{
-    Album, AlbumOrder, AlbumSource, Artist, Contents, Favourite, Playlist, PlaylistChange, Song,
-    Starred,
+    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favourite, Playlist,
+    PlaylistChange, Song, Starred,
 };
 pub use problem::Problem;
 pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
 const CONTENTS_PAGE: usize = 500;
+const PLAYS_PAGE: usize = 100;
 const COVER_SIZE: i32 = 400;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -143,7 +145,47 @@ impl Subsonic {
                 contents = walk_albums(&client).await?;
             }
             contents.modified = modified;
+            contents.detailed = true;
             Ok(Some(contents))
+        })
+    }
+
+    pub fn new_plays(
+        &self,
+        known: HashMap<String, i64>,
+    ) -> impl Future<Output = Result<Vec<AlbumPlays>>> + use<> {
+        let client = self.client.clone();
+        spawn(async move {
+            let mut changed = Vec::new();
+            for page in 0.. {
+                let options = AlbumListOptions::new()
+                    .size(PLAYS_PAGE as i32)
+                    .offset(page * PLAYS_PAGE as i32);
+                let order = AlbumListType::Recent;
+                let albums = request(client.get_album_list2(order, &options)).await?;
+                let last = albums.len() < PLAYS_PAGE;
+                let before = changed.len();
+                changed.extend(albums.into_iter().filter_map(|album| {
+                    let plays = album.play_count?;
+                    (*known.get(&album.id)? != plays).then_some((album.id, plays))
+                }));
+                if last || changed.len() == before {
+                    break;
+                }
+            }
+            let mut updates = Vec::new();
+            for (album, plays) in changed {
+                let songs = request(client.get_album(&album)).await?.song;
+                updates.push(AlbumPlays {
+                    album,
+                    plays,
+                    songs: songs
+                        .into_iter()
+                        .map(|song| (song.id, song.play_count.unwrap_or_default()))
+                        .collect(),
+                });
+            }
+            Ok(updates)
         })
     }
 

@@ -1,7 +1,10 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    component::{ActiveTheme as _, Sizable as _, button::Button, scroll::ScrollableElement as _},
+    component::{
+        ActiveTheme as _, Sizable as _, button::Button, menu::ContextMenuExt as _,
+        scroll::ScrollableElement as _,
+    },
     prelude::FluentBuilder as _,
     *,
 };
@@ -12,13 +15,23 @@ use crate::{
         artists::{OpenArtist, artist_handler},
         catalog::{Catalog, Filter, PlaysChanged},
         covers::Covers,
-        favourites::{Favourites, star_button},
+        favourites::star_button,
+        menus::album_menu,
+        playback::Playback,
+        sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
     subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favourite, Subsonic},
     ui::{MARGIN, message},
 };
 
 const CAPTION: Pixels = px(64.);
+const SORTS: &[SortOption] = &[
+    (SortBy::Title, "Name"),
+    (SortBy::Artist, "Artist"),
+    (SortBy::Year, "Year"),
+    (SortBy::Added, "Date added"),
+    (SortBy::Plays, "Play count"),
+];
 
 pub struct OpenAlbum(pub Album);
 
@@ -34,8 +47,9 @@ pub struct AlbumGrid {
     subsonic: Subsonic,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
-    favourites: Entity<Favourites>,
+    playback: Entity<Playback>,
     source: AlbumSource,
+    order: Order,
     albums: Vec<Album>,
     filter: Filter,
     shown: Vec<Album>,
@@ -52,6 +66,7 @@ pub struct AlbumGrid {
 
 impl EventEmitter<OpenAlbum> for AlbumGrid {}
 impl EventEmitter<OpenArtist> for AlbumGrid {}
+impl EventEmitter<OrderChanged> for AlbumGrid {}
 
 impl AlbumGrid {
     pub fn new(
@@ -59,7 +74,8 @@ impl AlbumGrid {
         subsonic: Subsonic,
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
-        favourites: Entity<Favourites>,
+        playback: Entity<Playback>,
+        order: Order,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -76,8 +92,9 @@ impl AlbumGrid {
             subsonic,
             catalog,
             covers,
-            favourites,
+            playback,
             source,
+            order,
             albums: Vec::new(),
             filter: Filter::default(),
             shown: Vec::new(),
@@ -131,10 +148,33 @@ impl AlbumGrid {
 
     fn arrange(&mut self) {
         let albums = self.albums.iter();
-        self.shown = albums
+        let mut shown: Vec<_> = albums
             .filter(|album| self.filter.album(album))
             .cloned()
             .collect();
+        if !self.is_ranked() {
+            if self.order.by != SortBy::Title {
+                shown = self.order.sort_albums(shown);
+            } else if self.order.descending {
+                shown.reverse();
+            }
+        }
+        self.shown = shown;
+    }
+
+    fn is_ranked(&self) -> bool {
+        matches!(
+            self.source,
+            AlbumSource::Library(AlbumOrder::Added | AlbumOrder::Played | AlbumOrder::MostPlayed)
+        )
+    }
+
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.order = order;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange();
+        cx.emit(OrderChanged(order));
+        cx.notify();
     }
 
     fn load_rest(&mut self, cx: &mut Context<Self>) {
@@ -144,13 +184,19 @@ impl AlbumGrid {
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        match &self.source {
-            AlbumSource::Artist(artist) => {
-                let artist = Favourite::Artist(artist.clone());
-                vec![star_button(artist, &self.favourites, cx).into_any_element()]
-            }
-            AlbumSource::Library(_) => Vec::new(),
+        if self.is_ranked() {
+            return Vec::new();
         }
+        let page = cx.entity();
+        let mut actions = vec![sort_button(SORTS, self.order, move |order, cx| {
+            page.update(cx, |page, cx| page.set_order(order, cx));
+        })];
+        if let AlbumSource::Artist(artist) = &self.source {
+            let artist = Favourite::Artist(artist.clone());
+            let favourites = self.playback.read(cx).favourites();
+            actions.push(star_button(artist, favourites, cx).into_any_element());
+        }
+        actions
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -300,10 +346,19 @@ impl AlbumGrid {
                 div().flex().gap(GAP).px(MARGIN).h(cell + CAPTION).children(
                     albums.iter().enumerate().map(|(column, album)| {
                         let index = start + row * columns + column;
+                        let menu = album_menu(album.clone(), self.playback.clone());
                         let album = album.clone();
-                        album_card(index, &album, cell, &self.covers, &open_artist, cx).on_click(
-                            cx.listener(move |_, _, _, cx| cx.emit(OpenAlbum(album.clone()))),
+                        album_card(
+                            index,
+                            &album,
+                            cell,
+                            &self.covers,
+                            &self.playback,
+                            &open_artist,
+                            cx,
                         )
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenAlbum(album.clone()))))
+                        .context_menu(menu)
                     }),
                 )
             })

@@ -1,11 +1,11 @@
-use std::{ops::Range, sync::Arc, time::Duration};
+use std::{ops::Range, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        menu::{DropdownMenu as _, PopupMenuItem},
+        menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
         scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
@@ -18,13 +18,25 @@ use crate::{
         artists::{OpenArtist, artist_handler, song_credits},
         catalog::Filter,
         covers::{Covers, cover},
+        menus::{Removal, song_menu},
         playback::{Playback, song_row},
+        sorting::{Order, SortBy, SortOption, sort_button},
     },
     subsonic::{PlaylistChange, Song},
     ui::{MARGIN, SMALL_COVER, clock, drag_label, message},
 };
 
 const COVER: Pixels = px(180.);
+const SORTS: &[SortOption] = &[
+    (SortBy::Original, "Playlist order"),
+    (SortBy::Title, "Title"),
+    (SortBy::Artist, "Artist"),
+    (SortBy::Album, "Album"),
+    (SortBy::Year, "Year"),
+    (SortBy::Added, "Date added"),
+    (SortBy::Plays, "Play count"),
+    (SortBy::Time, "Length"),
+];
 
 #[derive(Clone)]
 struct DraggedSong {
@@ -43,10 +55,11 @@ pub struct PlaylistPage {
     playlists: Entity<Playlists>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
+    order: Order,
     filter: Filter,
     shown: Vec<usize>,
     scroll: UniformListScrollHandle,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<OpenArtist> for PlaylistPage {}
@@ -59,16 +72,21 @@ impl PlaylistPage {
         playback: Entity<Playback>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&playlists, |this, _, cx| this.arrange(cx));
+        let catalog = playback.read(cx).catalog().clone();
+        let subscriptions = [
+            cx.observe(&playlists, |this, _, cx| this.arrange(cx)),
+            cx.observe(&catalog, |this, _, cx| this.arrange(cx)),
+        ];
         let mut this = Self {
             id,
             playlists,
             covers,
             playback,
+            order: Order::by(SortBy::Original),
             filter: Filter::default(),
             shown: Vec::new(),
             scroll: UniformListScrollHandle::new(),
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         };
         this.arrange(cx);
         this
@@ -82,11 +100,20 @@ impl PlaylistPage {
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
         let songs = self.songs(cx).into_iter().enumerate();
-        self.shown = songs
+        let catalog = self.playback.read(cx).catalog().read(cx);
+        let shown = songs
             .filter(|(_, song)| self.filter.song(song))
-            .map(|(index, _)| index)
+            .map(|(index, song)| (index, catalog.song(&song.id).cloned().unwrap_or(song)))
             .collect();
+        let shown = self.order.sort_songs(shown, |(_, song)| song);
+        self.shown = shown.into_iter().map(|(index, _)| index).collect();
         cx.notify();
+    }
+
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.order = order;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange(cx);
     }
 
     pub fn id(&self) -> &String {
@@ -227,7 +254,12 @@ impl PlaylistPage {
                     )
                 })
         });
+        let page = cx.entity();
+        let sort = sort_button(SORTS, self.order, move |order, cx| {
+            page.update(cx, |page, cx| page.set_order(order, cx));
+        });
         let mut actions = vec![
+            sort,
             Button::new("play-playlist")
                 .icon(IconName::Play)
                 .label("Play")
@@ -289,7 +321,7 @@ impl PlaylistPage {
         range: Range<usize>,
         _: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
+    ) -> Vec<AnyElement> {
         let Some(playlist) = self.playlists.read(cx).get(&self.id) else {
             return Vec::new();
         };
@@ -301,7 +333,7 @@ impl PlaylistPage {
             .iter()
             .filter_map(|index| Some((*index, songs.get(*index)?.clone())))
             .collect();
-        let movable = self.filter.is_empty();
+        let movable = self.filter.is_empty() && self.order.by == SortBy::Original;
         let open_artist = artist_handler(cx);
         let target = cx.theme().primary;
         songs
@@ -315,8 +347,18 @@ impl PlaylistPage {
                 let row = song_row(row, &song, cover, Some(detail), &self.playback, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.play(Some(row), cx)));
                 if !editable {
-                    return row;
+                    return row
+                        .context_menu(song_menu(song, self.playback.clone(), None))
+                        .into_any_element();
                 }
+                let (page, removed) = (cx.entity(), song.clone());
+                let remove: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+                    page.update(cx, |page, cx| {
+                        page.change(index, &removed, PlaylistChange::Remove(index), cx);
+                    });
+                });
+                let removal: Removal = ("Remove from playlist", remove.clone());
+                let menu = song_menu(song.clone(), self.playback.clone(), Some(removal));
                 let dragged = DraggedSong {
                     index,
                     song: song.clone(),
@@ -345,13 +387,14 @@ impl PlaylistPage {
                                 .ghost()
                                 .small()
                                 .tooltip("Remove from playlist")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .on_click(move |_, _, cx| {
                                     cx.stop_propagation();
-                                    let change = PlaylistChange::Remove(index);
-                                    this.change(index, &song, change, cx);
-                                })),
+                                    remove(cx);
+                                }),
                         ),
                 )
+                .context_menu(menu)
+                .into_any_element()
             })
             .collect()
     }

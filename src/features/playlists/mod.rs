@@ -12,7 +12,7 @@ use crate::{
 };
 
 pub use dialogs::{confirm_delete, name_new, rename};
-pub use menu::add_button;
+pub use menu::{add_button, add_items};
 pub use page::PlaylistPage;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);

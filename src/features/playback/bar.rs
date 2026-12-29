@@ -246,7 +246,7 @@ impl Playback {
                                         this.toggle_mute(window, cx);
                                     })),
                             )
-                            .child(div().w(px(90.)).child(Slider::new(&self.volume)))
+                            .child(div().w(px(90.)).mr_2().child(Slider::new(&self.volume)))
                             .child(
                                 Button::new("lyrics")
                                     .icon(IconName::MessageSquareQuote)

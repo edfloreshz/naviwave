@@ -11,27 +11,30 @@ use gpui_kit::{
 use super::{
     albums::{GAP, album_card, columns},
     artists::{ArtistHandler, song_credits},
-    catalog::{Catalog, Filter, SearchResults},
+    catalog::{Catalog, Filter, SearchResults, best_named},
     covers::{Covers, cover},
     dragging::{Music, draggable},
-    menus::{album_menu, song_menu},
+    menus::{album_menu, playlist_menu, song_menu},
     playback::{Playback, song_row},
 };
 use crate::{
-    subsonic::{Album, Artist},
+    subsonic::{Album, Artist, Playlist},
     ui::{MARGIN, SMALL_COVER, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
+const PLAYLISTS: usize = 8;
 
 pub enum SearchEvent {
-    OpenAlbum(Album),
-    OpenArtist(Artist),
+    Album(Album),
+    Artist(Artist),
+    Playlist(String),
 }
 
 #[derive(Clone, Copy)]
 enum Row {
     Artists,
+    Playlists,
     Albums,
     SongsTitle,
     Song(usize),
@@ -44,10 +47,11 @@ pub struct SearchPage {
     query: String,
     filter: Filter,
     results: Option<SearchResults>,
+    playlists: Vec<Playlist>,
     rows: Vec<Row>,
     list: ListState,
     width: Pixels,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<SearchEvent> for SearchPage {}
@@ -59,11 +63,11 @@ impl SearchPage {
         playback: Entity<Playback>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&catalog, |this, _, cx| {
-            let position = this.list.logical_scroll_top();
-            this.refresh(cx);
-            this.list.scroll_to(position);
-        });
+        let playlists = playback.read(cx).playlists().clone();
+        let subscriptions = [
+            cx.observe(&catalog, |this, _, cx| this.update(cx)),
+            cx.observe(&playlists, |this, _, cx| this.update(cx)),
+        ];
         Self {
             catalog,
             covers,
@@ -71,10 +75,11 @@ impl SearchPage {
             query: String::new(),
             filter: Filter::default(),
             results: None,
+            playlists: Vec::new(),
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, OVERDRAW),
             width: Pixels::ZERO,
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -90,8 +95,17 @@ impl SearchPage {
         self.refresh(cx);
     }
 
+    fn update(&mut self, cx: &mut Context<Self>) {
+        let position = self.list.logical_scroll_top();
+        self.refresh(cx);
+        self.list.scroll_to(position);
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.results = self.catalog.read(cx).search(&self.query);
+        let playlists = self.playback.read(cx).playlists().read(cx).all();
+        self.playlists = best_named(&self.query, playlists, |it| &it.name, PLAYLISTS);
+        self.playlists.retain(|it| self.filter.name(&it.name));
         self.rows.clear();
         if let Some(results) = &mut self.results {
             results.artists.retain(|artist| self.filter.artist(artist));
@@ -99,6 +113,9 @@ impl SearchPage {
             results.songs.retain(|song| self.filter.song(song));
             if !results.artists.is_empty() {
                 self.rows.push(Row::Artists);
+            }
+            if !self.playlists.is_empty() {
+                self.rows.push(Row::Playlists);
             }
             if !results.albums.is_empty() {
                 self.rows.push(Row::Albums);
@@ -129,10 +146,11 @@ impl SearchPage {
                 None => message("Getting your library ready for searching…").text_color(muted),
             });
         };
-        if results.is_empty() && !self.filter.is_empty() {
+        let nothing = results.is_empty() && self.playlists.is_empty();
+        if nothing && !self.filter.is_empty() {
             return view.child(self.filter.no_match(cx));
         }
-        if results.is_empty() {
+        if nothing {
             let text = format!("Nothing found for “{}”.", self.query);
             return view.child(message(text).text_color(muted));
         }
@@ -159,7 +177,7 @@ impl SearchPage {
             return div().into_any_element();
         };
         let open_artist: ArtistHandler = Rc::new(cx.listener(|_, artist: &Artist, _, cx| {
-            cx.emit(SearchEvent::OpenArtist(artist.clone()));
+            cx.emit(SearchEvent::Artist(artist.clone()));
         }));
         match *row {
             Row::Artists => {
@@ -170,7 +188,7 @@ impl SearchPage {
                         .icon(IconName::User)
                         .label(artist.name.clone())
                         .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(SearchEvent::OpenArtist(artist.clone()));
+                            cx.emit(SearchEvent::Artist(artist.clone()));
                         }));
                     let holder = div().id(("artist-holder", index)).child(button);
                     draggable(holder, dragged, &self.playback)
@@ -184,6 +202,33 @@ impl SearchPage {
                             .px(MARGIN)
                             .pb_6()
                             .children(artists),
+                    )
+                    .into_any_element()
+            }
+            Row::Playlists => {
+                let playlists = self.playlists.iter().enumerate().map(|(index, playlist)| {
+                    let id = playlist.id.clone();
+                    let menu = playlist_menu(id.clone(), self.playback.clone());
+                    let button = Button::new(("playlist", index))
+                        .icon(IconName::ListMusic)
+                        .label(playlist.name.clone())
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(SearchEvent::Playlist(id.clone()));
+                        }));
+                    div()
+                        .id(("playlist-holder", index))
+                        .child(button)
+                        .context_menu(move |popup, window, cx| menu(popup, window, cx))
+                });
+                section("Playlists")
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .px(MARGIN)
+                            .pb_6()
+                            .children(playlists),
                     )
                     .into_any_element()
             }
@@ -202,9 +247,9 @@ impl SearchPage {
                         &open_artist,
                         cx,
                     )
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SearchEvent::OpenAlbum(album.clone()))
-                    }))
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(SearchEvent::Album(album.clone()))),
+                    )
                     .context_menu(menu)
                 });
                 section("Albums")

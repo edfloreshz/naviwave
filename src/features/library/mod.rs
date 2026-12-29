@@ -15,6 +15,7 @@ use super::{
     catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
+    genres::{GenresPage, OpenGenre},
     playback::{GoToAlbum, Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
@@ -217,6 +218,7 @@ impl Library {
                 ),
                 Section::Artists => self.artists_page(window, cx),
                 Section::Songs => self.songs_page(window, cx),
+                Section::Genres => self.genres_page(window, cx),
                 Section::Favourites => self.favourites_page(window, cx),
             };
         }
@@ -291,6 +293,33 @@ impl Library {
         let mut subscriptions = links(&page, window, cx);
         subscriptions.push(remember(&page, |orders| &mut orders.songs, cx));
         OpenPage::new(Page::Songs(page), subscriptions, window, cx)
+    }
+
+    fn genres_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
+        let page = cx.new(|cx| {
+            GenresPage::new(
+                self.catalog.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+                self.orders.genres,
+                cx,
+            )
+        });
+        let subscription =
+            cx.subscribe_in(&page, window, |this, _, OpenGenre(genre), window, cx| {
+                let page = album_grid(
+                    AlbumSource::Genre(genre.clone()),
+                    &this.covers,
+                    &this.playback,
+                    this.orders,
+                    window,
+                    cx,
+                );
+                this.stack.push(page);
+                cx.notify();
+            });
+        let ordered = remember(&page, |orders| &mut orders.genres, cx);
+        OpenPage::new(Page::Genres(page), vec![subscription, ordered], window, cx)
     }
 
     fn favourites_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
@@ -420,10 +449,11 @@ impl Library {
         });
         let subscription =
             cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
-                SearchEvent::OpenAlbum(album) => this.open_album(album.clone(), window, cx),
-                SearchEvent::OpenArtist(artist) => {
+                SearchEvent::Album(album) => this.open_album(album.clone(), window, cx),
+                SearchEvent::Artist(artist) => {
                     this.open_artist(artist.clone(), window, cx);
                 }
+                SearchEvent::Playlist(id) => this.show_playlist(id, window, cx),
             });
         self.stack.push(OpenPage::new(
             Page::Search(page.clone()),
@@ -501,6 +531,7 @@ fn album_grid(
 ) -> OpenPage {
     let (order, place): (Order, fn(&mut Orders) -> &mut Order) = match source {
         AlbumSource::Artist(_) => (orders.artist_albums, |orders| &mut orders.artist_albums),
+        AlbumSource::Genre(_) => (orders.genre_albums, |orders| &mut orders.genre_albums),
         AlbumSource::Library(_) => (orders.albums, |orders| &mut orders.albums),
     };
     let catalog = playback.read(cx).catalog().clone();

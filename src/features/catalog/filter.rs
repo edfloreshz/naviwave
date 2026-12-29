@@ -32,6 +32,10 @@ impl Filter {
         self.matches(&[&artist.name])
     }
 
+    pub fn name(&self, name: &str) -> bool {
+        self.matches(&[name])
+    }
+
     pub fn album(&self, album: &Album) -> bool {
         self.matches(&[&album.name, &album.artist])
     }

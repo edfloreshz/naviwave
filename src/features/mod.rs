@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod covers;
 pub mod dragging;
 pub mod favourites;
+pub mod genres;
 pub mod library;
 pub mod menus;
 pub mod playback;

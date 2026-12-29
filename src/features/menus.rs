@@ -68,6 +68,18 @@ pub fn album_menu(
     }
 }
 
+pub fn genre_menu(
+    genre: String,
+    playback: Entity<Playback>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+    move |menu, window, cx| {
+        let songs = playback.read(cx).catalog().read(cx).genre_songs(&genre);
+        let menu = play_items(menu, &songs, &playback);
+        let menu = queue_items(menu, &songs, &playback);
+        add_submenu(menu, songs, &playback, window, cx)
+    }
+}
+
 pub fn playlist_menu(
     id: String,
     playback: Entity<Playback>,

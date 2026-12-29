@@ -11,11 +11,13 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::store;
-use crate::subsonic::{Album, AlbumOrder, AlbumSource, Artist, Contents, Problem, Song, Subsonic};
+use crate::subsonic::{
+    Album, AlbumOrder, AlbumSource, Artist, CONTENTS_VERSION, Contents, Problem, Song, Subsonic,
+};
 use index::Index;
 
 pub use filter::Filter;
-pub use index::{ArtistSummary, SearchResults, normalize};
+pub use index::{ArtistSummary, GenreSummary, SearchResults, best_named, normalize};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(15);
@@ -34,7 +36,7 @@ pub struct SavedCatalog {
 impl SavedCatalog {
     pub fn load(folder: &Path) -> Option<Self> {
         let mut contents: Contents = store::load(folder, store::LIBRARY)?;
-        if !contents.detailed {
+        if contents.version < CONTENTS_VERSION {
             contents.modified = None;
         }
         Some(Self {
@@ -126,6 +128,15 @@ impl Catalog {
     pub fn artist_songs(&self, artist: &Artist) -> Vec<Arc<Song>> {
         let index = self.index.as_ref();
         index.map_or_else(Vec::new, |index| index.artist_songs(artist))
+    }
+
+    pub fn genres(&self) -> Option<Vec<GenreSummary>> {
+        self.index.as_ref().map(Index::genres)
+    }
+
+    pub fn genre_songs(&self, genre: &str) -> Vec<Arc<Song>> {
+        let index = self.index.as_ref();
+        index.map_or_else(Vec::new, |index| index.genre_songs(genre))
     }
 
     pub fn album(&self, id: &str) -> Option<Album> {

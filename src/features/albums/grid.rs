@@ -1,9 +1,10 @@
 use std::ops::Range;
 
 use gpui_kit::{
+    assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _, button::Button, menu::ContextMenuExt as _,
-        scroll::ScrollableElement as _,
+        ActiveTheme as _, Disableable as _, Sizable as _, button::Button,
+        menu::ContextMenuExt as _, scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
     *,
@@ -196,6 +197,21 @@ impl AlbumGrid {
             let favourites = self.playback.read(cx).favourites();
             actions.push(star_button(artist, favourites, cx).into_any_element());
         }
+        if let AlbumSource::Genre(genre) = &self.source {
+            let shuffle = Button::new("shuffle-genre")
+                .icon(IconName::Shuffle)
+                .label("Shuffle")
+                .disabled(self.albums.is_empty())
+                .on_click(cx.listener({
+                    let genre = genre.clone();
+                    move |this, _, _, cx| {
+                        let songs = this.catalog.read(cx).genre_songs(&genre);
+                        this.playback
+                            .update(cx, |playback, cx| playback.shuffle_all(&songs, cx));
+                    }
+                }));
+            actions.push(shuffle.into_any_element());
+        }
         actions
     }
 
@@ -267,6 +283,7 @@ impl AlbumGrid {
         let empty = match self.source {
             _ if self.state == State::Empty => "Loading albums…",
             AlbumSource::Artist(_) => "No albums by this artist.",
+            AlbumSource::Genre(_) => "No albums in this genre.",
             AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Added) => {
                 "No albums on this server yet."
             }

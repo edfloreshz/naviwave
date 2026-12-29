@@ -1,6 +1,6 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use opensubsonic::data::{AlbumId3, ArtistId3, Child};
+use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -16,6 +16,7 @@ pub enum AlbumOrder {
 pub enum AlbumSource {
     Library(AlbumOrder),
     Artist(Artist),
+    Genre(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,7 +29,7 @@ pub struct Artist {
 pub struct Contents {
     pub modified: Option<i64>,
     #[serde(default)]
-    pub detailed: bool,
+    pub version: u32,
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
@@ -162,6 +163,7 @@ impl AlbumSource {
         match self {
             Self::Library(order) => order.title(),
             Self::Artist(artist) => &artist.name,
+            Self::Genre(genre) => genre,
         }
     }
 }
@@ -177,6 +179,8 @@ pub struct Album {
     #[serde(default)]
     pub plays: i64,
     pub cover: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -199,6 +203,8 @@ pub struct Song {
     pub added: String,
     #[serde(default)]
     pub plays: i64,
+    #[serde(default)]
+    pub genres: Vec<String>,
 }
 
 pub struct AlbumPlays {
@@ -235,6 +241,19 @@ fn credited(artists: Option<Vec<ArtistId3>>, id: Option<String>, name: &str) -> 
         .collect()
 }
 
+fn genres(genres: Option<Vec<ItemGenre>>, genre: Option<String>) -> Vec<String> {
+    let mut names: Vec<_> = genres
+        .into_iter()
+        .flatten()
+        .map(|genre| genre.name)
+        .collect();
+    if names.is_empty() {
+        names.extend(genre);
+    }
+    names.retain(|name| !name.trim().is_empty());
+    names
+}
+
 fn date(created: Option<String>) -> String {
     created.unwrap_or_default().trim_end_matches('Z').to_owned()
 }
@@ -245,6 +264,7 @@ impl From<AlbumId3> for Album {
         Self {
             artists: credited(album.artists, album.artist_id, &artist),
             added: date(album.created),
+            genres: genres(album.genres, album.genre),
             plays: album.play_count.unwrap_or_default(),
             id: album.id,
             name: album.name,
@@ -272,6 +292,7 @@ impl From<Child> for Song {
             suffix: song.suffix,
             year: song.year.filter(|year| *year > 0),
             added: date(song.created),
+            genres: genres(song.genres, song.genre),
             plays: song.play_count.unwrap_or_default(),
         }
     }

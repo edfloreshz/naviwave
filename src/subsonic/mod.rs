@@ -34,6 +34,7 @@ pub use problem::Problem;
 pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
+pub const CONTENTS_VERSION: u32 = 1;
 const CONTENTS_PAGE: usize = 500;
 const PLAYS_PAGE: usize = 100;
 const COVER_SIZE: i32 = 400;
@@ -109,6 +110,13 @@ impl Subsonic {
                     };
                     request(client.get_album_list2(order, &options)).await?
                 }
+                AlbumSource::Genre(genre) => {
+                    let options = AlbumListOptions::new()
+                        .size(ALBUM_PAGE as i32)
+                        .offset(offset as i32)
+                        .genre(genre);
+                    request(client.get_album_list2(AlbumListType::ByGenre, &options)).await?
+                }
             };
             Ok(albums.into_iter().map(Album::from).collect())
         })
@@ -145,7 +153,7 @@ impl Subsonic {
                 contents = walk_albums(&client).await?;
             }
             contents.modified = modified;
-            contents.detailed = true;
+            contents.version = CONTENTS_VERSION;
             Ok(Some(contents))
         })
     }

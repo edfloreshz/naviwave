@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -25,6 +25,13 @@ pub struct SearchResults {
 pub struct ArtistSummary {
     pub artist: Artist,
     pub albums: usize,
+    pub cover: Option<String>,
+}
+
+pub struct GenreSummary {
+    pub name: String,
+    pub albums: usize,
+    pub songs: usize,
     pub cover: Option<String>,
 }
 
@@ -143,8 +150,79 @@ impl Index {
                     return None;
                 }
             }
+            AlbumSource::Genre(genre) => {
+                let genre = normalize(genre);
+                let songs = self.contents.songs.iter();
+                let appears: HashSet<_> = songs
+                    .filter(|song| has_genre(&song.genres, &genre))
+                    .filter_map(|song| song.album_id.as_deref())
+                    .collect();
+                albums.retain(|album| {
+                    appears.contains(album.id.as_str()) || has_genre(&album.genres, &genre)
+                });
+            }
         }
         Some(albums.into_iter().cloned().collect())
+    }
+
+    pub fn genres(&self) -> Vec<GenreSummary> {
+        #[derive(Default)]
+        struct Found<'a> {
+            name: &'a str,
+            albums: HashSet<&'a str>,
+            songs: usize,
+        }
+        let mut keys: HashMap<&str, String> = HashMap::new();
+        let mut genres: BTreeMap<String, Found> = BTreeMap::new();
+        let songs = self.contents.songs.iter();
+        let songs = songs.map(|song| (&song.genres, song.album_id.as_deref(), 1));
+        let albums = self.contents.albums.iter();
+        let albums = albums.map(|album| (&album.genres, Some(album.id.as_str()), 0));
+        for (names, album, songs) in songs.chain(albums) {
+            for name in names {
+                let key = keys.entry(name).or_insert_with(|| normalize(name));
+                if !genres.contains_key(key) {
+                    genres.insert(key.clone(), Found::default());
+                }
+                if let Some(found) = genres.get_mut(key) {
+                    if found.name.is_empty() {
+                        found.name = name;
+                    }
+                    found.albums.extend(album);
+                    found.songs += songs;
+                }
+            }
+        }
+        let albums = self.contents.albums.iter();
+        let albums: HashMap<_, _> = albums.map(|album| (album.id.as_str(), album)).collect();
+        genres
+            .into_values()
+            .map(|found| {
+                let albums = found.albums.iter().filter_map(|id| albums.get(id));
+                let latest = albums
+                    .filter(|album| album.cover.is_some())
+                    .max_by_key(|album| (album.year, &album.id));
+                GenreSummary {
+                    name: found.name.to_owned(),
+                    albums: found.albums.len(),
+                    songs: found.songs,
+                    cover: latest.and_then(|album| album.cover.clone()),
+                }
+            })
+            .collect()
+    }
+
+    pub fn genre_songs(&self, genre: &str) -> Vec<Arc<Song>> {
+        let genre = normalize(genre);
+        let songs = self.contents.songs.iter();
+        let mut songs: Vec<_> = songs
+            .filter(|song| has_genre(&song.genres, &genre))
+            .cloned()
+            .collect();
+        songs.sort_by(|a, b| {
+            (&a.album, &a.album_id, a.disc, a.track).cmp(&(&b.album, &b.album_id, b.disc, b.track))
+        });
+        songs
     }
 
     pub fn artists(&self) -> Vec<ArtistSummary> {
@@ -228,6 +306,20 @@ impl Index {
     }
 }
 
+fn has_genre(genres: &[String], genre: &str) -> bool {
+    genres.iter().any(|it| normalize(it) == genre)
+}
+
+impl GenreSummary {
+    pub fn detail(&self) -> String {
+        format!(
+            "{}, {}",
+            count(self.albums, "album"),
+            count(self.songs, "song")
+        )
+    }
+}
+
 impl ArtistSummary {
     pub fn detail(&self) -> String {
         count(self.albums, "album")
@@ -302,6 +394,16 @@ impl Query {
             7
         })
     }
+}
+
+pub fn best_named<T: Clone>(
+    query: &str,
+    items: &[T],
+    name: impl Fn(&T) -> &str,
+    limit: usize,
+) -> Vec<T> {
+    let keys: Vec<_> = items.iter().map(|item| Key::new(name(item), &[])).collect();
+    Query::new(query).best(&keys, items, limit)
 }
 
 pub fn normalize(text: &str) -> String {

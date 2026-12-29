@@ -37,6 +37,7 @@ actions!(
         SkipBackward,
         VolumeUp,
         VolumeDown,
+        ToggleMute,
         ToggleShuffle,
         ToggleFavourite,
     ]
@@ -68,6 +69,7 @@ pub fn init(cx: &mut App) {
     bind("alt-secondary-left", SkipBackward, library, cx);
     bind("secondary-up", VolumeUp, library, cx);
     bind("secondary-down", VolumeDown, library, cx);
+    bind("alt-secondary-down", ToggleMute, library, cx);
     bind("secondary-s", ToggleShuffle, library, cx);
     bind("secondary-d", ToggleFavourite, library, cx);
     for (section, number) in SECTIONS.into_iter().zip(1..) {
@@ -161,6 +163,7 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::separator(),
             MenuItem::action("Increase Volume", VolumeUp),
             MenuItem::action("Decrease Volume", VolumeDown),
+            MenuItem::action("Mute", ToggleMute).checked(status.muted),
             MenuItem::separator(),
             MenuItem::action("Shuffle", ToggleShuffle).checked(status.shuffled),
             MenuItem::submenu(Menu::new("Repeat").items([

@@ -46,6 +46,7 @@ pub use song_row::{song_heading, song_row};
 const TICK: Duration = Duration::from_millis(100);
 const PREFETCH: Duration = Duration::from_secs(20);
 const SAVE_EVERY: Duration = Duration::from_secs(5);
+const SILENT: f32 = 0.0005;
 const RESTART_AFTER: Duration = Duration::from_secs(3);
 
 pub const PANEL_WIDTH: Pixels = px(300.);
@@ -77,6 +78,7 @@ pub struct Playback {
     queue_scroll: UniformListScrollHandle,
     progress: Entity<SliderState>,
     volume: Entity<SliderState>,
+    audible: f32,
     error: Option<SharedString>,
     player: Player,
     snapshot: Snapshot,
@@ -117,6 +119,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) -> Self {
         player.set_volume(volume);
+        let audible = if volume > SILENT { volume } else { 1. };
         let subsonic = catalog.read(cx).subsonic().clone();
         let slider = |value: f32| {
             SliderState::new()
@@ -148,10 +151,13 @@ impl Playback {
                 }
             }),
             cx.subscribe(&volume, |this, _, event, cx| match event {
-                SliderEvent::Change(value) => this.player.set_volume(value.end()),
+                SliderEvent::Change(value) => {
+                    this.player.set_volume(value.end());
+                    cx.notify();
+                }
                 SliderEvent::Release(value) => {
                     this.player.set_volume(value.end());
-                    cx.emit(VolumeChanged(value.end()));
+                    this.keep_volume(value.end(), cx);
                 }
             }),
             cx.on_release(|this, _| this.save_now()),
@@ -201,6 +207,7 @@ impl Playback {
             queue_scroll: UniformListScrollHandle::new(),
             progress,
             volume,
+            audible,
             error: None,
             player,
             scrubbing: false,

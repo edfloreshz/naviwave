@@ -8,8 +8,8 @@ use crate::{
     },
     menu::{
         self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PreviousSong, Search,
-        SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite, ToggleLyrics, TogglePlayback,
-        ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
+        SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite, ToggleLyrics, ToggleMute,
+        TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
     },
 };
 
@@ -60,6 +60,9 @@ impl Library {
             }))
             .on_action(self.playback(|playback, _: &VolumeDown, window, cx| {
                 playback.change_volume(-VOLUME_STEP, window, cx);
+            }))
+            .on_action(self.playback(|playback, _: &ToggleMute, window, cx| {
+                playback.toggle_mute(window, cx);
             }))
             .on_action(self.playback(|playback, _: &ToggleShuffle, _, cx| {
                 playback.toggle_shuffle(cx);

@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+        ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         slider::Slider,
     },
@@ -41,6 +41,11 @@ impl Playback {
             (IconName::Play, "Play")
         };
         let muted = cx.theme().muted_foreground;
+        let (volume_icon, volume_label) = if self.is_muted(cx) {
+            (IconName::VolumeX, "Unmute")
+        } else {
+            (IconName::Volume2, "Mute")
+        };
         let open_artist = artist_handler(cx);
         let star = song
             .clone()
@@ -231,7 +236,16 @@ impl Playback {
                             .gap_3()
                             .w(px(216.))
                             .flex_none()
-                            .child(Icon::new(IconName::Volume2).small().text_color(muted))
+                            .child(
+                                Button::new("mute")
+                                    .icon(volume_icon)
+                                    .ghost()
+                                    .small()
+                                    .tooltip(volume_label)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_mute(window, cx);
+                                    })),
+                            )
                             .child(div().w(px(90.)).child(Slider::new(&self.volume)))
                             .child(
                                 Button::new("lyrics")

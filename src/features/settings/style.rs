@@ -17,10 +17,16 @@ pub struct Palette {
     pub line: Hsla,
     pub muted: Hsla,
     pub accent: Hsla,
+    pub on_accent: Hsla,
 }
 
 pub fn palette(cx: &App) -> Palette {
     let color = |hex| Hsla::from(rgb(hex));
+    let theme = cx.theme();
+    let (accent, on_accent) = match cfg!(target_os = "macos") {
+        true => (Some(theme.primary), theme.primary_foreground),
+        false => (None, white()),
+    };
     if cx.theme().is_dark() {
         Palette {
             window: color(0x1e1e1e),
@@ -31,7 +37,8 @@ pub fn palette(cx: &App) -> Palette {
             pressed: color(0x4c4c4f),
             line: color(0x39393b),
             muted: color(0x98989d),
-            accent: color(0x2f7cf6),
+            accent: accent.unwrap_or(color(0x2f7cf6)),
+            on_accent,
         }
     } else {
         Palette {
@@ -43,7 +50,8 @@ pub fn palette(cx: &App) -> Palette {
             pressed: color(0xdcdcdf),
             line: color(0xe8e8ea),
             muted: color(0x6e6e73),
-            accent: color(0x0a6cf5),
+            accent: accent.unwrap_or(color(0x0a6cf5)),
+            on_accent,
         }
     }
 }

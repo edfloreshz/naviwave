@@ -333,7 +333,9 @@ impl SettingsView {
             .h(px(30.))
             .px(px(10.))
             .rounded(px(7.))
-            .when(selected, |item| item.bg(palette.accent).text_color(white()))
+            .when(selected, |item| {
+                item.bg(palette.accent).text_color(palette.on_accent)
+            })
             .when(!selected, |item| {
                 item.hover(move |item| item.bg(palette.hover))
             })

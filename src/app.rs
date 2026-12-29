@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use crate::{
+    accent,
     audio::Player,
     config::{Account, Config},
     features::{
@@ -42,6 +43,18 @@ impl Shell {
         this.config.settings.appearance.apply(window, cx);
         cx.observe_window_appearance(window, |this, window, cx| {
             this.config.settings.appearance.apply(window, cx);
+        })
+        .detach();
+        let mut changes = accent::changes();
+        cx.spawn_in(window, async move |this, cx| {
+            while changes.recv().await.is_some() {
+                let applied = this.update_in(cx, |this, window, cx| {
+                    this.config.settings.appearance.apply(window, cx);
+                });
+                if applied.is_err() {
+                    break;
+                }
+            }
         })
         .detach();
         match this.config.account.clone() {

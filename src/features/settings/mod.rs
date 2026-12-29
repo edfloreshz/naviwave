@@ -9,6 +9,7 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 use super::library::Section;
+use crate::accent;
 
 pub use window::{SettingsEvent, SettingsView, SettingsWindow};
 
@@ -65,5 +66,6 @@ impl Appearance {
         Theme::update(cx, |theme| {
             theme.colors.sidebar_accent = theme.colors.foreground.opacity(HIGHLIGHT);
         });
+        accent::apply(cx);
     }
 }

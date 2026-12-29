@@ -4541,6 +4541,7 @@ name = "naviui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "cpal",
  "dirs 7.0.0",
  "fastrand",
@@ -4549,6 +4550,7 @@ dependencies = [
  "jiff 1.1.1",
  "keyring",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "opensubsonic",
  "reqwest 0.13.6",
  "rtrb",

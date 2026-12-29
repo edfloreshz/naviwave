@@ -1,3 +1,4 @@
+mod accent;
 mod app;
 mod audio;
 mod config;

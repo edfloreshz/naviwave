@@ -106,7 +106,7 @@ impl SettingsView {
                     .size(px(38.))
                     .rounded_full()
                     .bg(palette(cx).accent)
-                    .text_color(white())
+                    .text_color(palette(cx).on_accent)
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(initial.to_uppercase().to_string()),
@@ -200,7 +200,7 @@ impl SettingsView {
                             .size(px(64.))
                             .rounded(px(15.))
                             .bg(palette(cx).accent)
-                            .text_color(white())
+                            .text_color(palette(cx).on_accent)
                             .child(Icon::new(IconName::Music).size(px(32.))),
                     )
                     .child(

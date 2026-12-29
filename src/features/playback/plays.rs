@@ -53,6 +53,10 @@ impl Plays {
         self.enabled = enabled;
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn announce(&self, song: &Song, cx: &mut Context<Self>) {
         if !self.enabled {
             return;

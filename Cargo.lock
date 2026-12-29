@@ -4546,6 +4546,7 @@ dependencies = [
  "fastrand",
  "gpui-kit",
  "gpui_platform",
+ "jiff 1.1.1",
  "keyring",
  "objc2-app-kit 0.3.2",
  "opensubsonic",

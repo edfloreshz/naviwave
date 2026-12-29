@@ -59,6 +59,7 @@ pub enum Panel {
 
 pub struct VolumeChanged(pub f32);
 pub struct GoToAlbum(pub String);
+pub struct AlbumStarted(pub String);
 
 struct Next {
     track: u64,
@@ -107,6 +108,7 @@ impl EventEmitter<VolumeChanged> for Playback {}
 impl EventEmitter<PlaysReported> for Playback {}
 impl EventEmitter<OpenArtist> for Playback {}
 impl EventEmitter<GoToAlbum> for Playback {}
+impl EventEmitter<AlbumStarted> for Playback {}
 
 impl Playback {
     pub fn new(
@@ -618,6 +620,11 @@ impl Playback {
         if self.announced != Some(self.track) && self.is_playing() {
             self.announced = Some(self.track);
             self.plays.update(cx, |plays, cx| plays.announce(&song, cx));
+            if self.plays.read(cx).is_enabled()
+                && let Some(album) = song.album_id.clone()
+            {
+                cx.emit(AlbumStarted(album));
+            }
         }
         let played = snapshot
             .position

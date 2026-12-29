@@ -19,7 +19,9 @@ use super::{
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
     genres::{GenresPage, OpenGenre},
-    playback::{GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status, VolumeChanged},
+    playback::{
+        AlbumStarted, GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status, VolumeChanged,
+    },
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
     settings::{Settings, SettingsEvent, SettingsView, SettingsWindow},
@@ -64,7 +66,7 @@ pub struct Library {
     stack: Vec<OpenPage>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 9],
+    _subscriptions: [Subscription; 10],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -144,6 +146,10 @@ impl Library {
                 {
                     this.open_album(album, window, cx);
                 }
+            }),
+            cx.subscribe(&playback, |this, _, AlbumStarted(album), cx| {
+                this.catalog
+                    .update(cx, |catalog, cx| catalog.start_album(album.clone(), cx));
             }),
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));

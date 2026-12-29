@@ -2,9 +2,10 @@ mod filter;
 mod index;
 
 use std::{
+    cmp::Reverse,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use gpui_kit::*;
@@ -20,12 +21,21 @@ pub use filter::Filter;
 pub use index::{ArtistSummary, GenreSummary, SearchResults, best_named, normalize};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
+const REMEMBERED_STARTS: usize = 100;
 const RETRY_EVERY: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Plays {
     recent: Option<Vec<Album>>,
     most: Option<Vec<Album>>,
+    #[serde(default)]
+    started: Vec<Started>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Started {
+    album: String,
+    time: i64,
 }
 
 pub struct SavedCatalog {
@@ -204,6 +214,40 @@ impl Catalog {
             return;
         }
         *last = Some(albums.to_vec());
+        self.save_plays(cx);
+    }
+
+    pub fn start_album(&mut self, album: String, cx: &mut Context<Self>) {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let started = &mut self.plays.started;
+        started.retain(|started| started.album != album);
+        started.insert(0, Started { album, time });
+        started.truncate(REMEMBERED_STARTS);
+        self.save_plays(cx);
+        cx.notify();
+    }
+
+    pub fn with_started(&self, albums: &[Album]) -> Vec<Album> {
+        let mut albums = albums.to_vec();
+        for started in &self.plays.started {
+            let known = albums.iter().position(|album| album.id == started.album);
+            let place = known.or_else(|| {
+                albums.push(self.album(&started.album)?);
+                Some(albums.len() - 1)
+            });
+            if let Some(place) = place {
+                let played = &mut albums[place].played;
+                *played = (*played).max(Some(started.time));
+            }
+        }
+        albums.sort_by_key(|album| Reverse(album.played));
+        albums
+    }
+
+    fn save_plays(&self, cx: &mut Context<Self>) {
         if let Some(folder) = self.folder.clone() {
             let plays = self.plays.clone();
             cx.background_spawn(async move { store::save(&folder, store::PLAYS, &plays) })

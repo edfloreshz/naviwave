@@ -7,6 +7,7 @@ edition = "2024"
 anyhow = "1"
 cpal = "0.18"
 gpui-kit = "1.2"
+jiff = { version = "1", default-features = false, features = ["std"] }
 opensubsonic = "0.7"
 rtrb = "0.3"
 rubato = "5"

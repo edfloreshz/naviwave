@@ -1,5 +1,6 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
+use jiff::Timestamp;
 use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre, StructuredLyrics};
 use serde::{Deserialize, Serialize};
 
@@ -178,6 +179,8 @@ pub struct Album {
     pub added: String,
     #[serde(default)]
     pub plays: i64,
+    #[serde(default)]
+    pub played: Option<i64>,
     pub cover: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
@@ -309,6 +312,11 @@ fn date(created: Option<String>) -> String {
     created.unwrap_or_default().trim_end_matches('Z').to_owned()
 }
 
+fn milliseconds(date: &str) -> Option<i64> {
+    let date: Timestamp = date.parse().ok()?;
+    Some(date.as_millisecond())
+}
+
 impl From<AlbumId3> for Album {
     fn from(album: AlbumId3) -> Self {
         let artist = album.display_artist.or(album.artist).unwrap_or_default();
@@ -317,6 +325,7 @@ impl From<AlbumId3> for Album {
             added: date(album.created),
             genres: genres(album.genres, album.genre),
             plays: album.play_count.unwrap_or_default(),
+            played: album.played.as_deref().and_then(milliseconds),
             id: album.id,
             name: album.name,
             artist,

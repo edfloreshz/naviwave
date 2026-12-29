@@ -136,23 +136,25 @@ impl AlbumGrid {
             self.albums = albums;
             self.state = State::Outdated;
         }
-        self.arrange();
+        self.arrange(cx);
     }
 
     pub fn filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.filter = filter;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        self.arrange();
+        self.arrange(cx);
         self.load_rest(cx);
         cx.notify();
     }
 
-    fn arrange(&mut self) {
-        let albums = self.albums.iter();
-        let mut shown: Vec<_> = albums
-            .filter(|album| self.filter.album(album))
-            .cloned()
-            .collect();
+    fn arrange(&mut self, cx: &App) {
+        let mut shown = match self.source {
+            AlbumSource::Library(AlbumOrder::Played) => {
+                self.catalog.read(cx).with_started(&self.albums)
+            }
+            _ => self.albums.clone(),
+        };
+        shown.retain(|album| self.filter.album(album));
         if !self.is_ranked() {
             if self.order.by != SortBy::Title {
                 shown = self.order.sort_albums(shown);
@@ -173,7 +175,7 @@ impl AlbumGrid {
     fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
         self.order = order;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        self.arrange();
+        self.arrange(cx);
         cx.emit(OrderChanged(order));
         cx.notify();
     }
@@ -263,7 +265,7 @@ impl AlbumGrid {
                         this.albums.truncate(offset);
                         this.albums.extend(albums);
                         this.state = State::Loaded;
-                        this.arrange();
+                        this.arrange(cx);
                         this.load_rest(cx);
                     }
                     Err(error) => this.error = Some(error.to_string().into()),

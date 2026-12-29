@@ -9,6 +9,7 @@ use crate::features::{
 };
 
 pub const LIBRARY: &str = "Library";
+pub const SETTINGS: &str = "Settings";
 const LIBRARY_NOT_TYPING: &str = "Library && !Input";
 
 actions!(
@@ -55,6 +56,7 @@ pub fn init(cx: &mut App) {
     bind("secondary-w", CloseWindow, None, cx);
     bind("secondary-n", NewPlaylist, library, cx);
     bind("secondary-f", Search, library, cx);
+    bind("secondary-f", Search, Some(SETTINGS), cx);
     bind("alt-secondary-f", FilterPage, library, cx);
     bind("secondary-[", Back, library, cx);
     bind("alt-secondary-u", ToggleQueue, library, cx);

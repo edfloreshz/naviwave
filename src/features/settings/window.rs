@@ -1,14 +1,26 @@
 use gpui_kit::{
     assets::IconName,
-    component::{ActiveTheme as _, Icon, Sizable as _, scroll::ScrollableElement as _},
+    component::{
+        ActiveTheme as _, Icon, Sizable as _,
+        input::{Input, InputEvent, InputState},
+        scroll::ScrollableElement as _,
+    },
     prelude::FluentBuilder as _,
     *,
 };
 
-use super::{Settings, style::palette};
+use super::{
+    Settings,
+    panes::Setting,
+    style::{group, palette},
+};
 use crate::{
     config::Account,
-    features::{catalog::Catalog, covers::Covers},
+    features::{
+        catalog::{Catalog, Filter},
+        covers::Covers,
+    },
+    menu::{self, Search},
     titlebar::{self, HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
 };
 
@@ -36,9 +48,12 @@ pub struct SettingsView {
     pub(super) covers: Entity<Covers>,
     pub(super) covers_size: Option<u64>,
     pane: Pane,
+    search: Option<Entity<InputState>>,
+    filter: Filter,
     focus: FocusHandle,
     scroll: ScrollHandle,
     measure: Task<()>,
+    searching: Option<Subscription>,
 }
 
 #[derive(Default)]
@@ -107,8 +122,7 @@ impl SettingsWindow {
         let view = view.clone();
         let opened = open_window(options, cx, move |window, cx| {
             window.set_window_title("Settings");
-            let focus = view.read(cx).focus.clone();
-            focus.focus(window, cx);
+            view.update(cx, |view, cx| view.prepare(window, cx));
             view
         });
         self.opening = Some(cx.spawn(async move |this, cx| {
@@ -158,20 +172,80 @@ impl SettingsView {
             covers,
             covers_size: None,
             pane: Pane::General,
+            search: None,
+            filter: Filter::default(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             measure: Task::ready(()),
+            searching: None,
         }
     }
 
-    fn open(&mut self, pane: Pane, cx: &mut Context<Self>) {
+    fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Search")
+                .clean_on_escape()
+        });
+        self.searching = Some(cx.subscribe(&search, |this, input, event, cx| {
+            if let InputEvent::Change = event {
+                this.filter = Filter::new(&input.read(cx).value());
+                this.scroll.set_offset(Point::default());
+                cx.notify();
+            }
+        }));
+        self.search = Some(search);
+        self.focus.focus(window, cx);
+        self.measure_covers(cx);
+    }
+
+    fn open(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
         self.pane = pane;
+        self.filter = Filter::default();
+        if let Some(search) = &self.search {
+            search.update(cx, |search, cx| search.set_value("", window, cx));
+        }
+        self.focus.focus(window, cx);
         self.scroll.set_offset(Point::default());
         if pane == Pane::Library {
-            let size = self.covers.read(cx).saved_size(cx);
-            self.show_size(size, cx);
+            self.measure_covers(cx);
         }
         cx.notify();
+    }
+
+    fn measure_covers(&mut self, cx: &mut Context<Self>) {
+        let size = self.covers.read(cx).saved_size(cx);
+        self.show_size(size, cx);
+    }
+
+    fn results(&self, cx: &mut Context<Self>) -> Div {
+        let panes = Pane::MAIN.into_iter().chain([Pane::About]);
+        let groups: Vec<_> = panes
+            .filter_map(|pane| {
+                let settings = Setting::ALL.into_iter();
+                let rows: Vec<_> = settings
+                    .filter(|it| it.pane() == pane && self.filter.starts(it.words()))
+                    .map(|it| self.setting(it, cx))
+                    .collect();
+                (!rows.is_empty()).then(|| group(Some(pane.title()), rows, cx))
+            })
+            .collect();
+        if groups.is_empty() {
+            return div().child(self.filter.no_match(cx).pt_8());
+        }
+        div().children(groups)
+    }
+
+    fn pane(&self, pane: Pane, cx: &mut Context<Self>) -> Div {
+        if pane == Pane::General {
+            return self.general(cx);
+        }
+        if pane == Pane::About {
+            return self.about(cx);
+        }
+        let settings = Setting::ALL.into_iter().filter(|it| it.pane() == pane);
+        let rows: Vec<_> = settings.map(|it| self.setting(it, cx)).collect();
+        div().child(group(None, rows, cx))
     }
 
     fn show_size(&mut self, size: Task<u64>, cx: &mut Context<Self>) {
@@ -213,6 +287,17 @@ impl SettingsView {
             .h_full()
             .bg(palette(cx).sidebar)
             .child(window_handle("settings-buttons", top))
+            .children(self.search.as_ref().map(|search| {
+                let icon = Icon::new(IconName::Search)
+                    .small()
+                    .text_color(palette(cx).muted);
+                let search = Input::new(search)
+                    .aria_label("Search settings")
+                    .prefix(icon)
+                    .small()
+                    .cleanable(true);
+                div().flex_none().px(px(10.)).pb(px(10.)).child(search)
+            }))
             .child(
                 div()
                     .flex()
@@ -229,7 +314,7 @@ impl SettingsView {
 
     fn item(&self, pane: Pane, cx: &mut Context<Self>) -> Stateful<Div> {
         let palette = palette(cx);
-        let selected = pane == self.pane;
+        let selected = pane == self.pane && self.filter.is_empty();
         div()
             .id(pane.title())
             .role(Role::Tab)
@@ -245,7 +330,7 @@ impl SettingsView {
             .when(!selected, |item| {
                 item.hover(move |item| item.bg(palette.hover))
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.open(pane, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.open(pane, window, cx)))
             .child(Icon::new(pane.icon()).small())
             .child(pane.title())
     }
@@ -253,6 +338,11 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (title, content) = if self.filter.is_empty() {
+            (self.pane.title(), self.pane(self.pane, cx))
+        } else {
+            ("Search results", self.results(cx))
+        };
         let title = div()
             .flex()
             .flex_none()
@@ -261,16 +351,18 @@ impl Render for SettingsView {
             .px_5()
             .text_base()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(self.pane.title());
-        let content = match self.pane {
-            Pane::General => self.general(cx),
-            Pane::Appearance => self.appearance(cx),
-            Pane::Playback => self.playback(cx),
-            Pane::Library => self.library(cx),
-            Pane::About => self.about(cx),
-        };
+            .child(title);
         div()
+            .key_context(menu::SETTINGS)
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &Search, window, cx| {
+                if let Some(search) = &this.search {
+                    search.update(cx, |search, cx| {
+                        search.focus(window, cx);
+                        search.select_all(window, cx);
+                    });
+                }
+            }))
             .flex()
             .size_full()
             .bg(palette(cx).window)

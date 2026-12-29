@@ -36,6 +36,12 @@ impl Filter {
         self.matches(&[name])
     }
 
+    pub fn starts(&self, text: &str) -> bool {
+        let text = normalize(text);
+        let mut words = self.words.iter();
+        words.all(|word| text.split(' ').any(|it| it.starts_with(word.as_str())))
+    }
+
     pub fn album(&self, album: &Album) -> bool {
         self.matches(&[&album.name, &album.artist])
     }

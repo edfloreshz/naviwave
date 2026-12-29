@@ -11,15 +11,88 @@ use gpui_kit::{
 use super::{
     Appearance, SettingsEvent, SettingsView,
     style::{button, group, palette, row},
+    window::Pane,
 };
 use crate::{features::library::SECTIONS, ui::count};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Setting {
+    Account,
+    StartPage,
+    Appearance,
+    ReportPlays,
+    Music,
+    Covers,
+    Version,
+}
+
+impl Setting {
+    pub const ALL: [Self; 7] = [
+        Self::Account,
+        Self::StartPage,
+        Self::Appearance,
+        Self::ReportPlays,
+        Self::Music,
+        Self::Covers,
+        Self::Version,
+    ];
+
+    pub fn pane(self) -> Pane {
+        match self {
+            Self::Account | Self::StartPage => Pane::General,
+            Self::Appearance => Pane::Appearance,
+            Self::ReportPlays => Pane::Playback,
+            Self::Music | Self::Covers => Pane::Library,
+            Self::Version => Pane::About,
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Account => "account sign out log out user username server address",
+            Self::StartPage => "open naviui on startup start page launch home",
+            Self::Appearance => "appearance theme system light dark mode colour color",
+            Self::ReportPlays => {
+                "report plays to the server scrobble play counts recently played most played history"
+            }
+            Self::Music => "music library refresh sync update songs albums",
+            Self::Covers => "saved covers clear cache artwork images storage disk space",
+            Self::Version => "about naviui version",
+        }
+    }
+}
 
 const PREVIEW: Size<Pixels> = size(px(104.), px(68.));
 
 impl SettingsView {
+    pub(super) fn setting(&self, setting: Setting, cx: &mut Context<Self>) -> Div {
+        match setting {
+            Setting::Account => self.account(cx),
+            Setting::StartPage => row("Open naviui on", "", self.start_page(cx), cx),
+            Setting::Appearance => self.appearance(cx),
+            Setting::ReportPlays => self.report_plays(cx),
+            Setting::Music => self.music(cx),
+            Setting::Covers => self.saved_covers(cx),
+            Setting::Version => {
+                let version = div()
+                    .text_color(palette(cx).muted)
+                    .child(env!("CARGO_PKG_VERSION"));
+                row("Version", "", version, cx)
+            }
+        }
+    }
+
     pub(super) fn general(&self, cx: &mut Context<Self>) -> Div {
+        let account = self.setting(Setting::Account, cx);
+        let start = self.setting(Setting::StartPage, cx);
+        div()
+            .child(group(Some("Account"), [account], cx))
+            .child(group(Some("Startup"), [start], cx))
+    }
+
+    fn account(&self, cx: &mut Context<Self>) -> Div {
         let initial = self.account.username.chars().next().unwrap_or('?');
-        let account = div()
+        div()
             .flex()
             .items_center()
             .gap_3()
@@ -54,20 +127,15 @@ impl SettingsView {
             .child(
                 button("sign-out", "Sign Out", cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::SignOut))),
-            );
-        let start = row("Open naviui on", "", self.start_page(cx), cx);
-        div()
-            .child(group(Some("Account"), [account], cx))
-            .child(group(Some("Startup"), [start], cx))
+            )
     }
 
-    pub(super) fn appearance(&self, cx: &mut Context<Self>) -> Div {
+    fn appearance(&self, cx: &mut Context<Self>) -> Div {
         let choices = Appearance::ALL.map(|appearance| self.preview(appearance, cx));
-        let choices = div().flex().justify_around().py_4().children(choices);
-        div().child(group(None, [choices], cx))
+        div().flex().justify_around().py_4().children(choices)
     }
 
-    pub(super) fn playback(&self, cx: &mut Context<Self>) -> Div {
+    fn report_plays(&self, cx: &mut Context<Self>) -> Div {
         let report = Switch::new("report-plays")
             .checked(self.settings.report_plays)
             .color(palette(cx).accent)
@@ -76,11 +144,10 @@ impl SettingsView {
                 this.change(|settings| settings.report_plays = *checked, cx);
             }));
         let detail = "Keeps play counts, Recently played and Most played up to date.";
-        let report = row("Report plays to the server", detail, report, cx);
-        div().child(group(None, [report], cx))
+        row("Report plays to the server", detail, report, cx)
     }
 
-    pub(super) fn library(&self, cx: &mut Context<Self>) -> Div {
+    fn music(&self, cx: &mut Context<Self>) -> Div {
         let catalog = self.catalog.read(cx);
         let refreshing = catalog.is_syncing();
         let music = match catalog.counts() {
@@ -99,6 +166,10 @@ impl SettingsView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.catalog.update(cx, |catalog, cx| catalog.refresh(cx));
             }));
+        row("Music", music, refresh, cx)
+    }
+
+    fn saved_covers(&self, cx: &mut Context<Self>) -> Div {
         let covers = match self.covers_size {
             Some(0) => "None saved".to_owned(),
             Some(size) => format!("{} on this computer", megabytes(size)),
@@ -107,16 +178,12 @@ impl SettingsView {
         let clear = button("clear-covers", "Clear", cx)
             .disabled(self.covers_size.is_none_or(|size| size == 0))
             .on_click(cx.listener(|this, _, _, cx| this.clear_covers(cx)));
-        let rows = [
-            row("Music", music, refresh, cx),
-            row("Saved covers", covers, clear, cx),
-        ];
-        div().child(group(None, rows, cx))
+        row("Saved covers", covers, clear, cx)
     }
 
     pub(super) fn about(&self, cx: &mut Context<Self>) -> Div {
         let muted = palette(cx).muted;
-        let version = div().text_color(muted).child(env!("CARGO_PKG_VERSION"));
+        let version = self.setting(Setting::Version, cx);
         div()
             .child(
                 div()
@@ -148,7 +215,7 @@ impl SettingsView {
                             .child("A music player for Navidrome and Subsonic servers"),
                     ),
             )
-            .child(group(None, [row("Version", "", version, cx)], cx))
+            .child(group(None, [version], cx))
     }
 
     fn start_page(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

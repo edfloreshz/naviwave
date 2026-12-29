@@ -136,7 +136,7 @@ impl Playback {
                                                 .text_color(muted),
                                             ),
                                     )
-                                    .child(div().flex().children(star).children(add))
+                                    .child(div().flex().gap_3().children(star).children(add))
                             }),
                     )
                     .child(

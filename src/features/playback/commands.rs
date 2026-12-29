@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::{component::slider::SliderValue, *};
 
-use super::{Playback, VolumeChanged, queue::Repeat};
+use super::{Panel, Playback, VolumeChanged, queue::Repeat};
 use crate::subsonic::Favourite;
 
 const SKIP: Duration = Duration::from_secs(10);
@@ -12,7 +12,7 @@ pub struct Status {
     pub playing: bool,
     pub shuffled: bool,
     pub repeat: Repeat,
-    pub shows_queue: bool,
+    pub panel: Option<Panel>,
     pub starred: bool,
 }
 
@@ -25,15 +25,21 @@ impl Playback {
             playing: self.is_playing(),
             shuffled: self.queue.is_shuffled(),
             repeat: self.repeat,
-            shows_queue: self.show_queue,
+            panel: self.panel,
             starred,
         }
     }
 
-    pub fn toggle_queue(&mut self, cx: &mut Context<Self>) {
-        self.show_queue = !self.show_queue;
-        if let Some(index) = self.queue.position() {
-            self.queue_scroll.scroll_to_item(index, ScrollStrategy::Top);
+    pub fn toggle_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
+        self.panel = (self.panel != Some(panel)).then_some(panel);
+        match self.panel {
+            Some(Panel::Queue) => {
+                if let Some(index) = self.queue.position() {
+                    self.queue_scroll.scroll_to_item(index, ScrollStrategy::Top);
+                }
+            }
+            Some(Panel::Lyrics) => self.follow_lyrics(cx),
+            None => {}
         }
         cx.notify();
     }

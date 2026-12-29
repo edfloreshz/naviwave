@@ -1,6 +1,6 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre};
+use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre, StructuredLyrics};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -205,6 +205,57 @@ pub struct Song {
     pub plays: i64,
     #[serde(default)]
     pub genres: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Lyrics {
+    pub synced: bool,
+    pub lines: Vec<LyricLine>,
+}
+
+#[derive(Debug)]
+pub struct LyricLine {
+    pub start: Option<Duration>,
+    pub text: String,
+}
+
+impl Lyrics {
+    pub fn plain(text: &str) -> Option<Self> {
+        let lines = text.trim().lines().map(|line| LyricLine {
+            start: None,
+            text: line.trim().to_owned(),
+        });
+        Self::new(false, lines.collect())
+    }
+
+    pub fn best(mut found: Vec<StructuredLyrics>) -> Option<Self> {
+        found.retain(|lyrics| !lyrics.line.is_empty());
+        let lyrics = found.into_iter().min_by_key(|lyrics| {
+            let translated = lyrics.kind.as_ref().is_some_and(|kind| kind != "main");
+            (translated, !lyrics.synced)
+        })?;
+        let offset = lyrics.offset.unwrap_or_default();
+        let synced = lyrics.synced && lyrics.line.iter().all(|line| line.start.is_some());
+        let lines = lyrics.line.into_iter().map(|line| LyricLine {
+            start: line
+                .start
+                .filter(|_| synced)
+                .map(|start| Duration::from_millis((start - offset).max(0.) as u64)),
+            text: line.value.trim().to_owned(),
+        });
+        Self::new(synced, lines.collect())
+    }
+
+    fn new(synced: bool, mut lines: Vec<LyricLine>) -> Option<Self> {
+        lines.sort_by_key(|line| line.start);
+        let written = lines.iter().any(|line| !line.text.is_empty());
+        written.then_some(Self { synced, lines })
+    }
+
+    pub fn line_at(&self, position: Duration) -> Option<usize> {
+        let passed = |line: &LyricLine| line.start.is_some_and(|start| start <= position);
+        self.lines.partition_point(passed).checked_sub(1)
+    }
 }
 
 pub struct AlbumPlays {

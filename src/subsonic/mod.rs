@@ -27,7 +27,7 @@ use crate::{
 };
 
 pub use models::{
-    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favourite, Playlist,
+    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favourite, Lyrics, Playlist,
     PlaylistChange, Song, Starred,
 };
 pub use problem::Problem;
@@ -204,6 +204,18 @@ impl Subsonic {
             let _permit = COVER_REQUESTS.acquire().await?;
             let bytes = request(client.get_cover_art(&id, Some(COVER_SIZE))).await?;
             Ok(bytes.to_vec())
+        })
+    }
+
+    pub fn lyrics(&self, song: &Song) -> impl Future<Output = Result<Option<Lyrics>>> + use<> {
+        let client = self.client.clone();
+        let (id, artist, title) = (song.id.clone(), song.artist.clone(), song.title.clone());
+        spawn(async move {
+            if let Ok(found) = request(client.get_lyrics_by_song_id(&id, None)).await {
+                return Ok(Lyrics::best(found.structured_lyrics));
+            }
+            let found = request(client.get_lyrics(Some(&artist), Some(&title))).await?;
+            Ok(found.value.as_deref().and_then(Lyrics::plain))
         })
     }
 

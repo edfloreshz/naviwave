@@ -2,11 +2,14 @@ use gpui_kit::*;
 
 use super::Library;
 use crate::{
-    features::{playback::Playback, playlists::name_new},
+    features::{
+        playback::{Panel, Playback},
+        playlists::name_new,
+    },
     menu::{
         self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PreviousSong, Search,
-        SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite, TogglePlayback, ToggleQueue,
-        ToggleShuffle, VolumeDown, VolumeUp,
+        SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite, ToggleLyrics, TogglePlayback,
+        ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
     },
 };
 
@@ -39,7 +42,12 @@ impl Library {
             .on_action(self.playback(|playback, SetRepeat(repeat), _, cx| {
                 playback.set_repeat(*repeat, cx);
             }))
-            .on_action(self.playback(|playback, _: &ToggleQueue, _, cx| playback.toggle_queue(cx)))
+            .on_action(self.playback(|playback, _: &ToggleQueue, _, cx| {
+                playback.toggle_panel(Panel::Queue, cx);
+            }))
+            .on_action(self.playback(|playback, _: &ToggleLyrics, _, cx| {
+                playback.toggle_panel(Panel::Lyrics, cx);
+            }))
             .on_action(self.playback(|playback, _: &TogglePlayback, _, cx| playback.toggle(cx)))
             .on_action(self.playback(|playback, _: &NextSong, _, cx| playback.skip(cx)))
             .on_action(self.playback(|playback, _: &PreviousSong, _, cx| playback.previous(cx)))

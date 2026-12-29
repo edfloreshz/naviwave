@@ -16,7 +16,7 @@ use super::{
     covers::Covers,
     favourites::{Favourites, FavouritesPage},
     genres::{GenresPage, OpenGenre},
-    playback::{GoToAlbum, Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
+    playback::{GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
     settings::{Settings, SettingsEvent, SettingsView, SettingsWindow},
@@ -481,18 +481,16 @@ impl Library {
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_menu(cx);
-        let show_queue = self.playback.read(cx).shows_queue();
         let mut width = window.viewport_size().width - SIDEBAR_WIDTH;
-        if show_queue {
-            width -= QUEUE_WIDTH;
+        if self.playback.read(cx).shows_panel() {
+            width -= PANEL_WIDTH;
         }
         let page = &self.current().page;
         let page_id = page.id();
         let page = page.view(width, cx);
-        let queue = show_queue.then(|| {
-            self.playback
-                .update(cx, |playback, cx| playback.queue_panel(cx))
-        });
+        let panel = self
+            .playback
+            .update(cx, |playback, cx| playback.side_panel(window, cx));
         let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
         self.with_shortcuts(div(), cx)
             .flex()
@@ -515,7 +513,7 @@ impl Render for Library {
                             .child(self.header(width, cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )
-                    .children(queue),
+                    .children(panel),
             )
             .child(bar)
     }

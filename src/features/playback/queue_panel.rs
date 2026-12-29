@@ -12,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use super::Playback;
+use super::{PANEL_WIDTH, Playback};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
@@ -23,8 +23,6 @@ use crate::{
     titlebar::{HEADER_HEIGHT, window_handle},
     ui::clock,
 };
-
-pub const QUEUE_WIDTH: Pixels = px(300.);
 
 #[derive(Clone)]
 pub struct DraggedEntry {
@@ -45,7 +43,7 @@ impl Playback {
             .flex()
             .flex_col()
             .flex_none()
-            .w(QUEUE_WIDTH)
+            .w(PANEL_WIDTH)
             .h_full()
             .border_l_1()
             .border_color(cx.theme().border)

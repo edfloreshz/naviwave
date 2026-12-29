@@ -5,7 +5,7 @@ use gpui_kit::{
 
 use crate::features::{
     library::{SECTIONS, Section},
-    playback::{Repeat, Status},
+    playback::{Panel, Repeat, Status},
 };
 
 pub const LIBRARY: &str = "Library";
@@ -28,6 +28,7 @@ actions!(
         FilterPage,
         Back,
         ToggleQueue,
+        ToggleLyrics,
         TogglePlayback,
         NextSong,
         PreviousSong,
@@ -57,6 +58,7 @@ pub fn init(cx: &mut App) {
     bind("alt-secondary-f", FilterPage, library, cx);
     bind("secondary-[", Back, library, cx);
     bind("alt-secondary-u", ToggleQueue, library, cx);
+    bind("alt-secondary-l", ToggleLyrics, library, cx);
     bind("space", TogglePlayback, Some(LIBRARY_NOT_TYPING), cx);
     bind("secondary-right", NextSong, library, cx);
     bind("secondary-left", PreviousSong, library, cx);
@@ -139,7 +141,8 @@ pub fn show(status: Status, cx: &App) {
         Menu::new("View").items(sections.into_iter().chain([
             MenuItem::separator(),
             MenuItem::action("Back", Back),
-            MenuItem::action("Queue", ToggleQueue).checked(status.shows_queue),
+            MenuItem::action("Queue", ToggleQueue).checked(status.panel == Some(Panel::Queue)),
+            MenuItem::action("Lyrics", ToggleLyrics).checked(status.panel == Some(Panel::Lyrics)),
             MenuItem::separator(),
             MenuItem::action("Full Screen", FullScreen),
         ])),

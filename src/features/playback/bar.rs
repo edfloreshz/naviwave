@@ -11,7 +11,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Playback, queue::Repeat};
+use super::{Panel, Playback, queue::Repeat};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
@@ -219,18 +219,31 @@ impl Playback {
                             .items_center()
                             .justify_end()
                             .gap_3()
-                            .w(px(180.))
+                            .w(px(216.))
                             .flex_none()
                             .child(Icon::new(IconName::Volume2).small().text_color(muted))
                             .child(div().w(px(90.)).child(Slider::new(&self.volume)))
+                            .child(
+                                Button::new("lyrics")
+                                    .icon(IconName::MessageSquareQuote)
+                                    .ghost()
+                                    .small()
+                                    .selected(self.panel == Some(Panel::Lyrics))
+                                    .tooltip("Lyrics")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_panel(Panel::Lyrics, cx);
+                                    })),
+                            )
                             .child(
                                 Button::new("queue")
                                     .icon(IconName::ListMusic)
                                     .ghost()
                                     .small()
-                                    .selected(self.show_queue)
+                                    .selected(self.panel == Some(Panel::Queue))
                                     .tooltip("Queue")
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_queue(cx))),
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_panel(Panel::Queue, cx)
+                                    })),
                             ),
                     ),
             )

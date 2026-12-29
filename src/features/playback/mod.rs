@@ -1,6 +1,7 @@
 mod bar;
 mod commands;
 mod controls;
+mod lyrics_panel;
 mod plays;
 mod queue;
 mod queue_panel;
@@ -31,6 +32,7 @@ use crate::{
     subsonic::{Song, Subsonic},
 };
 use controls::Controls;
+use lyrics_panel::ShownLyrics;
 use plays::{Plays, counts_after};
 use queue::{Entry, Queue};
 use saved::Place;
@@ -38,13 +40,21 @@ use saved::Place;
 pub use commands::Status;
 pub use plays::PlaysReported;
 pub use queue::Repeat;
-pub use queue_panel::{DraggedEntry, QUEUE_WIDTH};
+pub use queue_panel::DraggedEntry;
 pub use song_row::{song_heading, song_row};
 
 const TICK: Duration = Duration::from_millis(100);
 const PREFETCH: Duration = Duration::from_secs(20);
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const RESTART_AFTER: Duration = Duration::from_secs(3);
+
+pub const PANEL_WIDTH: Pixels = px(300.);
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Panel {
+    Queue,
+    Lyrics,
+}
 
 pub struct VolumeChanged(pub f32);
 pub struct GoToAlbum(pub String);
@@ -62,7 +72,8 @@ pub struct Playback {
     favourites: Entity<Favourites>,
     playlists: Entity<Playlists>,
     queue: Queue,
-    show_queue: bool,
+    panel: Option<Panel>,
+    lyrics: ShownLyrics,
     queue_scroll: UniformListScrollHandle,
     progress: Entity<SliderState>,
     volume: Entity<SliderState>,
@@ -185,7 +196,8 @@ impl Playback {
             favourites,
             playlists,
             queue,
-            show_queue: false,
+            panel: None,
+            lyrics: ShownLyrics::default(),
             queue_scroll: UniformListScrollHandle::new(),
             progress,
             volume,
@@ -229,8 +241,15 @@ impl Playback {
         &self.playlists
     }
 
-    pub fn shows_queue(&self) -> bool {
-        self.show_queue
+    pub fn shows_panel(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    pub fn side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        Some(match self.panel? {
+            Panel::Queue => self.queue_panel(cx),
+            Panel::Lyrics => self.lyrics_panel(window, cx),
+        })
     }
 
     pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -561,6 +580,7 @@ impl Playback {
             cx.notify();
         }
         self.advance(cx);
+        self.follow_lyrics(cx);
         self.update_controls(cx);
         self.save(cx);
 

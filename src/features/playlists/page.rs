@@ -24,7 +24,7 @@ use crate::{
         sorting::{Order, SortBy, SortOption, sort_button},
     },
     subsonic::{PlaylistChange, Song},
-    ui::{MARGIN, SMALL_COVER, clock, message},
+    ui::{MARGIN, SMALL_COVER, clock, count, message},
 };
 
 const COVER: Pixels = px(180.);
@@ -142,6 +142,15 @@ impl PlaylistPage {
             .map_or("Playlist".into(), |playlist| playlist.name.clone().into())
     }
 
+    pub fn details(&self, cx: &App) -> Option<SharedString> {
+        let playlist = self.playlists.read(cx).get(&self.id)?;
+        let songs = match playlist.songs {
+            Some(_) => self.shown.len(),
+            None => playlist.count,
+        };
+        Some(count(songs, "song").into())
+    }
+
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
         let page = div().flex().flex_col().size_full();
@@ -149,13 +158,8 @@ impl PlaylistPage {
             return page.child(message("This playlist no longer exists.").text_color(muted));
         };
         let songs = playlist.songs.as_deref().unwrap_or_default();
-        let count = playlist.count;
-        let unit = if count == 1 { "song" } else { "songs" };
-        let mut details = format!("{count} {unit}");
-        if !songs.is_empty() {
-            let length: Duration = songs.iter().map(|song| song.duration).sum();
-            details = format!("{details} · {}", clock(length));
-        }
+        let length = (!songs.is_empty())
+            .then(|| clock(songs.iter().map(|song| song.duration).sum::<Duration>()));
         let page = page.child(
             div()
                 .flex()
@@ -171,7 +175,7 @@ impl PlaylistPage {
                         .flex_1()
                         .min_w_0()
                         .gap_1()
-                        .child(div().text_color(muted).child(details)),
+                        .children(length.map(|length| div().text_color(muted).child(length))),
                 ),
         );
         if playlist.songs.is_none() {

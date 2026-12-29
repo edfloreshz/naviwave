@@ -14,7 +14,7 @@ use super::{
     playback::Playback,
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
 };
-use crate::ui::{MARGIN, message};
+use crate::ui::{MARGIN, count, message};
 
 const SORTS: &[SortOption] = &[
     (SortBy::Title, "Name"),
@@ -58,6 +58,10 @@ impl GenresPage {
         };
         this.arrange(cx);
         this
+    }
+
+    pub fn details(&self) -> Option<SharedString> {
+        Some(count(self.genres.as_ref()?.len(), "genre").into())
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

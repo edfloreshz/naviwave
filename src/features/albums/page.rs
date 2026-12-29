@@ -25,7 +25,7 @@ use crate::{
         selection::{Selection, SongList},
     },
     subsonic::{Album, Favourite, Song, Subsonic},
-    ui::{MARGIN, clock, message},
+    ui::{MARGIN, clock, count, message},
 };
 
 pub struct AlbumPage {
@@ -123,6 +123,11 @@ impl AlbumPage {
         });
     }
 
+    pub fn details(&self) -> Option<SharedString> {
+        self.songs.as_ref()?;
+        Some(count(self.shown.len(), "song").into())
+    }
+
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let empty = self.shown.is_empty();
         let playback = self.playback.read(cx);
@@ -171,14 +176,11 @@ impl AlbumPage {
         let scroll = self.scroll.clone();
         let error = self.error.clone();
         let songs = self.songs.as_deref().unwrap_or_default();
-        let count = songs.len();
         let shown = self.shown.len();
         let length: Duration = songs.iter().map(|song| song.duration).sum();
         let loading = self.songs.is_none();
         let mut details: Vec<String> = album.year.iter().map(i32::to_string).collect();
         if !loading {
-            let unit = if count == 1 { "song" } else { "songs" };
-            details.push(format!("{count} {unit}"));
             details.push(clock(length));
         }
         let muted = cx.theme().muted_foreground;

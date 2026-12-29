@@ -23,7 +23,7 @@ use crate::{
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
     subsonic::{Song, Starred},
-    ui::{MARGIN, SMALL_COVER, message, section},
+    ui::{MARGIN, SMALL_COVER, count, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -112,6 +112,12 @@ impl FavouritesPage {
         self.choose(cx);
         self.list.scroll_to(ListOffset::default());
         cx.notify();
+    }
+
+    pub fn details(&self) -> Option<SharedString> {
+        let starred = self.starred.as_ref()?;
+        let items = starred.artists.len() + starred.albums.len() + starred.songs.len();
+        Some(count(items, "item").into())
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

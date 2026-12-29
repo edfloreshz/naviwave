@@ -127,8 +127,14 @@ impl Page {
 
     pub fn details(&self, cx: &App) -> Option<SharedString> {
         match self {
+            Self::Artists(page) => page.read(cx).details(),
+            Self::Albums(page) => page.read(cx).details(),
+            Self::Album(page) => page.read(cx).details(),
+            Self::Search(page) => page.read(cx).details(),
             Self::Songs(page) => page.read(cx).details(),
-            _ => None,
+            Self::Genres(page) => page.read(cx).details(),
+            Self::Favourites(page) => page.read(cx).details(),
+            Self::Playlist(page) => page.read(cx).details(cx),
         }
     }
 

@@ -17,7 +17,7 @@ use crate::{
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
     subsonic::Favourite,
-    ui::{MARGIN, message},
+    ui::{MARGIN, count, message},
 };
 
 const SORTS: &[SortOption] = &[
@@ -60,6 +60,10 @@ impl ArtistsPage {
         };
         this.arrange(cx);
         this
+    }
+
+    pub fn details(&self) -> Option<SharedString> {
+        Some(count(self.artists.as_ref()?.len(), "artist").into())
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     subsonic::Song,
-    ui::{SMALL_COVER, day, message},
+    ui::{SMALL_COVER, count, day, grouped, message},
 };
 
 const SORTS: &[SortOption] = &[
@@ -86,9 +86,7 @@ impl SongsPage {
     }
 
     pub fn details(&self) -> Option<SharedString> {
-        let count = self.songs.as_ref()?.len();
-        let unit = if count == 1 { "song" } else { "songs" };
-        Some(format!("{} {unit}", grouped(count)).into())
+        Some(count(self.songs.as_ref()?.len(), "song").into())
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -331,16 +329,4 @@ impl SongList for SongsPage {
     fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
         self.play(row, cx);
     }
-}
-
-fn grouped(count: usize) -> String {
-    let digits = count.to_string();
-    let mut text = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
 }

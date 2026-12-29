@@ -20,6 +20,7 @@ pub struct SearchResults {
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
+    pub more: bool,
 }
 
 pub struct ArtistSummary {
@@ -117,10 +118,18 @@ impl Index {
 
     pub fn search(&self, query: &str) -> SearchResults {
         let query = Query::new(query);
+        let mut artists = query.best(&self.artists, &self.contents.artists, ARTISTS + 1);
+        let mut albums = query.best(&self.albums, &self.contents.albums, ALBUMS + 1);
+        let mut songs = query.best(&self.songs, &self.contents.songs, SONGS + 1);
+        let more = artists.len() > ARTISTS || albums.len() > ALBUMS || songs.len() > SONGS;
+        artists.truncate(ARTISTS);
+        albums.truncate(ALBUMS);
+        songs.truncate(SONGS);
         SearchResults {
-            artists: query.best(&self.artists, &self.contents.artists, ARTISTS),
-            albums: query.best(&self.albums, &self.contents.albums, ALBUMS),
-            songs: query.best(&self.songs, &self.contents.songs, SONGS),
+            artists,
+            albums,
+            songs,
+            more,
         }
     }
 

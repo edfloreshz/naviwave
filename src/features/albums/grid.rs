@@ -22,7 +22,7 @@ use crate::{
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
     subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favourite, Subsonic},
-    ui::{MARGIN, message},
+    ui::{MARGIN, count_so_far, message},
 };
 
 const CAPTION: Pixels = px(64.);
@@ -184,6 +184,14 @@ impl AlbumGrid {
         if !self.filter.is_empty() && self.error.is_none() {
             self.load(cx);
         }
+    }
+
+    pub fn details(&self) -> Option<SharedString> {
+        if self.state == State::Empty {
+            return None;
+        }
+        let more = !self.complete && self.albums.len() >= ALBUM_PAGE;
+        Some(count_so_far(self.shown.len(), more, "album").into())
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

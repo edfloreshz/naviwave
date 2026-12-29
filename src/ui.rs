@@ -34,9 +34,29 @@ pub fn day(date: &str) -> String {
     }
 }
 
+pub fn grouped(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 pub fn count(number: usize, thing: &str) -> String {
     let plural = if number == 1 { "" } else { "s" };
-    format!("{number} {thing}{plural}")
+    format!("{} {thing}{plural}", grouped(number))
+}
+
+pub fn count_so_far(number: usize, more: bool, thing: &str) -> String {
+    if more && number > 0 {
+        format!("{}+ {thing}s", grouped(number))
+    } else {
+        count(number, thing)
+    }
 }
 
 pub fn message(text: impl IntoElement) -> Div {

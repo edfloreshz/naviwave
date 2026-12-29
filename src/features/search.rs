@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     subsonic::{Album, Artist, Playlist, Song},
-    ui::{MARGIN, SMALL_COVER, message, section},
+    ui::{MARGIN, SMALL_COVER, count_so_far, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -107,10 +107,13 @@ impl SearchPage {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.results = self.catalog.read(cx).search(&self.query);
         let playlists = self.playback.read(cx).playlists().read(cx).all();
-        self.playlists = best_named(&self.query, playlists, |it| &it.name, PLAYLISTS);
+        self.playlists = best_named(&self.query, playlists, |it| &it.name, PLAYLISTS + 1);
+        let more = self.playlists.len() > PLAYLISTS;
+        self.playlists.truncate(PLAYLISTS);
         self.playlists.retain(|it| self.filter.name(&it.name));
         self.rows.clear();
         if let Some(results) = &mut self.results {
+            results.more = (results.more || more) && self.filter.is_empty();
             results.artists.retain(|artist| self.filter.artist(artist));
             results.albums.retain(|album| self.filter.album(album));
             results.songs.retain(|song| self.filter.song(song));
@@ -130,6 +133,15 @@ impl SearchPage {
         }
         self.list.reset(self.rows.len());
         cx.notify();
+    }
+
+    pub fn details(&self) -> Option<SharedString> {
+        let results = self.results.as_ref()?;
+        let found = results.artists.len()
+            + results.albums.len()
+            + results.songs.len()
+            + self.playlists.len();
+        Some(count_so_far(found, results.more, "result").into())
     }
 
     pub fn view(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {

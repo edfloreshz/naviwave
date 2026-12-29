@@ -3,7 +3,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         menu::ContextMenuExt as _,
         scroll::ScrollableElement as _,
@@ -18,6 +18,7 @@ use crate::{
         artists::{artist_handler, artist_links},
         dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
+        selection::{Picked, Selection, SongList},
     },
     subsonic::Song,
     titlebar::{HEADER_HEIGHT, window_handle},
@@ -27,12 +28,12 @@ use crate::{
 #[derive(Clone)]
 pub struct DraggedEntry {
     id: u64,
-    song: Arc<Song>,
+    picked: Picked,
 }
 
 impl Dragged for DraggedEntry {
     fn music(&self) -> Music {
-        Music::Song(self.song.clone())
+        Music::Songs(self.picked.clone())
     }
 }
 
@@ -40,6 +41,7 @@ impl Playback {
     pub fn queue_panel(&mut self, cx: &mut Context<Self>) -> Div {
         let count = self.queue.entries().len();
         div()
+            .track_focus(&self.queue_focus)
             .flex()
             .flex_col()
             .flex_none()
@@ -106,17 +108,20 @@ impl Playback {
                 let active = current == Some(id);
                 let group = SharedString::from(format!("queue-{id}"));
                 let removes = playback.clone();
-                let removal: Option<Removal> = (!active).then(|| {
+                let selected = self.is_selected(index, cx);
+                let removable = !active || (selected && self.targets(index, cx).len() > 1);
+                let removal: Option<Removal> = removable.then(|| {
                     let remove: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
                         removes.update(cx, |this, cx| {
-                            this.edit_queue(cx, |queue| queue.remove(id));
+                            let ids = this.target_entries(id, cx);
+                            this.edit_queue(cx, |queue| queue.remove(&ids));
                         });
                     });
                     ("Remove from queue", remove)
                 });
                 let dragged = DraggedEntry {
                     id,
-                    song: entry.song.clone(),
+                    picked: Self::picked(index, cx),
                 };
                 draggable(div().id(("queue", id)), dragged, &playback)
                     .group(group.clone())
@@ -128,14 +133,20 @@ impl Playback {
                     .px_4()
                     .border_t_2()
                     .border_color(transparent_black())
-                    .cursor_pointer()
-                    .hover(move |row| row.bg(hover))
-                    .when(active, |row| row.bg(cx.theme().list_active))
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(id, cx)))
+                    .aria_selected(selected)
+                    .map(|row| match selected {
+                        true => row.bg(cx.theme().list_active),
+                        false => row.hover(move |row| row.bg(hover)),
+                    })
+                    .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
                     .drag_over::<DraggedEntry>(move |row, _, _, _| row.border_color(target))
                     .on_drop(cx.listener(move |this, dragged: &DraggedEntry, _, cx| {
-                        this.edit_queue(cx, |queue| queue.move_to(dragged.id, index));
+                        let ids = this.target_entries(dragged.id, cx);
+                        this.edit_queue(cx, |queue| queue.move_to(&ids, index));
                     }))
+                    .when(active, |row| {
+                        row.child(Icon::new(IconName::Volume2).small().flex_none())
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -166,7 +177,7 @@ impl Playback {
                                         .tooltip("Remove from queue")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
-                                            this.edit_queue(cx, |queue| queue.remove(id));
+                                            this.edit_queue(cx, |queue| queue.remove(&[id]));
                                         })),
                                 ),
                         )
@@ -178,9 +189,53 @@ impl Playback {
                             .text_color(muted)
                             .child(clock(entry.song.duration)),
                     )
-                    .context_menu(song_menu(entry.song.clone(), playback.clone(), removal))
+                    .context_menu(song_menu(
+                        index,
+                        playback.clone(),
+                        playback.clone(),
+                        removal,
+                    ))
                     .into_any_element()
             })
             .collect()
+    }
+
+    fn target_entries(&self, id: u64, cx: &App) -> Vec<u64> {
+        let entries = self.queue.entries();
+        let Some(row) = entries.iter().position(|entry| entry.id == id) else {
+            return Vec::new();
+        };
+        let rows = self.targets(row, cx).into_iter();
+        rows.filter_map(|row| Some(entries.get(row)?.id)).collect()
+    }
+}
+
+impl SongList for Playback {
+    fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    fn selection_mut(&mut self) -> &mut Selection {
+        &mut self.selection
+    }
+
+    fn row_count(&self, _: &App) -> usize {
+        self.queue.entries().len()
+    }
+
+    fn row_song<'a>(&'a self, row: usize, _: &'a App) -> Option<(&'a Arc<Song>, usize)> {
+        let entry = self.queue.entries().get(row)?;
+        Some((&entry.song, entry.id as usize))
+    }
+
+    fn reveal(&self, row: usize) {
+        self.queue_scroll
+            .scroll_to_item(row, ScrollStrategy::Nearest);
+    }
+
+    fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        if let Some(id) = self.queue.entries().get(row).map(|entry| entry.id) {
+            self.play(id, cx);
+        }
     }
 }

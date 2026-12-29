@@ -26,6 +26,7 @@ use super::{
     covers::Covers,
     favourites::Favourites,
     playlists::{Playlists, PlaylistsEvent},
+    selection::Selection,
 };
 use crate::{
     audio::{Player, Snapshot, Source},
@@ -77,6 +78,8 @@ pub struct Playback {
     panel: Option<Panel>,
     lyrics: ShownLyrics,
     queue_scroll: UniformListScrollHandle,
+    queue_focus: FocusHandle,
+    selection: Selection,
     progress: Entity<SliderState>,
     volume: Entity<SliderState>,
     audible: f32,
@@ -207,6 +210,8 @@ impl Playback {
             panel: None,
             lyrics: ShownLyrics::default(),
             queue_scroll: UniformListScrollHandle::new(),
+            queue_focus: cx.focus_handle(),
+            selection: Selection::default(),
             progress,
             volume,
             audible,
@@ -248,6 +253,10 @@ impl Playback {
 
     pub fn playlists(&self) -> &Entity<Playlists> {
         &self.playlists
+    }
+
+    pub fn is_queue_focused(&self, window: &Window) -> bool {
+        self.queue_focus.is_focused(window)
     }
 
     pub fn shows_panel(&self) -> bool {

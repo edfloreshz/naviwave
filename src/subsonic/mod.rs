@@ -28,7 +28,7 @@ use crate::{
 
 pub use models::{
     Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favourite, Lyrics, Playlist,
-    PlaylistChange, Song, Starred,
+    PlaylistChange, Song, Starred, relocate,
 };
 pub use problem::Problem;
 pub use server::{Server, find_server};

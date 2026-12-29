@@ -18,6 +18,7 @@ use super::{
     dragging::{Music, draggable},
     menus::song_menu,
     playback::{Playback, song_heading, song_row},
+    selection::{Selection, SongList},
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
 };
 use crate::{
@@ -45,6 +46,7 @@ pub struct SongsPage {
     order: Order,
     sorting: Option<Task<()>>,
     scroll: UniformListScrollHandle,
+    selection: Selection,
     _subscription: Subscription,
 }
 
@@ -70,6 +72,7 @@ impl SongsPage {
             covers,
             playback,
             scroll: UniformListScrollHandle::new(),
+            selection: Selection::default(),
             _subscription: subscription,
         };
         this.arrange(cx);
@@ -270,10 +273,19 @@ impl SongsPage {
                                 .child(self.extra(song)),
                         )
                     });
-                let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
-                draggable(row, Music::Song(song.clone()), &self.playback)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
-                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
+                let selected = self.is_selected(index, cx);
+                let row = song_row(
+                    index,
+                    song,
+                    cover,
+                    Some(detail),
+                    selected,
+                    &self.playback,
+                    cx,
+                );
+                draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback)
+                    .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
+                    .context_menu(song_menu(index, cx.entity(), self.playback.clone(), None))
                     .into_any_element()
             })
             .collect()
@@ -292,6 +304,32 @@ impl SongsPage {
             self.playback
                 .update(cx, |playback, cx| playback.shuffle_all(songs, cx));
         }
+    }
+}
+
+impl SongList for SongsPage {
+    fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    fn selection_mut(&mut self) -> &mut Selection {
+        &mut self.selection
+    }
+
+    fn row_count(&self, _: &App) -> usize {
+        self.songs.as_deref().unwrap_or_default().len()
+    }
+
+    fn row_song<'a>(&'a self, row: usize, _: &'a App) -> Option<(&'a Arc<Song>, usize)> {
+        Some((self.songs.as_deref().unwrap_or_default().get(row)?, 0))
+    }
+
+    fn reveal(&self, row: usize) {
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+    }
+
+    fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        self.play(row, cx);
     }
 }
 

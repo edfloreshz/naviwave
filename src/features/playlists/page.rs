@@ -1,4 +1,4 @@
-use std::{ops::Range, rc::Rc, sync::Arc, time::Duration};
+use std::{collections::HashMap, ops::Range, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{
     assets::IconName,
@@ -20,6 +20,7 @@ use crate::{
         dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
         playback::{Playback, song_row},
+        selection::{Picked, Selection, SongList},
         sorting::{Order, SortBy, SortOption, sort_button},
     },
     subsonic::{PlaylistChange, Song},
@@ -40,13 +41,13 @@ const SORTS: &[SortOption] = &[
 
 #[derive(Clone)]
 pub struct DraggedSong {
-    index: usize,
-    song: Arc<Song>,
+    row: usize,
+    picked: Picked,
 }
 
 impl Dragged for DraggedSong {
     fn music(&self) -> Music {
-        Music::Song(self.song.clone())
+        Music::Songs(self.picked.clone())
     }
 }
 
@@ -58,7 +59,9 @@ pub struct PlaylistPage {
     order: Order,
     filter: Filter,
     shown: Vec<usize>,
+    copies: Vec<usize>,
     scroll: UniformListScrollHandle,
+    selection: Selection,
     _subscriptions: [Subscription; 2],
 }
 
@@ -85,7 +88,9 @@ impl PlaylistPage {
             order: Order::by(SortBy::Original),
             filter: Filter::default(),
             shown: Vec::new(),
+            copies: Vec::new(),
             scroll: UniformListScrollHandle::new(),
+            selection: Selection::default(),
             _subscriptions: subscriptions,
         };
         this.arrange(cx);
@@ -99,7 +104,17 @@ impl PlaylistPage {
     }
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
-        let songs = self.songs(cx).into_iter().enumerate();
+        let songs = self.songs(cx);
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        self.copies = songs
+            .iter()
+            .map(|song| {
+                let copies = seen.entry(song.id.clone()).or_default();
+                *copies += 1;
+                *copies
+            })
+            .collect();
+        let songs = songs.into_iter().enumerate();
         let catalog = self.playback.read(cx).catalog().read(cx);
         let shown = songs
             .filter(|(_, song)| self.filter.song(song))
@@ -344,39 +359,63 @@ impl PlaylistPage {
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(&song, &open_artist);
                 let group = format!("song-{row}");
-                let row = song_row(row, &song, cover, Some(detail), &self.playback, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(Some(row), cx)));
+                let selected = self.is_selected(row, cx);
+                let picked = Self::picked(row, cx);
+                let place = row;
+                let row = song_row(
+                    place,
+                    &song,
+                    cover,
+                    Some(detail),
+                    selected,
+                    &self.playback,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, event, _, cx| this.click(place, event, cx)));
                 if !editable {
-                    return draggable(row, Music::Song(song.clone()), &self.playback)
-                        .context_menu(song_menu(song, self.playback.clone(), None))
+                    let menu = song_menu(place, cx.entity(), self.playback.clone(), None);
+                    return draggable(row, Music::Songs(picked), &self.playback)
+                        .context_menu(menu)
                         .into_any_element();
                 }
                 let (page, removed) = (cx.entity(), song.clone());
-                let remove: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+                let remove = move |cx: &mut App| {
                     page.update(cx, |page, cx| {
-                        page.change(index, &removed, PlaylistChange::Remove(index), cx);
+                        if page
+                            .songs(cx)
+                            .get(index)
+                            .is_some_and(|it| it.id == removed.id)
+                        {
+                            page.change(PlaylistChange::Remove(vec![index]), cx);
+                        }
+                    });
+                };
+                let page = cx.entity();
+                let remove_selected: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+                    page.update(cx, |page, cx| {
+                        let removed = page.target_places(place, cx);
+                        page.change(PlaylistChange::Remove(removed), cx);
                     });
                 });
-                let removal: Removal = ("Remove from playlist", remove.clone());
-                let menu = song_menu(song.clone(), self.playback.clone(), Some(removal));
-                let dragged = DraggedSong {
-                    index,
-                    song: song.clone(),
-                };
+                let removal: Removal = ("Remove from playlist", remove_selected);
+                let menu = song_menu(place, cx.entity(), self.playback.clone(), Some(removal));
+                let dragged = DraggedSong { row: place, picked };
                 let row = if movable {
                     draggable(row, dragged, &self.playback)
                         .border_t_2()
                         .border_color(transparent_black())
                         .drag_over::<DraggedSong>(move |row, _, _, _| row.border_color(target))
                         .on_drop(cx.listener(move |this, dragged: &DraggedSong, _, cx| {
-                            let from = dragged.index;
-                            if from != index {
-                                let change = PlaylistChange::Move { from, to: index };
-                                this.change(from, &dragged.song, change, cx);
+                            let songs = this.target_songs(dragged.row, cx);
+                            let from = this.target_places(dragged.row, cx);
+                            let same = songs.iter().map(|song| &song.id);
+                            let same = same.eq(dragged.picked.songs(cx).iter().map(|it| &it.id));
+                            if same && !from.contains(&index) {
+                                this.change(PlaylistChange::Move { from, to: index }, cx);
                             }
                         }))
                 } else {
-                    draggable(row, Music::Song(song.clone()), &self.playback)
+                    draggable(row, Music::Songs(dragged.picked), &self.playback)
                 };
                 row.child(
                     div()
@@ -401,16 +440,43 @@ impl PlaylistPage {
             .collect()
     }
 
-    fn change(
-        &self,
-        index: usize,
-        song: &Arc<Song>,
-        change: PlaylistChange,
-        cx: &mut Context<Self>,
-    ) {
-        if self.songs(cx).get(index).is_some_and(|it| it.id == song.id) {
-            self.playlists
-                .update(cx, |playlists, cx| playlists.change(&self.id, change, cx));
-        }
+    fn target_places(&self, row: usize, cx: &App) -> Vec<usize> {
+        let rows = self.targets(row, cx).into_iter();
+        rows.filter_map(|row| self.shown.get(row).copied())
+            .collect()
+    }
+
+    fn change(&self, change: PlaylistChange, cx: &mut Context<Self>) {
+        self.playlists
+            .update(cx, |playlists, cx| playlists.change(&self.id, change, cx));
+    }
+}
+
+impl SongList for PlaylistPage {
+    fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    fn selection_mut(&mut self) -> &mut Selection {
+        &mut self.selection
+    }
+
+    fn row_count(&self, _: &App) -> usize {
+        self.shown.len()
+    }
+
+    fn row_song<'a>(&'a self, row: usize, cx: &'a App) -> Option<(&'a Arc<Song>, usize)> {
+        let place = *self.shown.get(row)?;
+        let playlist = self.playlists.read(cx).get(&self.id)?;
+        let song = playlist.songs.as_ref()?.get(place)?;
+        Some((song, *self.copies.get(place)?))
+    }
+
+    fn reveal(&self, row: usize) {
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+    }
+
+    fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        self.play(Some(row), cx);
     }
 }

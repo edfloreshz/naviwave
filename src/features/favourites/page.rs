@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -17,9 +19,10 @@ use crate::{
         dragging::{Music, draggable},
         menus::{album_menu, song_menu},
         playback::{Playback, song_row},
+        selection::{Selection, SongList},
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    subsonic::Starred,
+    subsonic::{Song, Starred},
     ui::{MARGIN, SMALL_COVER, message, section},
 };
 
@@ -52,6 +55,7 @@ pub struct FavouritesPage {
     starred: Option<Starred>,
     rows: Vec<Row>,
     list: ListState,
+    selection: Selection,
     columns: usize,
     cell: Pixels,
     _subscriptions: [Subscription; 2],
@@ -94,6 +98,7 @@ impl FavouritesPage {
             playback,
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, OVERDRAW),
+            selection: Selection::default(),
             columns: 1,
             cell: Pixels::ZERO,
             _subscriptions: subscriptions,
@@ -292,13 +297,26 @@ impl FavouritesPage {
                 let song = &starred.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let detail = song_credits(song, &open_artist);
-                let row = song_row(index, song, cover, Some(detail), &self.playback, cx);
-                draggable(row, Music::Song(song.clone()), &self.playback)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)))
-                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
+                let selected = self.is_selected(index, cx);
+                let row = song_row(
+                    index,
+                    song,
+                    cover,
+                    Some(detail),
+                    selected,
+                    &self.playback,
+                    cx,
+                );
+                draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback)
+                    .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
+                    .context_menu(song_menu(index, cx.entity(), self.playback.clone(), None))
                     .into_any_element()
             }
         }
+    }
+
+    fn songs(&self) -> &[Arc<Song>] {
+        self.starred.as_ref().map_or(&[][..], |it| &it.songs)
     }
 
     fn play(&self, index: usize, cx: &mut Context<Self>) {
@@ -315,5 +333,32 @@ impl FavouritesPage {
                 playback.shuffle_all(&starred.songs, cx);
             });
         }
+    }
+}
+
+impl SongList for FavouritesPage {
+    fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    fn selection_mut(&mut self) -> &mut Selection {
+        &mut self.selection
+    }
+
+    fn row_count(&self, _: &App) -> usize {
+        self.songs().len()
+    }
+
+    fn row_song<'a>(&'a self, row: usize, _: &'a App) -> Option<(&'a Arc<Song>, usize)> {
+        Some((self.songs().get(row)?, 0))
+    }
+
+    fn reveal(&self, row: usize) {
+        let before = self.rows.len() - self.songs().len();
+        self.list.scroll_to_reveal_item(before + row);
+    }
+
+    fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        self.play(row, cx);
     }
 }

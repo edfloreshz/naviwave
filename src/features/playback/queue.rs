@@ -1,8 +1,11 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::subsonic::Song;
+use crate::subsonic::{Song, relocate};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Repeat {
@@ -120,19 +123,21 @@ impl Queue {
         }
     }
 
-    pub fn remove(&mut self, id: u64) {
-        if self.current != Some(id) {
-            self.entries.retain(|entry| entry.id != id);
-        }
+    pub fn remove(&mut self, ids: &[u64]) {
+        let ids: HashSet<u64> = ids.iter().copied().collect();
+        let current = self.current;
+        self.entries
+            .retain(|entry| current == Some(entry.id) || !ids.contains(&entry.id));
     }
 
-    pub fn move_to(&mut self, id: u64, index: usize) {
-        if let Some(from) = self.index_of(id)
-            && index < self.entries.len()
-        {
-            let entry = self.entries.remove(from);
-            self.entries.insert(index, entry);
-        }
+    pub fn move_to(&mut self, ids: &[u64], index: usize) {
+        let ids: HashSet<u64> = ids.iter().copied().collect();
+        let entries = self.entries.iter().enumerate();
+        let from: Vec<usize> = entries
+            .filter(|(_, entry)| ids.contains(&entry.id))
+            .map(|(index, _)| index)
+            .collect();
+        relocate(&mut self.entries, &from, index);
     }
 
     pub fn clear_upcoming(&mut self) {

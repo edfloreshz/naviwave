@@ -6,7 +6,7 @@ use opensubsonic::{
     data::{Playlist as Listed, PlaylistWithSongs},
 };
 
-use super::{Playlist, PlaylistChange, Song, Subsonic, request, spawn};
+use super::{Playlist, PlaylistChange, Song, Subsonic, relocate, request, spawn};
 use opensubsonic::UpdatePlaylistOptions;
 
 const SONGS_PER_REQUEST: usize = 100;
@@ -75,16 +75,20 @@ impl Subsonic {
                     request(client.update_playlist(&id, &options.name(name))).await?;
                 }
                 PlaylistChange::Add(songs) => add(&client, &id, &ids(&songs)).await?,
-                PlaylistChange::Remove(index) => {
+                PlaylistChange::Remove(mut removed) => {
                     check(&client, &id, known.as_deref()).await?;
-                    let options = options.remove_index(index as i32);
-                    request(client.update_playlist(&id, &options)).await?;
+                    removed.sort_unstable_by(|a, b| b.cmp(a));
+                    for removed in removed.chunks(SONGS_PER_REQUEST) {
+                        let removed = removed.iter().map(|index| *index as i32);
+                        let options = UpdatePlaylistOptions::new().remove_indexes(removed);
+                        request(client.update_playlist(&id, &options)).await?;
+                    }
                 }
                 PlaylistChange::Move { from, to } => {
                     let mut songs = check(&client, &id, known.as_deref()).await?;
-                    ensure!(from < songs.len() && to < songs.len(), "that song is gone");
-                    let song = songs.remove(from);
-                    songs.insert(to, song);
+                    let last = from.iter().copied().max().unwrap_or(to).max(to);
+                    ensure!(last < songs.len(), "that song is gone");
+                    relocate(&mut songs, &from, to);
                     let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
                     request(client.create_playlist(Some(&id), None, &songs)).await?;
                 }

@@ -10,6 +10,7 @@ use super::{
     covers::{Covers, cover},
     playback::Playback,
     playlists::{add_missing, name_new},
+    selection::Picked,
 };
 use crate::{
     subsonic::{Album, Artist, Song},
@@ -18,11 +19,12 @@ use crate::{
 
 const ALBUM_COVER: Pixels = px(88.);
 const ROW_WIDTH: Pixels = px(230.);
+const NAMED: usize = 3;
 const POINTER_GAP: Pixels = px(12.);
 
 #[derive(Clone)]
 pub enum Music {
-    Song(Arc<Song>),
+    Songs(Picked),
     Album(Album),
     Artist(Artist),
 }
@@ -51,7 +53,15 @@ impl Preview {
         let playback = playback.read(cx);
         let tall = matches!(music, Music::Album(_));
         let (cover, title, detail) = match music {
-            Music::Song(song) => (song.cover.clone(), song.title.clone(), song.artist.clone()),
+            Music::Songs(picked) => match picked.songs(cx) {
+                [song] => (song.cover.clone(), song.title.clone(), song.artist.clone()),
+                songs => {
+                    let cover = songs.iter().find_map(|song| song.cover.clone());
+                    let titles = songs.iter().take(NAMED).map(|song| song.title.as_str());
+                    let titles = titles.collect::<Vec<_>>().join(", ");
+                    (cover, format!("{} songs", songs.len()), titles)
+                }
+            },
             Music::Album(album) => (album.cover, album.name, album.artist),
             Music::Artist(artist) => {
                 let summary = playback.catalog().read(cx).artist(&artist.id);
@@ -122,7 +132,7 @@ impl Music {
     fn songs(&self, playback: &Entity<Playback>, cx: &App) -> Vec<Arc<Song>> {
         let catalog = playback.read(cx).catalog().read(cx);
         match self {
-            Self::Song(song) => vec![song.clone()],
+            Self::Songs(picked) => picked.songs(cx).to_vec(),
             Self::Album(album) => catalog.album_songs(&album.id).unwrap_or_default(),
             Self::Artist(artist) => catalog.artist_songs(artist),
         }

@@ -22,6 +22,7 @@ use crate::{
         menus::song_menu,
         playback::{Playback, song_row},
         playlists::add_button,
+        selection::{Selection, SongList},
     },
     subsonic::{Album, Favourite, Song, Subsonic},
     ui::{MARGIN, clock, message},
@@ -38,6 +39,7 @@ pub struct AlbumPage {
     shown: Vec<Arc<Song>>,
     error: Option<SharedString>,
     scroll: UniformListScrollHandle,
+    selection: Selection,
 }
 
 impl EventEmitter<OpenArtist> for AlbumPage {}
@@ -62,6 +64,7 @@ impl AlbumPage {
             shown: Vec::new(),
             error: None,
             scroll: UniformListScrollHandle::new(),
+            selection: Selection::default(),
         };
         this.load(cx);
         this
@@ -259,12 +262,39 @@ impl AlbumPage {
                     .child(number);
                 let detail = (song.artist != self.album.artist)
                     .then(|| artist_links(&song.artist, &song.artists, &open_artist));
-                let row = song_row(index, song, number, detail, &self.playback, cx);
-                draggable(row, Music::Song(song.clone()), &self.playback)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(Some(index), cx)))
-                    .context_menu(song_menu(song.clone(), self.playback.clone(), None))
+                let selected = self.is_selected(index, cx);
+                let row = song_row(index, song, number, detail, selected, &self.playback, cx);
+                draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback)
+                    .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
+                    .context_menu(song_menu(index, cx.entity(), self.playback.clone(), None))
                     .into_any_element()
             })
             .collect()
+    }
+}
+
+impl SongList for AlbumPage {
+    fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    fn selection_mut(&mut self) -> &mut Selection {
+        &mut self.selection
+    }
+
+    fn row_count(&self, _: &App) -> usize {
+        self.shown.len()
+    }
+
+    fn row_song<'a>(&'a self, row: usize, _: &'a App) -> Option<(&'a Arc<Song>, usize)> {
+        Some((self.shown.get(row)?, 0))
+    }
+
+    fn reveal(&self, row: usize) {
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+    }
+
+    fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        self.play(Some(row), cx);
     }
 }

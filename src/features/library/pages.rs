@@ -14,6 +14,7 @@ use crate::features::{
     genres::GenresPage,
     playlists::PlaylistPage,
     search::SearchPage,
+    selection::{Command, SongList as _},
     songs::SongsPage,
 };
 use crate::subsonic::AlbumOrder;
@@ -154,6 +155,17 @@ impl Page {
             Self::Genres(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Favourites(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+        }
+    }
+
+    pub fn command(&self, command: Command, cx: &mut App) -> bool {
+        match self {
+            Self::Artists(_) | Self::Albums(_) | Self::Genres(_) => false,
+            Self::Album(page) => page.update(cx, |page, cx| page.command(command, cx)),
+            Self::Search(page) => page.update(cx, |page, cx| page.command(command, cx)),
+            Self::Songs(page) => page.update(cx, |page, cx| page.command(command, cx)),
+            Self::Favourites(page) => page.update(cx, |page, cx| page.command(command, cx)),
+            Self::Playlist(page) => page.update(cx, |page, cx| page.command(command, cx)),
         }
     }
 

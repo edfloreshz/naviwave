@@ -71,11 +71,20 @@ impl Favourites {
 
     pub fn toggle(&mut self, item: &Favourite, cx: &mut Context<Self>) {
         let starred = !self.contains(item);
-        self.starred.get_or_insert_default().set(item, starred);
-        self.waiting.push(Change {
-            item: item.clone(),
-            starred,
-        });
+        self.set(std::slice::from_ref(item), starred, cx);
+    }
+
+    pub fn set(&mut self, items: &[Favourite], starred: bool, cx: &mut Context<Self>) {
+        for item in items {
+            if self.contains(item) == starred {
+                continue;
+            }
+            self.starred.get_or_insert_default().set(item, starred);
+            self.waiting.push(Change {
+                item: item.clone(),
+                starred,
+            });
+        }
         self.changes += 1;
         self.save();
         self.send(cx);

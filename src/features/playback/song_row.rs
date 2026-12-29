@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
     },
     prelude::FluentBuilder as _,
@@ -50,6 +50,7 @@ pub fn song_row(
     song: &Arc<Song>,
     lead: Div,
     detail: Option<Div>,
+    selected: bool,
     playback: &Entity<Playback>,
     cx: &mut App,
 ) -> Stateful<Div> {
@@ -77,14 +78,25 @@ pub fn song_row(
         .h(px(44.))
         .px(MARGIN)
         .gap_4()
-        .cursor_pointer()
-        .hover(move |row| row.bg(hover))
-        .when(active, |row| {
-            row.bg(cx.theme().list_active)
-                .font_weight(FontWeight::SEMIBOLD)
+        .aria_selected(selected)
+        .map(|row| match selected {
+            true => row.bg(cx.theme().list_active),
+            false => row.hover(move |row| row.bg(hover)),
         })
+        .when(active, |row| row.font_weight(FontWeight::SEMIBOLD))
         .child(lead)
-        .child(div().flex_1().truncate().child(song.title.clone()))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .when(active, |title| {
+                    title.child(Icon::new(IconName::Volume2).small().flex_none())
+                })
+                .child(div().min_w_0().truncate().child(song.title.clone())),
+        )
         .when_some(detail, |row, detail| {
             row.child(detail.flex_1().text_color(muted))
         })

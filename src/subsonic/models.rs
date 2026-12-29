@@ -64,8 +64,8 @@ pub struct Playlist {
 pub enum PlaylistChange {
     Rename(String),
     Add(Vec<Arc<Song>>),
-    Remove(usize),
-    Move { from: usize, to: usize },
+    Remove(Vec<usize>),
+    Move { from: Vec<usize>, to: usize },
     Delete,
 }
 
@@ -74,11 +74,33 @@ impl PlaylistChange {
         match self {
             Self::Rename(_) => "rename the playlist",
             Self::Add(_) => "add to the playlist",
-            Self::Remove(_) => "remove the song from the playlist",
+            Self::Remove(_) => "remove from the playlist",
             Self::Move { .. } => "reorder the playlist",
             Self::Delete => "delete the playlist",
         }
     }
+}
+
+pub fn relocate<T>(items: &mut Vec<T>, moved: &[usize], to: usize) {
+    let moved: HashSet<usize> = moved.iter().copied().collect();
+    let Some(first) = moved.iter().min().copied() else {
+        return;
+    };
+    if to >= items.len() || moved.contains(&to) || moved.iter().any(|from| *from >= items.len()) {
+        return;
+    }
+    let before = (0..to).filter(|index| !moved.contains(index)).count();
+    let place = before + usize::from(first < to);
+    let (mut taken, mut rest) = (Vec::new(), Vec::new());
+    for (index, item) in items.drain(..).enumerate() {
+        if moved.contains(&index) {
+            taken.push(item);
+        } else {
+            rest.push(item);
+        }
+    }
+    rest.splice(place..place, taken);
+    *items = rest;
 }
 
 impl Playlist {
@@ -102,13 +124,12 @@ impl Playlist {
         };
         match change {
             PlaylistChange::Add(added) => songs.extend(added),
-            PlaylistChange::Remove(index) if index < songs.len() => {
-                songs.remove(index);
+            PlaylistChange::Remove(removed) => {
+                let removed: HashSet<usize> = removed.into_iter().collect();
+                let mut places = 0..;
+                songs.retain(|_| places.next().is_none_or(|place| !removed.contains(&place)));
             }
-            PlaylistChange::Move { from, to } if from.max(to) < songs.len() => {
-                let song = songs.remove(from);
-                songs.insert(to, song);
-            }
+            PlaylistChange::Move { from, to } => relocate(songs, &from, to),
             _ => {}
         }
         self.count = songs.len();

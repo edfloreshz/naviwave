@@ -40,12 +40,20 @@ actions!(
         ToggleMute,
         ToggleShuffle,
         ToggleFavourite,
+        PlaySelected,
     ]
 );
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = naviui, no_json)]
 pub struct Show(pub Section);
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = naviui, no_json)]
+pub struct SelectSong {
+    pub down: bool,
+    pub extend: bool,
+}
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = naviui, no_json)]
@@ -63,6 +71,14 @@ pub fn init(cx: &mut App) {
     bind("alt-secondary-u", ToggleQueue, library, cx);
     bind("alt-secondary-l", ToggleLyrics, library, cx);
     bind("space", TogglePlayback, Some(LIBRARY_NOT_TYPING), cx);
+    for (key, down) in [("up", false), ("down", true)] {
+        for (keys, extend) in [(key.to_owned(), false), (format!("shift-{key}"), true)] {
+            let select = SelectSong { down, extend };
+            bind(&keys, select, Some(LIBRARY_NOT_TYPING), cx);
+        }
+    }
+    bind("enter", PlaySelected, Some(LIBRARY_NOT_TYPING), cx);
+    bind("secondary-a", SelectAll, Some(LIBRARY_NOT_TYPING), cx);
     bind("secondary-right", NextSong, library, cx);
     bind("secondary-left", PreviousSong, library, cx);
     bind("alt-secondary-right", SkipForward, library, cx);

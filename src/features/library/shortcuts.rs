@@ -1,15 +1,16 @@
-use gpui_kit::*;
+use gpui_kit::{component::input::SelectAll, *};
 
 use super::Library;
 use crate::{
     features::{
         playback::{Panel, Playback},
         playlists::name_new,
+        selection::{Command, SongList as _},
     },
     menu::{
-        self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PreviousSong, Search,
-        SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite, ToggleLyrics, ToggleMute,
-        TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
+        self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PlaySelected, PreviousSong,
+        Search, SelectSong, SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite,
+        ToggleLyrics, ToggleMute, TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
     },
 };
 
@@ -38,6 +39,18 @@ impl Library {
                     filter.focus(window, cx);
                     filter.select_all(window, cx);
                 });
+            }))
+            .on_action(
+                cx.listener(|this, SelectSong { down, extend }, window, cx| {
+                    let (down, extend) = (*down, *extend);
+                    this.command(Command::Step { down, extend }, window, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
+                this.command(Command::All, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PlaySelected, window, cx| {
+                this.command(Command::Play, window, cx);
             }))
             .on_action(self.playback(|playback, SetRepeat(repeat), _, cx| {
                 playback.set_repeat(*repeat, cx);
@@ -70,6 +83,18 @@ impl Library {
             .on_action(self.playback(|playback, _: &ToggleFavourite, _, cx| {
                 playback.toggle_favourite(cx);
             }))
+    }
+
+    fn command(&self, command: Command, window: &Window, cx: &mut Context<Self>) {
+        let done = if self.playback.read(cx).is_queue_focused(window) {
+            self.playback
+                .update(cx, |playback, cx| playback.command(command, cx))
+        } else {
+            self.focus.is_focused(window) && self.current().page.command(command, cx)
+        };
+        if !done {
+            cx.propagate();
+        }
     }
 
     pub fn update_menu(&mut self, cx: &mut Context<Self>) {

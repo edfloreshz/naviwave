@@ -13,21 +13,31 @@ use super::{
     artists::OpenArtist,
     playback::{GoToAlbum, Playback},
     playlists::{add_items, confirm_delete, rename},
+    selection::SongList,
 };
 use crate::subsonic::{Album, Artist, Favourite, Song};
 
 pub type Removal = (&'static str, Rc<dyn Fn(&mut App)>);
 
-pub fn song_menu(
-    song: Arc<Song>,
+pub fn song_menu<L: SongList>(
+    row: usize,
+    list: Entity<L>,
     playback: Entity<Playback>,
     removal: Option<Removal>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
     move |menu, window, cx| {
-        let songs = vec![song.clone()];
+        let songs = list.update(cx, |list, cx| {
+            list.select_for_menu(row, cx);
+            list.target_songs(row, cx)
+        });
+        let stars = songs.iter().cloned().map(Favourite::Song).collect();
+        let single = match songs.as_slice() {
+            [song] => Some(song.clone()),
+            _ => None,
+        };
         let menu = queue_items(menu, &songs, &playback);
         let menu = add_submenu(menu, songs, &playback, window, cx).separator();
-        let menu = match song.album_id.clone() {
+        let menu = match single.as_ref().and_then(|song| song.album_id.clone()) {
             Some(album) => {
                 let playback = playback.clone();
                 menu.item(
@@ -40,8 +50,11 @@ pub fn song_menu(
             }
             None => menu,
         };
-        let menu = artist_items(menu, &song.artists, &playback).separator();
-        let menu = star_item(menu, Favourite::Song(song.clone()), &playback, cx);
+        let menu = match &single {
+            Some(song) => artist_items(menu, &song.artists, &playback).separator(),
+            None => menu,
+        };
+        let menu = star_item(menu, stars, &playback, cx);
         match removal.clone() {
             Some((label, remove)) => menu.separator().item(
                 PopupMenuItem::new(label)
@@ -64,7 +77,7 @@ pub fn album_menu(
         let menu = queue_items(menu, &songs, &playback);
         let menu = add_submenu(menu, songs, &playback, window, cx).separator();
         let menu = artist_items(menu, &album.artists, &playback).separator();
-        star_item(menu, Favourite::Album(album.clone()), &playback, cx)
+        star_item(menu, vec![Favourite::Album(album.clone())], &playback, cx)
     }
 }
 
@@ -194,9 +207,15 @@ fn artist_items(menu: PopupMenu, artists: &[Artist], playback: &Entity<Playback>
     })
 }
 
-fn star_item(menu: PopupMenu, item: Favourite, playback: &Entity<Playback>, cx: &App) -> PopupMenu {
+fn star_item(
+    menu: PopupMenu,
+    items: Vec<Favourite>,
+    playback: &Entity<Playback>,
+    cx: &App,
+) -> PopupMenu {
     let favourites = playback.read(cx).favourites().clone();
-    let (icon, label) = if favourites.read(cx).contains(&item) {
+    let starred = items.iter().all(|item| favourites.read(cx).contains(item));
+    let (icon, label) = if starred {
         (IconName::StarOff, "Remove from favourites")
     } else {
         (IconName::Star, "Add to favourites")
@@ -205,7 +224,7 @@ fn star_item(menu: PopupMenu, item: Favourite, playback: &Entity<Playback>, cx: 
         PopupMenuItem::new(label)
             .icon(icon)
             .on_click(move |_, _, cx| {
-                favourites.update(cx, |favourites, cx| favourites.toggle(&item, cx));
+                favourites.update(cx, |favourites, cx| favourites.set(&items, !starred, cx));
             }),
     )
 }

@@ -44,25 +44,31 @@ impl Library {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .items_baseline()
-                    .gap_3()
                     .child(
                         div()
                             .id("page-title")
-                            .min_w_0()
+                            .max_w_full()
+                            .self_start()
                             .truncate()
-                            .text_xl()
+                            .text_lg()
+                            .line_height(px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title)
                             .tooltip(move |window, cx| {
                                 Tooltip::new(full_title.clone()).build(window, cx)
                             }),
                     )
-                    .children(
-                        details.map(|details| div().flex_none().text_color(muted).child(details)),
-                    ),
+                    .children(details.map(|details| {
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .line_height(px(16.))
+                            .text_color(muted)
+                            .child(details)
+                    })),
             )
             .children(beside)
             .children(actions);

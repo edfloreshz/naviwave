@@ -18,7 +18,7 @@ use super::{
     playback::{GoToAlbum, Playback, PlaysReported, QUEUE_WIDTH, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
-    settings::{Settings, SettingsEvent, SettingsPage},
+    settings::{Settings, SettingsEvent, SettingsView, SettingsWindow},
     songs::SongsPage,
     sorting::{Order, OrderChanged, Orders},
 };
@@ -54,12 +54,13 @@ pub struct Library {
     search: Entity<InputState>,
     orders: Orders,
     settings: Settings,
+    settings_window: SettingsWindow,
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 8],
+    _subscriptions: [Subscription; 9],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -143,6 +144,7 @@ impl Library {
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
+            cx.on_release(|this, cx| this.settings_window.close(cx)),
         ];
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -168,6 +170,7 @@ impl Library {
             search,
             orders: config.orders,
             settings,
+            settings_window: SettingsWindow::default(),
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
@@ -215,7 +218,6 @@ impl Library {
                 Section::Artists => self.artists_page(window, cx),
                 Section::Songs => self.songs_page(window, cx),
                 Section::Favourites => self.favourites_page(window, cx),
-                Section::Settings => self.settings_page(window, cx),
             };
         }
         self.stack.clear();
@@ -306,9 +308,9 @@ impl Library {
         OpenPage::new(Page::Favourites(page), subscriptions, window, cx)
     }
 
-    fn settings_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
-        let page = cx.new(|cx| {
-            SettingsPage::new(
+    fn open_settings(&mut self, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| {
+            SettingsView::new(
                 self.settings,
                 self.account.clone(),
                 self.catalog.clone(),
@@ -316,7 +318,13 @@ impl Library {
                 cx,
             )
         });
-        let subscription = cx.subscribe(&page, |this, _, event, cx| match event {
+        if !self
+            .settings_window
+            .show(&view, |this: &mut Self| &mut this.settings_window, cx)
+        {
+            return;
+        }
+        cx.subscribe(&view, |this, _, event, cx| match event {
             SettingsEvent::Changed(settings) => {
                 this.settings = *settings;
                 this.playback.update(cx, |playback, cx| {
@@ -325,8 +333,8 @@ impl Library {
                 cx.emit(LibraryEvent::Settings(*settings));
             }
             SettingsEvent::SignOut => this.sign_out(cx),
-        });
-        OpenPage::new(Page::Settings(page), vec![subscription], window, cx)
+        })
+        .detach();
     }
 
     fn open_artist(&mut self, artist: Artist, window: &mut Window, cx: &mut Context<Self>) {

@@ -13,7 +13,6 @@ use crate::features::{
     favourites::FavouritesPage,
     playlists::PlaylistPage,
     search::SearchPage,
-    settings::SettingsPage,
     songs::SongsPage,
 };
 use crate::subsonic::AlbumOrder;
@@ -27,7 +26,6 @@ pub enum Page {
     Songs(Entity<SongsPage>),
     Favourites(Entity<FavouritesPage>),
     Playlist(Entity<PlaylistPage>),
-    Settings(Entity<SettingsPage>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,7 +34,6 @@ pub enum Section {
     Artists,
     Songs,
     Favourites,
-    Settings,
 }
 
 impl Default for Section {
@@ -52,7 +49,6 @@ impl Section {
             Self::Artists => "Artists",
             Self::Songs => "Songs",
             Self::Favourites => "Favourites",
-            Self::Settings => "Settings",
         }
     }
 }
@@ -107,7 +103,6 @@ impl Page {
             Self::Songs(page) => page.entity_id(),
             Self::Favourites(page) => page.entity_id(),
             Self::Playlist(page) => page.entity_id(),
-            Self::Settings(page) => page.entity_id(),
         }
     }
 
@@ -120,7 +115,6 @@ impl Page {
             Self::Songs(_) => Section::Songs.title().into(),
             Self::Favourites(_) => Section::Favourites.title().into(),
             Self::Playlist(page) => page.read(cx).title(cx),
-            Self::Settings(_) => Section::Settings.title().into(),
         }
     }
 
@@ -133,7 +127,7 @@ impl Page {
 
     pub fn actions(&self, cx: &mut App) -> Vec<AnyElement> {
         match self {
-            Self::Search(_) | Self::Settings(_) => Vec::new(),
+            Self::Search(_) => Vec::new(),
             Self::Artists(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Albums(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.actions(cx)),
@@ -141,10 +135,6 @@ impl Page {
             Self::Favourites(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.actions(cx)),
         }
-    }
-
-    pub fn can_filter(&self) -> bool {
-        !matches!(self, Self::Settings(_))
     }
 
     pub fn filter(&self, filter: Filter, cx: &mut App) {
@@ -156,7 +146,6 @@ impl Page {
             Self::Songs(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Favourites(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
-            Self::Settings(_) => {}
         }
     }
 
@@ -169,7 +158,6 @@ impl Page {
             Self::Songs(page) => page.update(cx, |page, cx| page.view(cx)),
             Self::Favourites(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.view(cx)),
-            Self::Settings(page) => page.update(cx, |page, cx| page.view(cx)),
         }
     }
 }

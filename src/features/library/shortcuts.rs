@@ -4,9 +4,9 @@ use super::Library;
 use crate::{
     features::{playback::Playback, playlists::name_new},
     menu::{
-        self, Back, FilterPage, NewPlaylist, NextSong, PreviousSong, Search, SetRepeat, Show,
-        SkipBackward, SkipForward, ToggleFavourite, TogglePlayback, ToggleQueue, ToggleShuffle,
-        VolumeDown, VolumeUp,
+        self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PreviousSong, Search,
+        SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite, TogglePlayback, ToggleQueue,
+        ToggleShuffle, VolumeDown, VolumeUp,
     },
 };
 
@@ -19,6 +19,7 @@ impl Library {
             .on_action(cx.listener(|this, Show(section), window, cx| {
                 this.show(*section, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &NewPlaylist, window, cx| {
                 name_new(&this.playlists, Vec::new(), window, cx);
@@ -30,13 +31,10 @@ impl Library {
                 });
             }))
             .on_action(cx.listener(|this, _: &FilterPage, window, cx| {
-                let open = this.current();
-                if open.page.can_filter() {
-                    open.filter.clone().update(cx, |filter, cx| {
-                        filter.focus(window, cx);
-                        filter.select_all(window, cx);
-                    });
-                }
+                this.current().filter.clone().update(cx, |filter, cx| {
+                    filter.focus(window, cx);
+                    filter.select_all(window, cx);
+                });
             }))
             .on_action(self.playback(|playback, SetRepeat(repeat), _, cx| {
                 playback.set_repeat(*repeat, cx);

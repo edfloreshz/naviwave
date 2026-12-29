@@ -1,4 +1,6 @@
-mod page;
+mod panes;
+mod style;
+mod window;
 
 use gpui_kit::{
     component::{Theme, ThemeMode},
@@ -8,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::library::Section;
 
-pub use page::{SettingsEvent, SettingsPage};
+pub use window::{SettingsEvent, SettingsView, SettingsWindow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Appearance {
@@ -48,6 +50,11 @@ impl Appearance {
     }
 
     pub fn apply(self, window: &mut Window, cx: &mut App) {
+        cx.set_window_appearance(match self {
+            Self::System => None,
+            Self::Light => Some(WindowAppearance::Light),
+            Self::Dark => Some(WindowAppearance::Dark),
+        });
         match self {
             Self::System => Theme::sync_system_appearance(Some(window), cx),
             Self::Light => Theme::change(ThemeMode::Light, Some(window), cx),

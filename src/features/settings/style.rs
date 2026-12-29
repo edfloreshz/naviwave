@@ -25,7 +25,7 @@ pub fn palette(cx: &App) -> Palette {
         Palette {
             window: color(0x1e1e1e),
             sidebar: color(0x363638),
-            hover: color(0x424245),
+            hover: white().opacity(0.08),
             card: color(0x282829),
             button: color(0x3d3d3f),
             pressed: color(0x4c4c4f),
@@ -37,7 +37,7 @@ pub fn palette(cx: &App) -> Palette {
         Palette {
             window: color(0xf5f5f7),
             sidebar: color(0xe6e6e9),
-            hover: color(0xdadade),
+            hover: black().opacity(0.06),
             card: color(0xffffff),
             button: color(0xebebed),
             pressed: color(0xdcdcdf),

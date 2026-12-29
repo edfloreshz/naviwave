@@ -5,7 +5,10 @@ mod shortcuts;
 mod sidebar;
 
 use gpui_kit::{
-    component::input::{InputEvent, InputState},
+    component::{
+        ActiveTheme as _,
+        input::{InputEvent, InputState},
+    },
     *,
 };
 
@@ -492,6 +495,7 @@ impl Render for Library {
             .playback
             .update(cx, |playback, cx| playback.side_panel(window, cx));
         let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
+        let background = cx.theme().background;
         self.with_shortcuts(div(), cx)
             .flex()
             .flex_col()
@@ -510,12 +514,13 @@ impl Render for Library {
                             .flex_1()
                             .min_w_0()
                             .h_full()
+                            .bg(background)
                             .child(self.header(width, cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )
-                    .children(panel),
+                    .children(panel.map(|panel| panel.bg(background))),
             )
-            .child(bar)
+            .child(bar.bg(background))
     }
 }
 

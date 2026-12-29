@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     features::{dragging::DropTarget, menus::playlist_menu, playlists::name_new},
+    glass,
     subsonic::AlbumOrder,
     titlebar::{HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
 };
@@ -128,11 +129,19 @@ impl Library {
                     .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
             );
 
+        let search = Input::new(&self.search)
+            .prefix(
+                Icon::new(IconName::Search)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .cleanable(true);
+        let color = glass::tint(cx.theme().sidebar, window);
         let buttons = (REPLACES_TITLEBAR && !window.is_fullscreen()).then(|| {
             let space = div()
                 .flex_none()
                 .h(HEADER_HEIGHT - SEARCH_GAP)
-                .bg(cx.theme().sidebar)
+                .bg(color)
                 .border_r_1()
                 .border_color(cx.theme().sidebar_border);
             window_handle("window-buttons", space)
@@ -140,15 +149,8 @@ impl Library {
         let sidebar = Sidebar::new("sidebar")
             .collapsible(SidebarCollapsible::None)
             .w(SIDEBAR_WIDTH)
-            .header(
-                Input::new(&self.search)
-                    .prefix(
-                        Icon::new(IconName::Search)
-                            .small()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .cleanable(true),
-            )
+            .bg(color)
+            .header(glass::field(search, cx))
             .child(SidebarGroup::new("Library").child(items))
             .child(playlists)
             .footer(account);

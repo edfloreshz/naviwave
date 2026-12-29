@@ -4547,6 +4547,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "keyring",
+ "objc2-app-kit 0.3.2",
  "opensubsonic",
  "reqwest 0.13.6",
  "rtrb",

@@ -3,6 +3,7 @@ use gpui_kit::{
         ActiveTheme as _,
         button::{Button, ButtonVariants as _},
     },
+    prelude::FluentBuilder as _,
     *,
 };
 
@@ -245,7 +246,9 @@ impl Render for Shell {
         div()
             .relative()
             .size_full()
-            .bg(cx.theme().background)
+            .when(!matches!(self.screen, Screen::Library(..)), |shell| {
+                shell.bg(cx.theme().background)
+            })
             .text_color(cx.theme().foreground)
             .text_sm()
             .children(handle)

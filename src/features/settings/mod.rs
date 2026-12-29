@@ -12,6 +12,8 @@ use super::library::Section;
 
 pub use window::{SettingsEvent, SettingsView, SettingsWindow};
 
+const HIGHLIGHT: f32 = 0.12;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Appearance {
     #[default]
@@ -60,5 +62,8 @@ impl Appearance {
             Self::Light => Theme::change(ThemeMode::Light, Some(window), cx),
             Self::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
         }
+        Theme::update(cx, |theme| {
+            theme.colors.sidebar_accent = theme.colors.foreground.opacity(HIGHLIGHT);
+        });
     }
 }

@@ -20,6 +20,7 @@ use crate::{
         catalog::{Catalog, Filter},
         covers::Covers,
     },
+    glass,
     menu::{self, Search},
     titlebar::{self, HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
 };
@@ -117,11 +118,13 @@ impl SettingsWindow {
             app_owns_titlebar_drag: REPLACES_TITLEBAR,
             is_resizable: false,
             is_minimizable: false,
+            window_background: glass::background(),
             ..Default::default()
         };
         let view = view.clone();
         let opened = open_window(options, cx, move |window, cx| {
             window.set_window_title("Settings");
+            glass::reveal(window, cx);
             view.update(cx, |view, cx| view.prepare(window, cx));
             view
         });
@@ -272,7 +275,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let top = div().flex_none().h(if REPLACES_TITLEBAR {
             HEADER_HEIGHT
         } else {
@@ -285,7 +288,7 @@ impl SettingsView {
             .flex_none()
             .w(SIDEBAR_WIDTH)
             .h_full()
-            .bg(palette(cx).sidebar)
+            .bg(glass::tint(palette(cx).sidebar, window))
             .child(window_handle("settings-buttons", top))
             .children(self.search.as_ref().map(|search| {
                 let icon = Icon::new(IconName::Search)
@@ -296,7 +299,11 @@ impl SettingsView {
                     .prefix(icon)
                     .small()
                     .cleanable(true);
-                div().flex_none().px(px(10.)).pb(px(10.)).child(search)
+                div()
+                    .flex_none()
+                    .px(px(10.))
+                    .pb(px(10.))
+                    .child(glass::field(search, cx))
             }))
             .child(
                 div()
@@ -337,7 +344,7 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, content) = if self.filter.is_empty() {
             (self.pane.title(), self.pane(self.pane, cx))
         } else {
@@ -365,12 +372,12 @@ impl Render for SettingsView {
             }))
             .flex()
             .size_full()
-            .bg(palette(cx).window)
             .text_color(cx.theme().foreground)
             .text_sm()
-            .child(self.sidebar(cx))
+            .child(self.sidebar(window, cx))
             .child(
                 div()
+                    .bg(palette(cx).window)
                     .flex()
                     .flex_col()
                     .flex_1()

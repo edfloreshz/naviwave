@@ -11,7 +11,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Panel, Playback, queue::Repeat};
+use super::{GoToAlbum, Panel, Playback, queue::Repeat};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
@@ -100,13 +100,23 @@ impl Playback {
                             .w(px(260.))
                             .flex_none()
                             .when_some(song, |row, song| {
-                                row.child(cover)
+                                let album = song.album_id.clone();
+                                let link = |part: Stateful<Div>| {
+                                    part.when_some(album.clone(), |part, album| {
+                                        part.cursor_pointer()
+                                            .hover(|part| part.underline())
+                                            .on_click(cx.listener(move |_, _, _, cx| {
+                                                cx.emit(GoToAlbum(album.clone()))
+                                            }))
+                                    })
+                                };
+                                row.child(link(div().id("current-cover").flex_none().child(cover)))
                                     .child(
                                         div()
                                             .flex_1()
                                             .min_w_0()
                                             .child(
-                                                div()
+                                                link(div().id("current-title"))
                                                     .truncate()
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .child(song.title.clone()),

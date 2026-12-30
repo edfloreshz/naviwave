@@ -11,10 +11,13 @@ use gpui_kit::{
 
 use super::{Library, pages::Page};
 use crate::{
+    features::settings::Layout,
     titlebar::{HEADER_HEIGHT, WindowHandle, window_handle},
     ui::MARGIN,
 };
 
+const THUMBNAIL: Pixels = px(40.);
+const COVER: Pixels = px(180.);
 const FILTER_WIDTH: Pixels = px(200.);
 const SHRINKS_FIRST: f32 = 1e5;
 const ONE_LINE: Pixels = px(680.);
@@ -24,34 +27,24 @@ impl Library {
     pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> WindowHandle {
         let muted = cx.theme().muted_foreground;
         let open = self.current();
-        let title = open.page.title(cx);
-        let details = open.page.details(cx);
         let actions = open.page.actions(cx);
-        let cover = open.page.cover(cx);
-        let credits = open.page.credits(cx).map(|credits| {
-            credits.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        });
-        let details = details.map(|details| {
-            let mut details = div().min_w_0().truncate().child(details);
-            details.style().flex_shrink = Some(SHRINKS_FIRST);
-            details
+        let compact = !self.has_banner();
+        let cover = compact.then(|| open.page.cover(THUMBNAIL, cx)).flatten();
+        let heading = compact.then(|| {
+            let caption = caption(&open.page, cx)
+                .text_xs()
+                .line_height(px(16.))
+                .text_color(muted);
+            div()
+                .flex()
+                .flex_col()
+                .child(title(&open.page, cx).text_lg().line_height(px(22.)))
+                .child(caption)
         });
         let one_line = match cover {
             Some(_) => ONE_LINE_WITH_COVER,
             None => ONE_LINE,
         };
-        let separator =
-            (credits.is_some() && details.is_some()).then(|| div().flex_none().px_1().child("·"));
-        let caption = div()
-            .flex()
-            .min_w_0()
-            .text_xs()
-            .line_height(px(16.))
-            .text_color(muted)
-            .children(credits)
-            .children(separator)
-            .children(details);
-        let full_title = title.clone();
         let filter = Input::new(&open.filter)
             .aria_label("Filter this page")
             .prefix(Icon::new(IconName::ListFilter).small().text_color(muted))
@@ -68,28 +61,7 @@ impl Library {
             .h(HEADER_HEIGHT)
             .children(self.back_button(cx))
             .children(cover)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .id("page-title")
-                            .max_w_full()
-                            .self_start()
-                            .truncate()
-                            .text_lg()
-                            .line_height(px(22.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title)
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(full_title.clone()).build(window, cx)
-                            }),
-                    )
-                    .child(caption),
-            )
+            .child(div().flex_1().min_w_0().children(heading))
             .children(beside)
             .children(actions);
         let header = div()
@@ -100,6 +72,38 @@ impl Library {
             .child(line)
             .children(below);
         window_handle("header", header)
+    }
+
+    fn has_banner(&self) -> bool {
+        self.settings.layout == Layout::Classic && self.current().page.has_cover()
+    }
+
+    pub fn banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.has_banner() {
+            return None;
+        }
+        let page = &self.current().page;
+        let caption = caption(page, cx).text_color(cx.theme().muted_foreground);
+        let text = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(title(page, cx).text_2xl())
+            .child(caption);
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_end()
+                .gap_6()
+                .px(MARGIN)
+                .pt_4()
+                .pb_2()
+                .children(page.cover(COVER, cx))
+                .child(text),
+        )
     }
 
     fn back_button(&self, cx: &mut Context<Self>) -> Option<Button> {
@@ -116,4 +120,36 @@ impl Library {
                 .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
         )
     }
+}
+
+fn title(page: &Page, cx: &App) -> Stateful<Div> {
+    let title = page.title(cx);
+    let full_title = title.clone();
+    div()
+        .id("page-title")
+        .max_w_full()
+        .self_start()
+        .truncate()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title)
+        .tooltip(move |window, cx| Tooltip::new(full_title.clone()).build(window, cx))
+}
+
+fn caption(page: &Page, cx: &mut App) -> Div {
+    let credits = page.credits(cx).map(|credits| {
+        credits.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+    });
+    let details = page.details(cx).map(|details| {
+        let mut details = div().min_w_0().truncate().child(details);
+        details.style().flex_shrink = Some(SHRINKS_FIRST);
+        details
+    });
+    let separator =
+        (credits.is_some() && details.is_some()).then(|| div().flex_none().px_1().child("·"));
+    div()
+        .flex()
+        .min_w_0()
+        .children(credits)
+        .children(separator)
+        .children(details)
 }

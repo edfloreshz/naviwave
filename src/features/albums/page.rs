@@ -124,8 +124,13 @@ impl AlbumPage {
         });
     }
 
-    pub fn cover(&self, cx: &mut App) -> Stateful<Div> {
-        cover_button(&self.covers, self.album.cover.iter().cloned().collect(), cx)
+    pub fn cover(&self, size: Pixels, cx: &mut App) -> Stateful<Div> {
+        cover_button(
+            &self.covers,
+            self.album.cover.iter().cloned().collect(),
+            size,
+            cx,
+        )
     }
 
     pub fn credits(&self, cx: &mut Context<Self>) -> Div {

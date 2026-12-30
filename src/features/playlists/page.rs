@@ -142,7 +142,7 @@ impl PlaylistPage {
             .map_or("Playlist".into(), |playlist| playlist.name.clone().into())
     }
 
-    pub fn cover(&self, cx: &mut App) -> Stateful<Div> {
+    pub fn cover(&self, size: Pixels, cx: &mut App) -> Stateful<Div> {
         let mut found = Vec::new();
         let mut albums = Vec::new();
         for song in self.songs(cx) {
@@ -160,7 +160,7 @@ impl PlaylistPage {
         if found.len() < 4 {
             found.truncate(1);
         }
-        cover_button(&self.covers, found, cx)
+        cover_button(&self.covers, found, size, cx)
     }
 
     pub fn details(&self, cx: &App) -> Option<SharedString> {

@@ -8,14 +8,18 @@ use gpui_kit::{
 
 use super::covers::{Covers, RADIUS, tile};
 
-const THUMBNAIL: Pixels = px(40.);
 const LARGEST: Pixels = px(720.);
 const WINDOW_SHARE: f32 = 0.75;
 const DIM: f32 = 0.7;
 
 type Picture = Option<Arc<RenderImage>>;
 
-pub fn cover_button(covers: &Entity<Covers>, ids: Vec<String>, cx: &mut App) -> Stateful<Div> {
+pub fn cover_button(
+    covers: &Entity<Covers>,
+    ids: Vec<String>,
+    size: Pixels,
+    cx: &mut App,
+) -> Stateful<Div> {
     let pictures = covers.update(cx, |covers, cx| {
         ids.iter().map(|id| covers.get(id, cx)).collect()
     });
@@ -23,7 +27,7 @@ pub fn cover_button(covers: &Entity<Covers>, ids: Vec<String>, cx: &mut App) -> 
     div()
         .id("page-cover")
         .flex_none()
-        .child(artwork(pictures, THUMBNAIL, cx))
+        .child(artwork(pictures, size, cx))
         .when(!ids.is_empty(), |button| {
             button
                 .role(Role::Button)

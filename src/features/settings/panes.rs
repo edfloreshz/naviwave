@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use super::{
-    Appearance, SettingsEvent, SettingsView,
+    Appearance, Layout, SettingsEvent, SettingsView,
     style::{button, group, palette, row},
     window::Pane,
 };
@@ -20,6 +20,7 @@ pub enum Setting {
     Account,
     StartPage,
     Appearance,
+    Layout,
     ReportPlays,
     Music,
     Covers,
@@ -27,10 +28,11 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Account,
         Self::StartPage,
         Self::Appearance,
+        Self::Layout,
         Self::ReportPlays,
         Self::Music,
         Self::Covers,
@@ -40,7 +42,7 @@ impl Setting {
     pub fn pane(self) -> Pane {
         match self {
             Self::Account | Self::StartPage => Pane::General,
-            Self::Appearance => Pane::Appearance,
+            Self::Appearance | Self::Layout => Pane::Appearance,
             Self::ReportPlays => Pane::Playback,
             Self::Music | Self::Covers => Pane::Library,
             Self::Version => Pane::About,
@@ -52,6 +54,9 @@ impl Setting {
             Self::Account => "account sign out log out user username server address",
             Self::StartPage => "open naviui on startup start page launch home",
             Self::Appearance => "appearance theme system light dark mode colour color",
+            Self::Layout => {
+                "album and playlist pages layout design compact classic header title large cover artwork"
+            }
             Self::ReportPlays => {
                 "report plays to the server scrobble play counts recently played most played history"
             }
@@ -70,6 +75,13 @@ impl SettingsView {
             Setting::Account => self.account(cx),
             Setting::StartPage => row("Open naviui on", "", self.start_page(cx), cx),
             Setting::Appearance => self.appearance(cx),
+            Setting::Layout => {
+                let detail = match self.settings.layout {
+                    Layout::Compact => "The cover and title sit in the header bar.",
+                    Layout::Classic => "A large cover and the title sit above the songs.",
+                };
+                row("Album and playlist pages", detail, self.layout(cx), cx)
+            }
             Setting::ReportPlays => self.report_plays(cx),
             Setting::Music => self.music(cx),
             Setting::Covers => self.saved_covers(cx),
@@ -232,6 +244,27 @@ impl SettingsView {
                             .on_click(move |_, _, cx| {
                                 view.update(cx, |view, cx| {
                                     view.change(|settings| settings.start_page = section, cx);
+                                });
+                            }),
+                    )
+                })
+            })
+    }
+
+    fn layout(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity();
+        let chosen = self.settings.layout;
+        button("layout", chosen.name(), cx)
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                Layout::ALL.into_iter().fold(menu, |menu, layout| {
+                    let view = view.clone();
+                    menu.item(
+                        PopupMenuItem::new(layout.name())
+                            .checked(layout == chosen)
+                            .on_click(move |_, _, cx| {
+                                view.update(cx, |view, cx| {
+                                    view.change(|settings| settings.layout = layout, cx);
                                 });
                             }),
                     )

@@ -23,10 +23,18 @@ pub enum Appearance {
     Dark,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Layout {
+    #[default]
+    Compact,
+    Classic,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub appearance: Appearance,
+    pub layout: Layout,
     pub start_page: Section,
     pub report_plays: bool,
 }
@@ -35,8 +43,20 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             appearance: Appearance::default(),
+            layout: Layout::default(),
             start_page: Section::default(),
             report_plays: true,
+        }
+    }
+}
+
+impl Layout {
+    const ALL: [Self; 2] = [Self::Compact, Self::Classic];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Compact => "Compact",
+            Self::Classic => "Classic",
         }
     }
 }

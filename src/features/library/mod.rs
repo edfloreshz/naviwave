@@ -369,6 +369,7 @@ impl Library {
                     playback.report_plays(settings.report_plays, cx);
                 });
                 cx.emit(LibraryEvent::Settings(*settings));
+                cx.notify();
             }
             SettingsEvent::SignOut => this.sign_out(cx),
         })
@@ -522,6 +523,7 @@ impl Render for Library {
                             .h_full()
                             .bg(background)
                             .child(self.header(width, cx))
+                            .children(self.banner(cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )
                     .children(panel.map(|panel| panel.bg(background))),

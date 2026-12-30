@@ -125,10 +125,14 @@ impl Page {
         }
     }
 
-    pub fn cover(&self, cx: &mut App) -> Option<Stateful<Div>> {
+    pub fn has_cover(&self) -> bool {
+        matches!(self, Self::Album(_) | Self::Playlist(_))
+    }
+
+    pub fn cover(&self, size: Pixels, cx: &mut App) -> Option<Stateful<Div>> {
         match self {
-            Self::Album(page) => Some(page.update(cx, |page, cx| page.cover(cx))),
-            Self::Playlist(page) => Some(page.update(cx, |page, cx| page.cover(cx))),
+            Self::Album(page) => Some(page.update(cx, |page, cx| page.cover(size, cx))),
+            Self::Playlist(page) => Some(page.update(cx, |page, cx| page.cover(size, cx))),
             _ => None,
         }
     }

@@ -4,7 +4,10 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
@@ -26,6 +29,7 @@ pub use controls::{confirm_remove_all, download_button, download_item};
 
 const AT_ONCE: usize = 2;
 const RETRY_AFTER: Duration = Duration::from_secs(15);
+const MEASURE_EVERY: Duration = Duration::from_millis(200);
 
 pub struct DownloadFailed(pub SharedString);
 
@@ -54,6 +58,11 @@ impl Kept {
     }
 }
 
+struct Download {
+    percent: Arc<AtomicU32>,
+    task: Task<()>,
+}
+
 pub struct Downloads {
     subsonic: Subsonic,
     catalog: Entity<Catalog>,
@@ -63,7 +72,9 @@ pub struct Downloads {
     wanted: HashSet<String>,
     saved: HashMap<String, u64>,
     failed: HashSet<String>,
-    running: HashMap<String, Task<()>>,
+    running: HashMap<String, Download>,
+    percents: Entity<HashMap<String, u32>>,
+    measuring: Option<Task<()>>,
     attempts: usize,
     stopped: bool,
     waiting: Option<Task<()>>,
@@ -104,6 +115,8 @@ impl Downloads {
             saved,
             failed: HashSet::new(),
             running: HashMap::new(),
+            percents: cx.new(|_| HashMap::new()),
+            measuring: None,
             attempts: 0,
             stopped: false,
             waiting: None,
@@ -165,6 +178,22 @@ impl Downloads {
         }
     }
 
+    pub fn percent(&self, target: &Target, cx: &App) -> f32 {
+        let songs = match target {
+            Target::Songs(songs) => Some(songs),
+            Target::Playlist(id) => self.kept.playlists.get(id),
+        };
+        let Some(songs) = songs.filter(|songs| !songs.is_empty()) else {
+            return 0.;
+        };
+        let percents = self.percents.read(cx);
+        let percent = |song: &Arc<Song>| match self.has(&song.id) {
+            true => 100,
+            false => percents.get(&song.id).copied().unwrap_or_default(),
+        };
+        songs.iter().map(percent).sum::<u32>() as f32 / songs.len() as f32
+    }
+
     pub fn is_removable(&self, target: &Target) -> bool {
         match target {
             Target::Playlist(id) => self.kept.playlists.contains_key(id),
@@ -223,6 +252,7 @@ impl Downloads {
     pub fn forget(&mut self) {
         self.folder = None;
         self.waiting = None;
+        self.measuring = None;
         self.running.clear();
     }
 
@@ -317,9 +347,11 @@ impl Downloads {
                 .collect();
             let subsonic = self.subsonic.clone();
             let id = song.id.clone();
+            let percent = Arc::new(AtomicU32::new(0));
+            let received = percent.clone();
             let task = cx.spawn(async move |this, cx| {
                 save_covers(&subsonic, covers).await;
-                let result = subsonic.download(&song.id, &partial).await;
+                let result = subsonic.download(&song.id, &partial, received).await;
                 this.update(cx, |this, cx| {
                     let result = result.and_then(|size| {
                         fs::rename(&partial, &file)?;
@@ -332,13 +364,45 @@ impl Downloads {
                 })
                 .ok();
             });
-            self.running.insert(id, task);
+            self.running.insert(id, Download { percent, task });
+            self.measure(cx);
         }
     }
 
+    fn measure(&mut self, cx: &mut Context<Self>) {
+        if self.measuring.is_some() {
+            return;
+        }
+        self.measuring = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(MEASURE_EVERY).await;
+                let finished = this.update(cx, |this, cx| {
+                    let running = this.running.iter();
+                    let found: HashMap<_, _> = running
+                        .map(|(id, it)| (id.clone(), it.percent.load(Ordering::Relaxed)))
+                        .collect();
+                    let finished = found.is_empty();
+                    if *this.percents.read(cx) != found {
+                        this.percents.update(cx, |percents, cx| {
+                            *percents = found;
+                            cx.notify();
+                        });
+                    }
+                    if finished && let Some(task) = this.measuring.take() {
+                        task.detach();
+                    }
+                    finished
+                });
+                if finished.unwrap_or(true) {
+                    return;
+                }
+            }
+        }));
+    }
+
     fn finished(&mut self, song: &Song, result: Result<u64>, cx: &mut Context<Self>) {
-        if let Some(task) = self.running.remove(&song.id) {
-            task.detach();
+        if let Some(download) = self.running.remove(&song.id) {
+            download.task.detach();
         }
         match result {
             Ok(size) => {

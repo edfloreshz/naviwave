@@ -6,7 +6,7 @@ mod server;
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, LazyLock},
+    sync::{Arc, LazyLock, atomic::AtomicU32},
     time::Duration,
 };
 
@@ -291,13 +291,18 @@ impl Subsonic {
         })
     }
 
-    pub fn download(&self, song: &str, file: &Path) -> impl Future<Output = Result<u64>> + use<> {
+    pub fn download(
+        &self,
+        song: &str,
+        file: &Path,
+        percent: Arc<AtomicU32>,
+    ) -> impl Future<Output = Result<u64>> + use<> {
         let url = self
             .client
             .stream_url(song, &StreamOptions::new().format("raw"));
         let file = file.to_owned();
         spawn(async move {
-            audio::download(HTTP.clone(), url.map_err(describe)?, &file)
+            audio::download(HTTP.clone(), url.map_err(describe)?, &file, &percent)
                 .await
                 .map_err(lost_connection)
         })

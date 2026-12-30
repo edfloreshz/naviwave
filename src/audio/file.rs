@@ -1,8 +1,12 @@
 use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write as _},
+    mem,
     path::Path,
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
@@ -298,12 +302,21 @@ impl Download {
     }
 }
 
-pub async fn download(client: Client, url: Url, path: &Path) -> Result<u64> {
+struct Unfinished<'a>(&'a Path);
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        fs::remove_file(self.0).ok();
+    }
+}
+
+pub async fn download(client: Client, url: Url, path: &Path, percent: &AtomicU32) -> Result<u64> {
     let mut response = request(&client, &url, 0).await?;
     let length = length_of(&response)?;
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
+    let unfinished = Unfinished(path);
     let mut file = File::create(path)?;
     let mut received = 0;
     while let Some(bytes) = timeout(STALL, response.chunk())
@@ -313,8 +326,11 @@ pub async fn download(client: Client, url: Url, path: &Path) -> Result<u64> {
     {
         file.write_all(&bytes)?;
         received += bytes.len() as u64;
+        let done = (received * 100).checked_div(length).unwrap_or(0).min(100);
+        percent.store(done as u32, Ordering::Relaxed);
     }
     ensure!(received == length, "the file didn't arrive in full");
+    mem::forget(unfinished);
     Ok(length)
 }
 

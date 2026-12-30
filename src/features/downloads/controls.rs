@@ -1,10 +1,11 @@
 use gpui_kit::{
     assets::IconName,
     component::{
-        Disableable as _, WindowExt as _,
+        Disableable as _, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariant, ButtonVariants as _},
         dialog::DialogButtonProps,
         menu::{PopupMenu, PopupMenuItem},
+        progress::Progress as ProgressBar,
     },
     *,
 };
@@ -21,6 +22,7 @@ pub fn download_button(
     let removable = state.is_removable(&target);
     let empty = matches!(&target, Target::Songs(songs) if songs.is_empty());
     let progress = state.progress(&target);
+    let percent = state.percent(&target, cx);
     let title = SharedString::from(format!("Remove the download of “{name}”?"));
     let downloads = downloads.clone();
     let button = Button::new("download").ghost();
@@ -31,11 +33,16 @@ pub fn download_button(
             .disabled(empty),
         Progress::Running { done, total } => button
             .icon(IconName::Download)
-            .label(format!("{done} of {total}"))
+            .child(
+                ProgressBar::new("download-progress")
+                    .value(percent)
+                    .xsmall()
+                    .w(px(40.)),
+            )
             .tooltip(if removable {
-                "Cancel download"
+                format!("Cancel download ({done} of {total} done)")
             } else {
-                "Downloading with a playlist"
+                format!("Downloading with a playlist ({done} of {total} done)")
             }),
         Progress::Saved => button.icon(IconName::CircleCheck).tooltip(if removable {
             "Remove download"

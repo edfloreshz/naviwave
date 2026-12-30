@@ -15,6 +15,7 @@ use super::{Playlists, confirm_delete, rename};
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler, song_credits},
+        artwork::cover_button,
         catalog::Filter,
         covers::{Covers, cover},
         dragging::{Dragged, Music, draggable},
@@ -24,10 +25,9 @@ use crate::{
         sorting::{Order, SortBy, SortOption, sort_button},
     },
     subsonic::{PlaylistChange, Song},
-    ui::{MARGIN, SMALL_COVER, clock, count, message},
+    ui::{SMALL_COVER, clock, count, message},
 };
 
-const COVER: Pixels = px(180.);
 const SORTS: &[SortOption] = &[
     (SortBy::Original, "Playlist order"),
     (SortBy::Title, "Title"),
@@ -142,13 +142,39 @@ impl PlaylistPage {
             .map_or("Playlist".into(), |playlist| playlist.name.clone().into())
     }
 
+    pub fn cover(&self, cx: &mut App) -> Stateful<Div> {
+        let mut found = Vec::new();
+        let mut albums = Vec::new();
+        for song in self.songs(cx) {
+            let album = song.album_id.as_ref().unwrap_or(&song.album);
+            if let Some(id) = &song.cover
+                && !albums.contains(album)
+            {
+                albums.push(album.clone());
+                found.push(id.clone());
+            }
+            if found.len() == 4 {
+                break;
+            }
+        }
+        if found.len() < 4 {
+            found.truncate(1);
+        }
+        cover_button(&self.covers, found, cx)
+    }
+
     pub fn details(&self, cx: &App) -> Option<SharedString> {
         let playlist = self.playlists.read(cx).get(&self.id)?;
-        let songs = match playlist.songs {
-            Some(_) => self.shown.len(),
-            None => playlist.count,
+        let Some(songs) = &playlist.songs else {
+            return Some(count(playlist.count, "song").into());
         };
-        Some(count(songs, "song").into())
+        let shown = self.shown.iter().filter_map(|index| songs.get(*index));
+        let length: Duration = shown.map(|song| song.duration).sum();
+        let songs = count(self.shown.len(), "song");
+        Some(match self.shown.is_empty() {
+            true => songs.into(),
+            false => format!("{songs} · {}", clock(length)).into(),
+        })
     }
 
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
@@ -158,26 +184,6 @@ impl PlaylistPage {
             return page.child(message("This playlist no longer exists.").text_color(muted));
         };
         let songs = playlist.songs.as_deref().unwrap_or_default();
-        let length = (!songs.is_empty())
-            .then(|| clock(songs.iter().map(|song| song.duration).sum::<Duration>()));
-        let page = page.child(
-            div()
-                .flex()
-                .items_end()
-                .gap_6()
-                .px(MARGIN)
-                .py_4()
-                .child(self.artwork(songs, cx))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .children(length.map(|length| div().text_color(muted).child(length))),
-                ),
-        );
         if playlist.songs.is_none() {
             return page.child(match self.playlists.read(cx).error() {
                 Some(error) => message(error).child(
@@ -209,40 +215,11 @@ impl PlaylistPage {
                 .child(
                     uniform_list("songs", self.shown.len(), cx.processor(Self::rows))
                         .size_full()
+                        .pt_2()
                         .track_scroll(&self.scroll),
                 )
                 .vertical_scrollbar(&self.scroll),
         )
-    }
-
-    fn artwork(&self, songs: &[Arc<Song>], cx: &mut App) -> Div {
-        let mut found: Vec<&str> = Vec::new();
-        let mut albums: Vec<&str> = Vec::new();
-        for song in songs {
-            let album = song.album_id.as_deref().unwrap_or(&song.album);
-            if let Some(id) = song.cover.as_deref()
-                && !albums.contains(&album)
-            {
-                albums.push(album);
-                found.push(id);
-            }
-            if found.len() == 4 {
-                break;
-            }
-        }
-        if found.len() < 4 {
-            return cover(&self.covers, found.first().copied(), COVER, cx);
-        }
-        let tiles: Vec<_> = found
-            .into_iter()
-            .map(|id| cover(&self.covers, Some(id), COVER / 2., cx))
-            .collect();
-        div()
-            .flex()
-            .flex_none()
-            .flex_wrap()
-            .size(COVER)
-            .children(tiles)
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

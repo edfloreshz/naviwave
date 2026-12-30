@@ -16,7 +16,9 @@ use crate::{
 };
 
 const FILTER_WIDTH: Pixels = px(200.);
+const SHRINKS_FIRST: f32 = 1e5;
 const ONE_LINE: Pixels = px(680.);
+const ONE_LINE_WITH_COVER: Pixels = px(820.);
 
 impl Library {
     pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> WindowHandle {
@@ -25,12 +27,36 @@ impl Library {
         let title = open.page.title(cx);
         let details = open.page.details(cx);
         let actions = open.page.actions(cx);
+        let cover = open.page.cover(cx);
+        let credits = open.page.credits(cx).map(|credits| {
+            credits.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        });
+        let details = details.map(|details| {
+            let mut details = div().min_w_0().truncate().child(details);
+            details.style().flex_shrink = Some(SHRINKS_FIRST);
+            details
+        });
+        let one_line = match cover {
+            Some(_) => ONE_LINE_WITH_COVER,
+            None => ONE_LINE,
+        };
+        let separator =
+            (credits.is_some() && details.is_some()).then(|| div().flex_none().px_1().child("·"));
+        let caption = div()
+            .flex()
+            .min_w_0()
+            .text_xs()
+            .line_height(px(16.))
+            .text_color(muted)
+            .children(credits)
+            .children(separator)
+            .children(details);
         let full_title = title.clone();
         let filter = Input::new(&open.filter)
             .aria_label("Filter this page")
             .prefix(Icon::new(IconName::ListFilter).small().text_color(muted))
             .cleanable(true);
-        let (beside, below) = if width < ONE_LINE && !actions.is_empty() {
+        let (beside, below) = if width < one_line && !actions.is_empty() {
             (None, Some(div().pb_3().child(filter)))
         } else {
             (Some(div().flex_none().w(FILTER_WIDTH).child(filter)), None)
@@ -41,6 +67,7 @@ impl Library {
             .gap_2()
             .h(HEADER_HEIGHT)
             .children(self.back_button(cx))
+            .children(cover)
             .child(
                 div()
                     .flex()
@@ -61,14 +88,7 @@ impl Library {
                                 Tooltip::new(full_title.clone()).build(window, cx)
                             }),
                     )
-                    .children(details.map(|details| {
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .line_height(px(16.))
-                            .text_color(muted)
-                            .child(details)
-                    })),
+                    .child(caption),
             )
             .children(beside)
             .children(actions);

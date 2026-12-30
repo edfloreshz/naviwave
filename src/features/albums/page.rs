@@ -15,8 +15,9 @@ use gpui_kit::{
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler, artist_links},
+        artwork::cover_button,
         catalog::{Catalog, Filter},
-        covers::{Covers, cover},
+        covers::Covers,
         dragging::{Music, draggable},
         favourites::star_button,
         menus::song_menu,
@@ -25,7 +26,7 @@ use crate::{
         selection::{Selection, SongList},
     },
     subsonic::{Album, Favourite, Song, Subsonic},
-    ui::{MARGIN, clock, count, message},
+    ui::{clock, count, message},
 };
 
 pub struct AlbumPage {
@@ -123,9 +124,22 @@ impl AlbumPage {
         });
     }
 
+    pub fn cover(&self, cx: &mut App) -> Stateful<Div> {
+        cover_button(&self.covers, self.album.cover.iter().cloned().collect(), cx)
+    }
+
+    pub fn credits(&self, cx: &mut Context<Self>) -> Div {
+        artist_links(&self.album.artist, &self.album.artists, &artist_handler(cx))
+    }
+
     pub fn details(&self) -> Option<SharedString> {
-        self.songs.as_ref()?;
-        Some(count(self.shown.len(), "song").into())
+        let mut details: Vec<String> = self.album.year.iter().map(i32::to_string).collect();
+        if self.songs.is_some() {
+            let length: Duration = self.shown.iter().map(|song| song.duration).sum();
+            details.push(count(self.shown.len(), "song"));
+            details.push(clock(length));
+        }
+        (!details.is_empty()).then(|| details.join(" · ").into())
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -172,42 +186,15 @@ impl AlbumPage {
     }
 
     pub fn view(&mut self, cx: &mut Context<Self>) -> Div {
-        let album = self.album.clone();
         let scroll = self.scroll.clone();
         let error = self.error.clone();
-        let songs = self.songs.as_deref().unwrap_or_default();
         let shown = self.shown.len();
-        let length: Duration = songs.iter().map(|song| song.duration).sum();
         let loading = self.songs.is_none();
-        let mut details: Vec<String> = album.year.iter().map(i32::to_string).collect();
-        if !loading {
-            details.push(clock(length));
-        }
         let muted = cx.theme().muted_foreground;
-        let open_artist = artist_handler(cx);
         div()
             .flex()
             .flex_col()
             .size_full()
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap_6()
-                    .px(MARGIN)
-                    .py_4()
-                    .child(cover(&self.covers, album.cover.as_deref(), px(180.), cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(artist_links(&album.artist, &album.artists, &open_artist))
-                            .child(div().text_color(muted).child(details.join(" · "))),
-                    ),
-            )
             .when(loading && error.is_none(), |page| {
                 page.child(message("Loading songs…").text_color(muted))
             })
@@ -236,6 +223,7 @@ impl AlbumPage {
                                 cx.processor(move |this, range, _, cx| this.rows(range, cx)),
                             )
                             .size_full()
+                            .pt_2()
                             .track_scroll(&scroll),
                         )
                         .vertical_scrollbar(&scroll),

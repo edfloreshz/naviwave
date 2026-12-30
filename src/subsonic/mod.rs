@@ -37,7 +37,8 @@ pub const ALBUM_PAGE: usize = 200;
 pub const CONTENTS_VERSION: u32 = 1;
 const CONTENTS_PAGE: usize = 500;
 const PLAYS_PAGE: usize = 100;
-const COVER_SIZE: i32 = 400;
+pub const COVER_SIZE: i32 = 400;
+pub const LARGE_COVER_SIZE: i32 = 1400;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 static COVER_REQUESTS: Semaphore = Semaphore::const_new(6);
@@ -197,12 +198,12 @@ impl Subsonic {
         })
     }
 
-    pub fn cover(&self, id: &str) -> impl Future<Output = Result<Vec<u8>>> + use<> {
+    pub fn cover(&self, id: &str, size: i32) -> impl Future<Output = Result<Vec<u8>>> + use<> {
         let client = self.client.clone();
         let id = id.to_owned();
         spawn(async move {
             let _permit = COVER_REQUESTS.acquire().await?;
-            let bytes = request(client.get_cover_art(&id, Some(COVER_SIZE))).await?;
+            let bytes = request(client.get_cover_art(&id, Some(size))).await?;
             Ok(bytes.to_vec())
         })
     }

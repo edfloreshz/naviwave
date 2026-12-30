@@ -1,5 +1,6 @@
 pub mod albums;
 pub mod artists;
+pub mod artwork;
 pub mod catalog;
 pub mod covers;
 pub mod dragging;

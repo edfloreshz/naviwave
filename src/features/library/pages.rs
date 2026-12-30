@@ -125,6 +125,21 @@ impl Page {
         }
     }
 
+    pub fn cover(&self, cx: &mut App) -> Option<Stateful<Div>> {
+        match self {
+            Self::Album(page) => Some(page.update(cx, |page, cx| page.cover(cx))),
+            Self::Playlist(page) => Some(page.update(cx, |page, cx| page.cover(cx))),
+            _ => None,
+        }
+    }
+
+    pub fn credits(&self, cx: &mut App) -> Option<Div> {
+        match self {
+            Self::Album(page) => Some(page.update(cx, |page, cx| page.credits(cx))),
+            _ => None,
+        }
+    }
+
     pub fn details(&self, cx: &App) -> Option<SharedString> {
         match self {
             Self::Artists(page) => page.read(cx).details(),

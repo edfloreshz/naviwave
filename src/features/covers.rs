@@ -13,7 +13,9 @@ use gpui_kit::{
     *,
 };
 
-use crate::subsonic::{Problem, Subsonic};
+use crate::subsonic::{COVER_SIZE, LARGE_COVER_SIZE, Problem, Subsonic};
+
+pub const RADIUS: Pixels = px(6.);
 
 const LIMIT: usize = 160;
 const RETRY_AFTER: Duration = Duration::from_secs(15);
@@ -57,7 +59,16 @@ impl Covers {
         file.exists().then_some(file)
     }
 
-    fn get(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+    pub fn large(&self, id: &str, cx: &App) -> Task<Result<Arc<RenderImage>>> {
+        let bytes = self.subsonic.cover(id, LARGE_COVER_SIZE);
+        let renderer = cx.svg_renderer();
+        cx.background_spawn(async move {
+            let bytes = bytes.await?;
+            Image::from_bytes(format_of(&bytes), bytes).to_image_data(renderer)
+        })
+    }
+
+    pub fn get(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         self.clock += 1;
         if let Some(cover) = self.covers.get_mut(id) {
             cover.used = self.clock;
@@ -88,7 +99,7 @@ impl Covers {
                 if let Some(image) = saved.and_then(|bytes| decode(bytes).ok()) {
                     return Ok(image);
                 }
-                let bytes = subsonic.cover(&id).await?;
+                let bytes = subsonic.cover(&id, COVER_SIZE).await?;
                 let image = decode(bytes.clone())?;
                 if let Some(file) = file {
                     save(&file, &bytes).ok();
@@ -216,10 +227,18 @@ fn format_of(bytes: &[u8]) -> ImageFormat {
 
 pub fn cover(covers: &Entity<Covers>, id: Option<&str>, size: Pixels, cx: &mut App) -> Div {
     let image = id.and_then(|id| covers.update(cx, |covers, cx| covers.get(id, cx)));
-    div()
+    tile(image, size, Corners::all(RADIUS), cx)
+}
+
+pub fn tile(
+    image: Option<Arc<RenderImage>>,
+    size: Pixels,
+    corners: Corners<Pixels>,
+    cx: &App,
+) -> Div {
+    rounded(div(), corners)
         .flex_none()
         .size(size)
-        .rounded(px(6.))
         .overflow_hidden()
         .bg(cx.theme().muted)
         .flex()
@@ -234,10 +253,17 @@ pub fn cover(covers: &Entity<Covers>, id: Option<&str>, size: Pixels, cx: &mut A
         })
         .when_some(image, |cover, image| {
             cover.child(
-                img(ImageSource::Render(image))
+                rounded(img(ImageSource::Render(image)), corners)
                     .size_full()
-                    .rounded(px(6.))
                     .object_fit(ObjectFit::Cover),
             )
         })
+}
+
+fn rounded<T: Styled>(element: T, corners: Corners<Pixels>) -> T {
+    element
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_bl(corners.bottom_left)
+        .rounded_br(corners.bottom_right)
 }

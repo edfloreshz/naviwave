@@ -16,13 +16,14 @@ use super::{PANEL_WIDTH, Playback};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
+        covers::cover,
         dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
         selection::{Picked, Selection, SongList},
     },
     subsonic::Song,
     titlebar::{HEADER_HEIGHT, window_handle},
-    ui::clock,
+    ui::{SMALL_COVER, clock},
 };
 
 #[derive(Clone)]
@@ -119,6 +120,7 @@ impl Playback {
                     });
                     ("Remove from queue", remove)
                 });
+                let cover = cover(&self.covers, entry.song.cover.as_deref(), SMALL_COVER, cx);
                 let dragged = DraggedEntry {
                     id,
                     picked: Self::picked(index, cx),
@@ -144,18 +146,24 @@ impl Playback {
                         let ids = this.target_entries(dragged.id, cx);
                         this.edit_queue(cx, |queue| queue.move_to(&ids, index));
                     }))
-                    .when(active, |row| {
-                        row.child(Icon::new(IconName::Volume2).small().flex_none())
-                    })
+                    .child(cover)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .child(
                                 div()
-                                    .truncate()
-                                    .when(active, |title| title.font_weight(FontWeight::SEMIBOLD))
-                                    .child(entry.song.title.clone()),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .when(active, |title| {
+                                        title
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(Icon::new(IconName::Volume2).small().flex_none())
+                                    })
+                                    .child(
+                                        div().min_w_0().truncate().child(entry.song.title.clone()),
+                                    ),
                             )
                             .child(
                                 artist_links(&entry.song.artist, &entry.song.artists, &open_artist)

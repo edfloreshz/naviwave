@@ -62,8 +62,8 @@ impl Library {
             .children(self.back_button(cx))
             .children(cover)
             .child(div().flex_1().min_w_0().children(heading))
-            .children(beside)
-            .children(actions);
+            .children(actions)
+            .children(beside);
         let header = div()
             .flex_none()
             .px(MARGIN)

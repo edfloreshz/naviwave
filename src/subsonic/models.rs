@@ -1,8 +1,10 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use jiff::Timestamp;
-use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre, StructuredLyrics};
+use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre, ReplayGain, StructuredLyrics};
 use serde::{Deserialize, Serialize};
+
+use crate::audio::{Level, Loudness};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum AlbumOrder {
@@ -224,6 +226,8 @@ pub struct Song {
     #[serde(default)]
     pub lossless: bool,
     #[serde(default)]
+    pub loudness: Loudness,
+    #[serde(default)]
     pub year: Option<i32>,
     #[serde(default)]
     pub added: String,
@@ -358,6 +362,13 @@ impl From<AlbumId3> for Album {
     }
 }
 
+fn loudness(gain: ReplayGain) -> Loudness {
+    Loudness {
+        song: Level::new(gain.track_gain, gain.track_peak),
+        album: Level::new(gain.album_gain, gain.album_peak),
+    }
+}
+
 impl From<Child> for Song {
     fn from(song: Child) -> Self {
         let artist = song.artist.unwrap_or_default();
@@ -373,6 +384,7 @@ impl From<Child> for Song {
             duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
             cover: song.cover_art,
             suffix: song.suffix,
+            loudness: song.replay_gain.map_or_else(Loudness::default, loudness),
             lossless: song.bit_depth.is_some_and(|depth| depth > 0),
             year: song.year.filter(|year| *year > 0),
             added: date(song.created),

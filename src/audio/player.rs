@@ -33,6 +33,7 @@ use symphonia::core::{
 
 use super::{
     file::{AudioFile, Handle},
+    level::{Levelling, Loudness},
     mp3, mp4,
 };
 
@@ -51,6 +52,7 @@ static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
 pub struct Source {
     pub track: u64,
     pub start: Duration,
+    pub loudness: Loudness,
     pub file: AudioFile,
 }
 
@@ -72,6 +74,7 @@ struct Marker {
 struct Shared {
     paused: AtomicBool,
     gain: AtomicU32,
+    levelling: Mutex<Levelling>,
     consumed: AtomicU64,
     produced: AtomicU64,
     flush_to: AtomicU64,
@@ -177,6 +180,10 @@ impl Player {
     pub fn set_volume(&self, volume: f32) {
         let gain = volume.clamp(0., 1.).powi(3);
         self.shared.gain.store(gain.to_bits(), Ordering::Release);
+    }
+
+    pub fn set_levelling(&self, levelling: Levelling) {
+        *self.shared.levelling.lock().unwrap() = levelling;
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -393,7 +400,8 @@ impl Engine {
         let track = current.track;
         let starting = !std::mem::replace(&mut current.started, true);
         match current.next() {
-            Ok(Some((samples, rate))) => {
+            Ok(Some((mut samples, rate))) => {
+                current.level(&mut samples, *self.shared.levelling.lock().unwrap());
                 if self
                     .resampler
                     .as_ref()
@@ -501,6 +509,8 @@ struct Decoding {
     started: bool,
     seekable: bool,
     file: AudioFile,
+    loudness: Loudness,
+    gain: Option<f32>,
     params: AudioCodecParameters,
     lead: f64,
     total: Option<f64>,
@@ -567,6 +577,8 @@ impl Decoding {
             track_id: track.id,
             seekable,
             file,
+            loudness: input.loudness,
+            gain: None,
             lead: rate.map_or(0., |rate| start_padding as f64 / rate),
             total: frames.zip(rate).map(|(frames, rate)| frames as f64 / rate),
             shift: None,
@@ -633,12 +645,22 @@ impl Decoding {
         }
     }
 
+    fn level(&mut self, samples: &mut [f32], levelling: Levelling) {
+        let target = self.loudness.gain(levelling);
+        let start = self.gain.replace(target).unwrap_or(target);
+        let step = (target - start) / (samples.len() / CHANNELS) as f32;
+        for (index, sample) in samples.iter_mut().enumerate() {
+            *sample *= start + step * (index / CHANNELS + 1) as f32;
+        }
+    }
+
     fn seek(&mut self, position: Duration) -> Result<()> {
         let seconds = position.as_secs_f64();
         if !self.seekable {
             *self = Self::open(Source {
                 track: self.track,
                 start: Duration::ZERO,
+                loudness: self.loudness,
                 file: self.file.reopen(),
             })?;
         }

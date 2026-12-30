@@ -444,7 +444,12 @@ impl Playback {
     ) {
         let (request, quality) = (self.request, self.quality);
         let subsonic = self.subsonic.clone();
-        let song = entry.song.clone();
+        let song = self
+            .catalog
+            .read(cx)
+            .song(&entry.song.id)
+            .unwrap_or(&entry.song)
+            .clone();
         let saved = self.downloads.read(cx).file(&song.id);
         cx.spawn(async move |this, cx| {
             let saved =
@@ -457,6 +462,7 @@ impl Playback {
                 Some(file) => Ok(Source {
                     track,
                     start: Duration::ZERO,
+                    loudness: song.loudness,
                     file,
                 }),
                 None => subsonic.open(track, &song, quality).await,
@@ -645,6 +651,7 @@ impl Playback {
 
     pub fn configure(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         self.quality = settings.streaming_quality;
+        self.player.set_levelling(settings.levelling);
         self.plays
             .update(cx, |plays, _| plays.set_enabled(settings.report_plays));
         self.downloads.update(cx, |downloads, cx| {

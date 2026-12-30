@@ -14,7 +14,11 @@ use super::{
     window::Pane,
 };
 use crate::{
-    features::{downloads::confirm_remove_all, library::SECTIONS},
+    audio::Levelling,
+    features::{
+        downloads::confirm_remove_all,
+        library::{SECTIONS, Section},
+    },
     subsonic::Quality,
     ui::count,
 };
@@ -26,6 +30,7 @@ pub enum Setting {
     Appearance,
     Layout,
     StreamingQuality,
+    Levelling,
     ReportPlays,
     Music,
     DownloadQuality,
@@ -35,12 +40,13 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Account,
         Self::StartPage,
         Self::Appearance,
         Self::Layout,
         Self::StreamingQuality,
+        Self::Levelling,
         Self::ReportPlays,
         Self::Music,
         Self::DownloadQuality,
@@ -53,7 +59,7 @@ impl Setting {
         match self {
             Self::Account | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout => Pane::Appearance,
-            Self::StreamingQuality | Self::ReportPlays => Pane::Playback,
+            Self::StreamingQuality | Self::Levelling | Self::ReportPlays => Pane::Playback,
             Self::Music | Self::DownloadQuality | Self::Downloads | Self::Covers => Pane::Library,
             Self::Version => Pane::About,
         }
@@ -69,6 +75,9 @@ impl Setting {
             }
             Self::StreamingQuality => {
                 "streaming quality bitrate original lossless high medium low data convert"
+            }
+            Self::Levelling => {
+                "even out volume levelling leveling normalize normalise loudness replaygain replay gain song album"
             }
             Self::DownloadQuality => {
                 "download quality bitrate original lossless flac high medium low offline convert"
@@ -92,14 +101,32 @@ impl SettingsView {
     pub(super) fn setting(&self, setting: Setting, cx: &mut Context<Self>) -> Div {
         match setting {
             Setting::Account => self.account(cx),
-            Setting::StartPage => row("Open naviui on", "", self.start_page(cx), cx),
+            Setting::StartPage => {
+                let page = self.choice(
+                    "start-page",
+                    self.settings.start_page,
+                    &SECTIONS,
+                    Section::title,
+                    |settings, page| settings.start_page = page,
+                    cx,
+                );
+                row("Open naviui on", "", page, cx)
+            }
             Setting::Appearance => self.appearance(cx),
             Setting::Layout => {
                 let detail = match self.settings.layout {
                     Layout::Compact => "The cover and title sit in the header bar.",
                     Layout::Default => "A large cover and the title sit above the songs.",
                 };
-                row("Album and playlist pages", detail, self.layout(cx), cx)
+                let layout = self.choice(
+                    "layout",
+                    self.settings.layout,
+                    &Layout::ALL,
+                    Layout::name,
+                    |settings, layout| settings.layout = layout,
+                    cx,
+                );
+                row("Album and playlist pages", detail, layout, cx)
             }
             Setting::StreamingQuality => {
                 let chosen = self.settings.streaming_quality;
@@ -107,14 +134,36 @@ impl SettingsView {
                     Quality::Original => "Plays the files as they are on the server.",
                     _ => "The server converts larger files. Applies from the next song.",
                 };
-                let quality = self.quality(
+                let quality = self.choice(
                     "streaming-quality",
                     chosen,
                     &Quality::STREAMING,
+                    Quality::name,
                     |settings, quality| settings.streaming_quality = quality,
                     cx,
                 );
                 row("Streaming quality", detail, quality, cx)
+            }
+            Setting::Levelling => {
+                let chosen = self.settings.levelling;
+                let detail = match chosen {
+                    Levelling::Off => "Plays every song at the level it was recorded.",
+                    Levelling::Song => {
+                        "Makes songs equally loud. Songs without ReplayGain tags don't change."
+                    }
+                    Levelling::Album => {
+                        "Makes albums equally loud. Songs without ReplayGain tags don't change."
+                    }
+                };
+                let levelling = self.choice(
+                    "levelling",
+                    chosen,
+                    &Levelling::ALL,
+                    Levelling::name,
+                    |settings, levelling| settings.levelling = levelling,
+                    cx,
+                );
+                row("Even out volume", detail, levelling, cx)
             }
             Setting::DownloadQuality => {
                 let chosen = self.settings.download_quality;
@@ -125,10 +174,11 @@ impl SettingsView {
                     }
                     _ => "The server converts larger files. Applies to new downloads.",
                 };
-                let quality = self.quality(
+                let quality = self.choice(
                     "download-quality",
                     chosen,
                     &Quality::DOWNLOADS,
+                    Quality::name,
                     |settings, quality| settings.download_quality = quality,
                     cx,
                 );
@@ -300,68 +350,27 @@ impl SettingsView {
             .child(group(None, [version], cx))
     }
 
-    fn start_page(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity();
-        let chosen = self.settings.start_page;
-        button("start-page", chosen.title(), cx)
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                SECTIONS.into_iter().fold(menu, |menu, section| {
-                    let view = view.clone();
-                    menu.item(
-                        PopupMenuItem::new(section.title())
-                            .checked(section == chosen)
-                            .on_click(move |_, _, cx| {
-                                view.update(cx, |view, cx| {
-                                    view.change(|settings| settings.start_page = section, cx);
-                                });
-                            }),
-                    )
-                })
-            })
-    }
-
-    fn quality(
+    fn choice<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
-        chosen: Quality,
-        choices: &'static [Quality],
-        choose: fn(&mut Settings, Quality),
+        chosen: T,
+        choices: &'static [T],
+        name: fn(T) -> &'static str,
+        choose: fn(&mut Settings, T),
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> impl IntoElement + use<T> {
         let view = cx.entity();
-        button(id, chosen.name(), cx)
+        button(id, name(chosen), cx)
             .dropdown_caret(true)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                choices.iter().fold(menu, |menu, quality| {
-                    let (view, quality) = (view.clone(), *quality);
+                choices.iter().fold(menu, |menu, choice| {
+                    let (view, choice) = (view.clone(), *choice);
                     menu.item(
-                        PopupMenuItem::new(quality.name())
-                            .checked(quality == chosen)
+                        PopupMenuItem::new(name(choice))
+                            .checked(choice == chosen)
                             .on_click(move |_, _, cx| {
                                 view.update(cx, |view, cx| {
-                                    view.change(|settings| choose(settings, quality), cx);
-                                });
-                            }),
-                    )
-                })
-            })
-    }
-
-    fn layout(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity();
-        let chosen = self.settings.layout;
-        button("layout", chosen.name(), cx)
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                Layout::ALL.into_iter().fold(menu, |menu, layout| {
-                    let view = view.clone();
-                    menu.item(
-                        PopupMenuItem::new(layout.name())
-                            .checked(layout == chosen)
-                            .on_click(move |_, _, cx| {
-                                view.update(cx, |view, cx| {
-                                    view.change(|settings| settings.layout = layout, cx);
+                                    view.change(|settings| choose(settings, choice), cx);
                                 });
                             }),
                     )

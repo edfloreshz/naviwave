@@ -37,7 +37,7 @@ pub use quality::Quality;
 pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
-pub const CONTENTS_VERSION: u32 = 2;
+pub const CONTENTS_VERSION: u32 = 3;
 const CONTENTS_PAGE: usize = 500;
 const PLAYS_PAGE: usize = 100;
 pub const COVER_SIZE: i32 = 400;
@@ -317,6 +317,7 @@ impl Subsonic {
         song: &Song,
         quality: Quality,
     ) -> impl Future<Output = Result<Source>> + use<> {
+        let loudness = song.loudness;
         let url = self.client.stream_url(&song.id, &quality.options(song));
         spawn(async move {
             let file = AudioFile::open(HTTP.clone(), url.map_err(describe)?)
@@ -325,6 +326,7 @@ impl Subsonic {
             Ok(Source {
                 track,
                 start: Duration::ZERO,
+                loudness,
                 file,
             })
         })

@@ -12,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{PANEL_WIDTH, Playback};
+use super::{PANEL_WIDTH, Playback, UNAVAILABLE};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
@@ -66,7 +66,7 @@ impl Playback {
                             .ghost()
                             .small()
                             .tooltip("Remove everything after the current song")
-                            .disabled(self.queue.following(false).is_none())
+                            .disabled(!self.queue.has_upcoming())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.edit_queue(cx, |queue| queue.clear_upcoming());
                             })),
@@ -120,6 +120,7 @@ impl Playback {
                     });
                     ("Remove from queue", remove)
                 });
+                let available = self.is_available(&entry.song, cx);
                 let cover = cover(&self.covers, entry.song.cover.as_deref(), SMALL_COVER, cx);
                 let dragged = DraggedEntry {
                     id,
@@ -136,6 +137,7 @@ impl Playback {
                     .border_t_2()
                     .border_color(transparent_black())
                     .aria_selected(selected)
+                    .when(!available, |row| row.opacity(UNAVAILABLE))
                     .map(|row| match selected {
                         true => row.bg(cx.theme().list_active),
                         false => row.hover(move |row| row.bg(hover)),

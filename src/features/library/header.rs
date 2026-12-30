@@ -20,8 +20,8 @@ const THUMBNAIL: Pixels = px(40.);
 const COVER: Pixels = px(180.);
 const FILTER_WIDTH: Pixels = px(200.);
 const SHRINKS_FIRST: f32 = 1e5;
-const ONE_LINE: Pixels = px(680.);
-const ONE_LINE_WITH_COVER: Pixels = px(820.);
+const ONE_LINE: Pixels = px(720.);
+const ONE_LINE_WITH_COVER: Pixels = px(860.);
 
 impl Library {
     pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> WindowHandle {

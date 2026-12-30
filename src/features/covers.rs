@@ -36,12 +36,18 @@ struct Cover {
 pub struct Covers {
     subsonic: Subsonic,
     folder: Option<PathBuf>,
+    kept: Option<PathBuf>,
     covers: HashMap<String, Cover>,
     clock: u64,
 }
 
 impl Covers {
-    pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        subsonic: Subsonic,
+        folder: Option<PathBuf>,
+        kept: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let folder = folder.map(|folder| folder.join("covers"));
         if let Some(folder) = folder.clone() {
             cx.background_spawn(async move { prune(&folder) }).detach();
@@ -49,6 +55,7 @@ impl Covers {
         Self {
             subsonic,
             folder,
+            kept,
             covers: HashMap::new(),
             clock: 0,
         }
@@ -56,8 +63,12 @@ impl Covers {
 
     pub fn file(&mut self, id: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
         self.get(id, cx)?;
-        let file = file_for(self.folder.as_ref()?, id);
-        file.exists().then_some(file)
+        self.files(id).into_iter().find(|file| file.exists())
+    }
+
+    fn files(&self, id: &str) -> Vec<PathBuf> {
+        let folders = self.folder.iter().chain(&self.kept);
+        folders.map(|folder| file_for(folder, id)).collect()
     }
 
     pub fn large(&self, id: &str, cx: &App) -> Task<Result<Arc<RenderImage>>> {
@@ -89,6 +100,7 @@ impl Covers {
         let id = id.to_owned();
         let subsonic = self.subsonic.clone();
         let file = self.folder.as_ref().map(|folder| file_for(folder, &id));
+        let files = self.files(&id);
         let renderer = cx.svg_renderer();
         let image = cx.background_spawn({
             let id = id.clone();
@@ -96,8 +108,8 @@ impl Covers {
                 let decode = |bytes: Vec<u8>| {
                     Image::from_bytes(format_of(&bytes), bytes).to_image_data(renderer.clone())
                 };
-                let saved = file.as_ref().and_then(|file| fs::read(file).ok());
-                if let Some(image) = saved.and_then(|bytes| decode(bytes).ok()) {
+                let mut saved = files.iter().filter_map(|file| fs::read(file).ok());
+                if let Some(image) = saved.find_map(|bytes| decode(bytes).ok()) {
                     let tint = tint_of(&image);
                     return Ok((image, tint));
                 }
@@ -193,12 +205,12 @@ impl Covers {
     }
 }
 
-fn file_for(folder: &Path, id: &str) -> PathBuf {
+pub fn file_for(folder: &Path, id: &str) -> PathBuf {
     let name: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
     folder.join(name)
 }
 
-fn save(file: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn save(file: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }

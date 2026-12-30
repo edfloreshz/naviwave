@@ -17,6 +17,7 @@ use super::{
     artists::{ArtistsPage, OpenArtist},
     catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog},
     covers::Covers,
+    downloads::covers_in,
     favourites::{Favourites, FavouritesPage},
     genres::{GenresPage, OpenGenre},
     playback::{
@@ -85,12 +86,13 @@ impl Library {
     ) -> Self {
         let folder = account.cache_folder();
         let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), saved, cx));
-        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder.clone(), cx));
+        let kept = account.downloads_folder().map(|folder| covers_in(&folder));
+        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, kept, cx));
         let playback = cx.new(|cx| {
             Playback::new(
                 catalog.clone(),
                 covers.clone(),
-                folder,
+                &account,
                 player,
                 config.volume.unwrap_or(1.),
                 window,
@@ -229,7 +231,7 @@ impl Library {
                     cx,
                 ),
                 Section::Artists => self.artists_page(window, cx),
-                Section::Songs => self.songs_page(window, cx),
+                Section::Songs | Section::Downloads => self.songs_page(section, window, cx),
                 Section::Genres => self.genres_page(window, cx),
                 Section::Favourites => self.favourites_page(window, cx),
             };
@@ -292,19 +294,31 @@ impl Library {
         OpenPage::new(Page::Artists(page), vec![subscription, ordered], window, cx)
     }
 
-    fn songs_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
+    fn songs_page(
+        &self,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> OpenPage {
+        let downloaded = section == Section::Downloads;
+        let place: fn(&mut Orders) -> &mut Order = match downloaded {
+            true => |orders| &mut orders.downloads,
+            false => |orders| &mut orders.songs,
+        };
+        let order = *place(&mut self.orders.clone());
         let page = cx.new(|cx| {
             SongsPage::new(
                 self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
-                self.orders.songs,
+                order,
+                downloaded,
                 cx,
             )
         });
         let mut subscriptions = links(&page, window, cx);
-        subscriptions.push(remember(&page, |orders| &mut orders.songs, cx));
-        OpenPage::new(Page::Songs(page), subscriptions, window, cx)
+        subscriptions.push(remember(&page, place, cx));
+        OpenPage::new(Page::Songs(page, section), subscriptions, window, cx)
     }
 
     fn genres_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
@@ -356,6 +370,7 @@ impl Library {
                 self.account.clone(),
                 self.catalog.clone(),
                 self.covers.clone(),
+                self.playback.read(cx).downloads().clone(),
                 cx,
             )
         });

@@ -3,6 +3,7 @@ pub mod artists;
 pub mod artwork;
 pub mod catalog;
 pub mod covers;
+pub mod downloads;
 pub mod dragging;
 pub mod favourites;
 pub mod genres;

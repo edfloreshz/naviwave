@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use super::{
     artists::OpenArtist,
+    downloads::{Target, download_item},
     playback::{GoToAlbum, Playback},
     playlists::{add_items, confirm_delete, rename},
     selection::SongList,
@@ -36,6 +37,7 @@ pub fn song_menu<L: SongList>(
             _ => None,
         };
         let menu = queue_items(menu, &songs, &playback);
+        let menu = download_songs(menu, &songs, &playback, cx);
         let menu = add_submenu(menu, songs, &playback, window, cx).separator();
         let menu = match single.as_ref().and_then(|song| song.album_id.clone()) {
             Some(album) => {
@@ -75,6 +77,7 @@ pub fn album_menu(
         let songs = catalog.album_songs(&album.id).unwrap_or_default();
         let menu = play_items(menu, &songs, &playback);
         let menu = queue_items(menu, &songs, &playback);
+        let menu = download_songs(menu, &songs, &playback, cx);
         let menu = add_submenu(menu, songs, &playback, window, cx).separator();
         let menu = artist_items(menu, &album.artists, &playback).separator();
         star_item(menu, vec![Favourite::Album(album.clone())], &playback, cx)
@@ -89,6 +92,7 @@ pub fn genre_menu(
         let songs = playback.read(cx).catalog().read(cx).genre_songs(&genre);
         let menu = play_items(menu, &songs, &playback);
         let menu = queue_items(menu, &songs, &playback);
+        let menu = download_songs(menu, &songs, &playback, cx);
         add_submenu(menu, songs, &playback, window, cx)
     }
 }
@@ -105,6 +109,8 @@ pub fn playlist_menu(
         let songs = playlist.songs.clone().unwrap_or_default();
         let menu = play_items(menu, &songs, &playback);
         let menu = queue_items(menu, &songs, &playback);
+        let downloads = playback.read(cx).downloads();
+        let menu = download_item(menu, Target::Playlist(id.clone()), downloads, cx);
         if !playlist.editable {
             return menu;
         }
@@ -157,6 +163,16 @@ fn queue_items(menu: PopupMenu, songs: &[Arc<Song>], playback: &Entity<Playback>
         playback,
         |it, songs, cx| it.enqueue(songs, cx),
     ))
+}
+
+fn download_songs(
+    menu: PopupMenu,
+    songs: &[Arc<Song>],
+    playback: &Entity<Playback>,
+    cx: &App,
+) -> PopupMenu {
+    let downloads = playback.read(cx).downloads();
+    download_item(menu, Target::Songs(songs.to_vec()), downloads, cx)
 }
 
 fn songs_item(

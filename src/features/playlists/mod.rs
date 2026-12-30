@@ -35,6 +35,7 @@ pub struct Playlists {
     playlists: Vec<Playlist>,
     waiting: VecDeque<Change>,
     changes: usize,
+    loaded: bool,
     error: Option<SharedString>,
     sending: Option<Task<()>>,
     _refreshing: Task<()>,
@@ -53,6 +54,7 @@ impl Playlists {
             folder,
             waiting: VecDeque::new(),
             changes: 0,
+            loaded: false,
             error: None,
             sending: None,
             _refreshing: Task::ready(()),
@@ -148,6 +150,7 @@ impl Playlists {
                         Ok(_) if !this.is_settled(changes) => return None,
                         Ok(found) => {
                             this.error = None;
+                            this.loaded = true;
                             this.merge(found)
                         }
                         Err(error) => {
@@ -191,6 +194,10 @@ impl Playlists {
                     .await;
             }
         });
+    }
+
+    pub fn is_up_to_date(&self) -> bool {
+        self.loaded && self.waiting.is_empty()
     }
 
     fn is_settled(&self, changes: usize) -> bool {

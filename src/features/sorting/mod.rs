@@ -48,6 +48,8 @@ pub struct Orders {
     pub genre_albums: Order,
     #[serde(rename = "favourite_order")]
     pub favourites: Order,
+    #[serde(rename = "download_order")]
+    pub downloads: Order,
 }
 
 impl Default for Orders {
@@ -60,6 +62,7 @@ impl Default for Orders {
             genres: Order::default(),
             genre_albums: Order::default(),
             favourites: Order::by(SortBy::Original),
+            downloads: Order::by(SortBy::Album),
         }
     }
 }

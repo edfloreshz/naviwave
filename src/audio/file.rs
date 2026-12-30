@@ -1,5 +1,7 @@
 use std::{
-    io::{self, Read, Seek, SeekFrom},
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom, Write as _},
+    path::Path,
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
@@ -34,6 +36,18 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(chunks: Vec<Option<Vec<u8>>>) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(State {
+                chunks,
+                wanted: 0,
+                failure: None,
+            }),
+            ready: Condvar::new(),
+            wake: Notify::new(),
+        })
+    }
+
     fn fail(&self, message: String) {
         self.state.lock().unwrap().failure.get_or_insert(message);
         self.ready.notify_all();
@@ -43,13 +57,15 @@ impl Shared {
 #[derive(Clone)]
 pub struct Handle {
     shared: Arc<Shared>,
-    task: AbortHandle,
+    task: Option<AbortHandle>,
     length: u64,
 }
 
 impl Handle {
     pub fn cancel(&self) {
-        self.task.abort();
+        if let Some(task) = &self.task {
+            task.abort();
+        }
         self.shared.fail("cancelled".into());
     }
 
@@ -89,30 +105,18 @@ impl Handle {
     }
 }
 
-pub struct RemoteFile {
+pub struct AudioFile {
     shared: Arc<Shared>,
     handle: Handle,
     position: u64,
     length: u64,
 }
 
-impl RemoteFile {
+impl AudioFile {
     pub async fn open(client: Client, url: Url) -> Result<Self> {
         let response = request(&client, &url, 0).await?;
-        let length = response
-            .headers()
-            .get(CONTENT_RANGE)
-            .and_then(|range| range.to_str().ok()?.rsplit('/').next()?.parse().ok())
-            .context("server did not report the file size")?;
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                chunks: vec![None; (length as usize).div_ceil(CHUNK)],
-                wanted: 0,
-                failure: None,
-            }),
-            ready: Condvar::new(),
-            wake: Notify::new(),
-        });
+        let length = length_of(&response)?;
+        let shared = Shared::new(vec![None; (length as usize).div_ceil(CHUNK)]);
         let download = Download {
             client,
             url,
@@ -120,7 +124,18 @@ impl RemoteFile {
             shared: shared.clone(),
         };
         let task = tokio::spawn(download.run(response)).abort_handle();
-        Ok(Self {
+        Ok(Self::new(shared, Some(task), length))
+    }
+
+    pub fn read(path: &Path) -> Result<Self> {
+        let bytes = fs::read(path)?;
+        let chunks = bytes.chunks(CHUNK).map(|chunk| Some(chunk.to_vec()));
+        let shared = Shared::new(chunks.collect());
+        Ok(Self::new(shared, None, bytes.len() as u64))
+    }
+
+    fn new(shared: Arc<Shared>, task: Option<AbortHandle>, length: u64) -> Self {
+        Self {
             handle: Handle {
                 shared: shared.clone(),
                 task,
@@ -129,7 +144,7 @@ impl RemoteFile {
             shared,
             position: 0,
             length,
-        })
+        }
     }
 
     pub fn handle(&self) -> Handle {
@@ -137,13 +152,13 @@ impl RemoteFile {
     }
 }
 
-impl Drop for RemoteFile {
+impl Drop for AudioFile {
     fn drop(&mut self) {
         self.handle.cancel();
     }
 }
 
-impl Read for RemoteFile {
+impl Read for AudioFile {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.position >= self.length || buffer.is_empty() {
             return Ok(0);
@@ -173,7 +188,7 @@ impl Read for RemoteFile {
     }
 }
 
-impl Seek for RemoteFile {
+impl Seek for AudioFile {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         let target = match position {
             SeekFrom::Start(offset) => Some(offset),
@@ -185,7 +200,7 @@ impl Seek for RemoteFile {
     }
 }
 
-impl MediaSource for RemoteFile {
+impl MediaSource for AudioFile {
     fn is_seekable(&self) -> bool {
         true
     }
@@ -281,6 +296,33 @@ impl Download {
         let start = (index * CHUNK) as u64;
         self.length.saturating_sub(start).min(CHUNK as u64) as usize
     }
+}
+
+pub async fn download(client: Client, url: Url, path: &Path) -> Result<u64> {
+    let mut response = request(&client, &url, 0).await?;
+    let length = length_of(&response)?;
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut file = File::create(path)?;
+    let mut received = 0;
+    while let Some(bytes) = timeout(STALL, response.chunk())
+        .await
+        .context("connection stalled")?
+        .map_err(reqwest::Error::without_url)?
+    {
+        file.write_all(&bytes)?;
+        received += bytes.len() as u64;
+    }
+    ensure!(received == length, "the file didn't arrive in full");
+    Ok(length)
+}
+
+fn length_of(response: &Response) -> Result<u64> {
+    let range = response.headers().get(CONTENT_RANGE);
+    range
+        .and_then(|range| range.to_str().ok()?.rsplit('/').next()?.parse().ok())
+        .context("server did not report the file size")
 }
 
 async fn request(client: &Client, url: &Url, start: u64) -> Result<Response> {

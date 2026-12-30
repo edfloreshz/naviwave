@@ -47,7 +47,8 @@ pub struct SongsPage {
     sorting: Option<Task<()>>,
     scroll: UniformListScrollHandle,
     selection: Selection,
-    _subscription: Subscription,
+    downloaded: bool,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<OpenAlbum> for SongsPage {}
@@ -60,9 +61,18 @@ impl SongsPage {
         covers: Entity<Covers>,
         playback: Entity<Playback>,
         order: Order,
+        downloaded: bool,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&catalog, |this, _, cx| this.arrange(cx));
+        let downloads = playback.read(cx).downloads().clone();
+        let subscriptions = [
+            cx.observe(&catalog, |this, _, cx| this.arrange(cx)),
+            cx.observe(&downloads, |this, _, cx| {
+                if this.downloaded {
+                    this.arrange(cx);
+                }
+            }),
+        ];
         let mut this = Self {
             songs: None,
             filter: Filter::default(),
@@ -73,7 +83,8 @@ impl SongsPage {
             playback,
             scroll: UniformListScrollHandle::new(),
             selection: Selection::default(),
-            _subscription: subscription,
+            downloaded,
+            _subscriptions: subscriptions,
         };
         this.arrange(cx);
         this
@@ -111,7 +122,11 @@ impl SongsPage {
     fn arrange(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         self.sorting = None;
-        let songs = self.catalog.read(cx).songs(&self.filter);
+        let songs = if self.downloaded {
+            Some(self.downloaded_songs(cx))
+        } else {
+            self.catalog.read(cx).songs(&self.filter)
+        };
         let order = self.order;
         let songs = match songs {
             Some(songs) if order != Order::default() => songs,
@@ -130,6 +145,16 @@ impl SongsPage {
             })
             .ok();
         }));
+    }
+
+    fn downloaded_songs(&self, cx: &App) -> Vec<Arc<Song>> {
+        let catalog = self.catalog.read(cx);
+        let songs = self.playback.read(cx).downloads().read(cx).songs();
+        songs
+            .into_iter()
+            .map(|song| catalog.song(&song.id).cloned().unwrap_or(song))
+            .filter(|song| self.filter.song(song))
+            .collect()
     }
 
     fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
@@ -220,7 +245,12 @@ impl SongsPage {
             return view.child(self.filter.no_match(cx));
         }
         if count == 0 {
-            return view.child(message("No songs on this server yet.").text_color(muted));
+            let text = if self.downloaded {
+                "Albums, playlists and songs you download will show up here."
+            } else {
+                "No songs on this server yet."
+            };
+            return view.child(message(text).text_color(muted));
         }
         view.child(self.headings(cx)).child(
             div()

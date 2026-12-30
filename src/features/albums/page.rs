@@ -18,6 +18,7 @@ use crate::{
         artwork::cover_button,
         catalog::{Catalog, Filter},
         covers::Covers,
+        downloads::{Target, download_button},
         dragging::{Music, draggable},
         favourites::star_button,
         menus::song_menu,
@@ -161,6 +162,9 @@ impl AlbumPage {
             self.shown.clone(),
             &playlists,
         );
+        let songs = self.songs.clone().unwrap_or_default();
+        let downloads = playback.downloads();
+        let download = download_button(&self.album.name, Target::Songs(songs), downloads, cx);
         vec![
             Button::new("play-album")
                 .icon(IconName::Play)
@@ -190,6 +194,7 @@ impl AlbumPage {
                 }))
                 .into_any_element(),
             add.into_any_element(),
+            download.into_any_element(),
             star_button(Favourite::Album(self.album.clone()), &favourites, cx).into_any_element(),
         ]
     }

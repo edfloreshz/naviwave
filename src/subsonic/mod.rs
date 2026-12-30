@@ -5,6 +5,7 @@ mod server;
 
 use std::{
     collections::HashMap,
+    path::Path,
     sync::{Arc, LazyLock},
     time::Duration,
 };
@@ -18,11 +19,11 @@ use tokio::{
     runtime::{Builder, Runtime},
     sync::Semaphore,
     task::JoinSet,
-    time::timeout,
+    time::{error::Elapsed, timeout},
 };
 
 use crate::{
-    audio::{RemoteFile, Source},
+    audio::{self, AudioFile, Source},
     config::Account,
 };
 
@@ -290,20 +291,27 @@ impl Subsonic {
         })
     }
 
+    pub fn download(&self, song: &str, file: &Path) -> impl Future<Output = Result<u64>> + use<> {
+        let url = self
+            .client
+            .stream_url(song, &StreamOptions::new().format("raw"));
+        let file = file.to_owned();
+        spawn(async move {
+            audio::download(HTTP.clone(), url.map_err(describe)?, &file)
+                .await
+                .map_err(lost_connection)
+        })
+    }
+
     pub fn open(&self, track: u64, song: &Song) -> impl Future<Output = Result<Source>> + use<> {
         let url = self
             .client
             .stream_url(&song.id, &StreamOptions::new().format("raw"));
         let extension = song.suffix.clone();
         spawn(async move {
-            let file = RemoteFile::open(HTTP.clone(), url.map_err(describe)?)
+            let file = AudioFile::open(HTTP.clone(), url.map_err(describe)?)
                 .await
-                .map_err(|error| match error.downcast_ref::<reqwest::Error>() {
-                    Some(error) if error.status().is_none() => {
-                        Problem::Unreachable("Couldn't reach the server.").into()
-                    }
-                    _ => error,
-                })?;
+                .map_err(lost_connection)?;
             Ok(Source {
                 track,
                 start: Duration::ZERO,
@@ -311,6 +319,20 @@ impl Subsonic {
                 extension,
             })
         })
+    }
+}
+
+fn lost_connection(error: anyhow::Error) -> anyhow::Error {
+    let lost = match error.downcast_ref::<reqwest::Error>() {
+        Some(error) => error
+            .status()
+            .is_none_or(|status| matches!(status.as_u16(), 429 | 502..=504)),
+        None => error.is::<Elapsed>(),
+    };
+    if lost {
+        Problem::Unreachable("Couldn't reach the server.").into()
+    } else {
+        error
     }
 }
 

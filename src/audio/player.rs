@@ -32,8 +32,8 @@ use symphonia::core::{
 };
 
 use super::{
+    file::{AudioFile, Handle},
     mp3, mp4,
-    remote::{Handle, RemoteFile},
 };
 
 const CHANNELS: usize = 2;
@@ -51,7 +51,7 @@ static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
 pub struct Source {
     pub track: u64,
     pub start: Duration,
-    pub file: RemoteFile,
+    pub file: AudioFile,
     pub extension: Option<String>,
 }
 

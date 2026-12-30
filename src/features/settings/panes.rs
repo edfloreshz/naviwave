@@ -13,7 +13,10 @@ use super::{
     style::{button, group, palette, row},
     window::Pane,
 };
-use crate::{features::library::SECTIONS, ui::count};
+use crate::{
+    features::{downloads::confirm_remove_all, library::SECTIONS},
+    ui::count,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Setting {
@@ -23,18 +26,20 @@ pub enum Setting {
     Layout,
     ReportPlays,
     Music,
+    Downloads,
     Covers,
     Version,
 }
 
 impl Setting {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Account,
         Self::StartPage,
         Self::Appearance,
         Self::Layout,
         Self::ReportPlays,
         Self::Music,
+        Self::Downloads,
         Self::Covers,
         Self::Version,
     ];
@@ -44,7 +49,7 @@ impl Setting {
             Self::Account | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout => Pane::Appearance,
             Self::ReportPlays => Pane::Playback,
-            Self::Music | Self::Covers => Pane::Library,
+            Self::Music | Self::Downloads | Self::Covers => Pane::Library,
             Self::Version => Pane::About,
         }
     }
@@ -61,6 +66,9 @@ impl Setting {
                 "report plays to the server scrobble play counts recently played most played history"
             }
             Self::Music => "music library refresh sync update songs albums",
+            Self::Downloads => {
+                "downloads downloaded music offline storage disk space remove delete"
+            }
             Self::Covers => "saved covers clear cache artwork images storage disk space",
             Self::Version => "about naviui version",
         }
@@ -84,6 +92,7 @@ impl SettingsView {
             }
             Setting::ReportPlays => self.report_plays(cx),
             Setting::Music => self.music(cx),
+            Setting::Downloads => self.downloads(cx),
             Setting::Covers => self.saved_covers(cx),
             Setting::Version => {
                 let version = div()
@@ -179,6 +188,23 @@ impl SettingsView {
                 this.catalog.update(cx, |catalog, cx| catalog.refresh(cx));
             }));
         row("Music", music, refresh, cx)
+    }
+
+    fn downloads(&self, cx: &mut Context<Self>) -> Div {
+        let downloads = self.downloads.read(cx);
+        let detail = match downloads.totals() {
+            (0, _) => "Download albums, playlists and songs to play them offline.".to_owned(),
+            (songs, size) => {
+                let (songs, size) = (count(songs, "song"), megabytes(size));
+                format!("{songs}, {size} on this computer")
+            }
+        };
+        let remove = button("remove-downloads", "Remove All…", cx)
+            .disabled(downloads.is_empty())
+            .on_click(cx.listener(|this, _, window, cx| {
+                confirm_remove_all(&this.downloads, window, cx);
+            }));
+        row("Downloads", detail, remove, cx)
     }
 
     fn saved_covers(&self, cx: &mut Context<Self>) -> Div {
@@ -358,6 +384,8 @@ fn megabytes(bytes: u64) -> String {
     let megabytes = bytes as f64 / 1_000_000.;
     if megabytes < 0.1 {
         "Less than 0.1 MB".to_owned()
+    } else if megabytes >= 1000. {
+        format!("{:.1} GB", megabytes / 1000.)
     } else {
         format!("{megabytes:.1} MB")
     }

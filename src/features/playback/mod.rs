@@ -24,13 +24,15 @@ use super::{
     artists::OpenArtist,
     catalog::Catalog,
     covers::Covers,
+    downloads::{DownloadFailed, Downloads},
     favourites::Favourites,
     playlists::{Playlists, PlaylistsEvent},
     selection::Selection,
 };
 use crate::{
-    audio::{Player, Snapshot, Source},
-    subsonic::{Song, Subsonic},
+    audio::{AudioFile, Player, Snapshot, Source},
+    config::Account,
+    subsonic::{Problem, Song, Subsonic},
 };
 use controls::Controls;
 use lyrics_panel::ShownLyrics;
@@ -49,6 +51,8 @@ const PREFETCH: Duration = Duration::from_secs(20);
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const SILENT: f32 = 0.0005;
 const RESTART_AFTER: Duration = Duration::from_secs(3);
+
+const UNAVAILABLE: f32 = 0.4;
 
 pub const PANEL_WIDTH: Pixels = px(300.);
 
@@ -74,6 +78,7 @@ pub struct Playback {
     covers: Entity<Covers>,
     favourites: Entity<Favourites>,
     playlists: Entity<Playlists>,
+    downloads: Entity<Downloads>,
     queue: Queue,
     panel: Option<Panel>,
     lyrics: ShownLyrics,
@@ -104,7 +109,7 @@ pub struct Playback {
     saving: bool,
     saved_place: Option<Place>,
     controls: Option<Controls>,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 9],
 }
 
 impl EventEmitter<VolumeChanged> for Playback {}
@@ -117,12 +122,13 @@ impl Playback {
     pub fn new(
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
-        folder: Option<PathBuf>,
+        account: &Account,
         player: Player,
         volume: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let folder = account.cache_folder();
         player.set_volume(volume);
         let audible = if volume > SILENT { volume } else { 1. };
         let subsonic = catalog.read(cx).subsonic().clone();
@@ -138,7 +144,21 @@ impl Playback {
         let favourites = cx.new(|cx| Favourites::new(subsonic.clone(), folder.clone(), cx));
         let playlists = cx.new(|cx| Playlists::new(subsonic.clone(), folder.clone(), cx));
         let plays = cx.new(|cx| Plays::new(subsonic.clone(), folder.clone(), cx));
+        let downloads = cx.new(|cx| {
+            Downloads::new(
+                subsonic.clone(),
+                catalog.clone(),
+                playlists.clone(),
+                account.downloads_folder(),
+                cx,
+            )
+        });
         let subscriptions = [
+            cx.observe(&catalog, |this, _, cx| this.check_next(cx)),
+            cx.observe(&downloads, |this, _, cx| this.check_next(cx)),
+            cx.subscribe(&downloads, |this, _, DownloadFailed(error), cx| {
+                this.show_error(error.clone(), cx);
+            }),
             cx.subscribe(&playlists, |this, _, event, cx| {
                 if let PlaylistsEvent::Failed(error) = event {
                     this.show_error(error.clone(), cx);
@@ -206,6 +226,7 @@ impl Playback {
             covers,
             favourites,
             playlists,
+            downloads,
             queue,
             panel: None,
             lyrics: ShownLyrics::default(),
@@ -255,6 +276,14 @@ impl Playback {
         &self.playlists
     }
 
+    pub fn downloads(&self) -> &Entity<Downloads> {
+        &self.downloads
+    }
+
+    pub fn is_available(&self, song: &Song, cx: &App) -> bool {
+        !self.catalog.read(cx).is_offline() || self.downloads.read(cx).has(&song.id)
+    }
+
     pub fn is_queue_focused(&self, window: &Window) -> bool {
         self.queue_focus.is_focused(window)
     }
@@ -283,9 +312,13 @@ impl Playback {
 
     pub fn play_all(&mut self, songs: &[Arc<Song>], start: Option<usize>, cx: &mut Context<Self>) {
         self.unsaved = true;
-        if let Some(id) = self.queue.replace(songs, start) {
-            self.play(id, cx);
-        }
+        let Some(first) = self.queue.replace(songs, start) else {
+            return;
+        };
+        let missing = |entry: &&Entry| start.is_none() && !self.is_available(&entry.song, cx);
+        let skipped = self.queue.current().filter(missing);
+        let next = skipped.and_then(|_| self.following(cx));
+        self.play(next.map_or(first, |entry| entry.id), cx);
     }
 
     pub fn shuffle_all(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
@@ -312,12 +345,12 @@ impl Playback {
     fn edit_queue(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Queue)) {
         edit(&mut self.queue);
         self.unsaved = true;
-        self.check_next();
+        self.check_next(cx);
         cx.notify();
     }
 
-    fn check_next(&mut self) {
-        let upcoming = self.upcoming().map(|entry| entry.id);
+    fn check_next(&mut self, cx: &App) {
+        let upcoming = self.upcoming(cx).map(|entry| entry.id);
         if let Some(next) = self.next.take_if(|next| Some(next.entry) != upcoming) {
             self.request += 1;
             self.player.clear_queue();
@@ -329,11 +362,18 @@ impl Playback {
         self.repeat == Repeat::All
     }
 
-    fn upcoming(&self) -> Option<&Entry> {
+    fn upcoming(&self, cx: &App) -> Option<&Entry> {
         match self.repeat {
             Repeat::One => self.queue.current(),
-            _ => self.queue.following(self.wraps()),
+            _ => self.following(cx),
         }
+    }
+
+    fn following(&self, cx: &App) -> Option<&Entry> {
+        let next = self.next.as_ref().filter(|next| !next.failed);
+        self.queue.following(self.wraps(), |entry| {
+            next.is_some_and(|next| next.entry == entry.id) || self.is_available(&entry.song, cx)
+        })
     }
 
     fn set_shuffled(&mut self, shuffled: bool, cx: &mut Context<Self>) {
@@ -400,17 +440,39 @@ impl Playback {
         then: impl FnOnce(&mut Self, Option<Source>) + 'static,
     ) {
         let request = self.request;
-        let source = self.subsonic.open(track, &entry.song);
+        let subsonic = self.subsonic.clone();
+        let song = entry.song.clone();
+        let saved = self.downloads.read(cx).file(&song.id);
         cx.spawn(async move |this, cx| {
-            let source = source.await;
+            let saved =
+                saved.map(|path| cx.background_spawn(async move { AudioFile::read(&path) }));
+            let saved = match saved {
+                Some(file) => file.await.ok(),
+                None => None,
+            };
+            let source = match saved {
+                Some(file) => Ok(Source {
+                    track,
+                    start: Duration::ZERO,
+                    file,
+                    extension: song.suffix.clone(),
+                }),
+                None => subsonic.open(track, &song).await,
+            };
             this.update(cx, |this, cx| {
                 if this.request != request {
                     return;
+                }
+                if source.as_ref().is_err_and(Problem::is_unreachable)
+                    && !this.catalog.read(cx).is_offline()
+                {
+                    this.catalog.update(cx, |catalog, cx| catalog.sync(cx));
                 }
                 let source = source
                     .map_err(|error| this.error = Some(error.to_string().into()))
                     .ok();
                 then(this, source);
+                this.check_next(cx);
                 cx.notify();
             })
         })
@@ -456,7 +518,10 @@ impl Playback {
     }
 
     pub fn previous(&mut self, cx: &mut Context<Self>) {
-        let target = match self.queue.previous(self.wraps()) {
+        let target = match self
+            .queue
+            .previous(self.wraps(), |entry| self.is_available(&entry.song, cx))
+        {
             Some(entry) if self.position() < RESTART_AFTER => Some(entry.id),
             _ => self.queue.current().map(|entry| entry.id),
         };
@@ -466,7 +531,7 @@ impl Playback {
     }
 
     pub fn skip(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.queue.following(self.wraps()).map(|entry| entry.id) {
+        if let Some(id) = self.following(cx).map(|entry| entry.id) {
             self.play(id, cx);
         }
     }
@@ -583,6 +648,7 @@ impl Playback {
     pub fn forget(&mut self, cx: &mut Context<Self>) {
         self.folder = None;
         self.plays.update(cx, |plays, _| plays.forget());
+        self.downloads.update(cx, |downloads, _| downloads.forget());
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -664,7 +730,7 @@ impl Playback {
             self.dropped = None;
             self.resume = Duration::ZERO;
             self.player.set_paused(true);
-            if let Some(id) = self.upcoming().map(|entry| entry.id) {
+            if let Some(id) = self.upcoming(cx).map(|entry| entry.id) {
                 self.play(id, cx);
             }
             return;
@@ -673,7 +739,7 @@ impl Playback {
             return;
         }
 
-        let Some(upcoming) = self.upcoming().cloned() else {
+        let Some(upcoming) = self.upcoming(cx).cloned() else {
             return;
         };
         if let Some(next) = self.next.as_ref().filter(|next| next.entry == upcoming.id) {

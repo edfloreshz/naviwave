@@ -42,16 +42,21 @@ impl Queue {
         self.index_of(self.current?)
     }
 
-    pub fn following(&self, wrap: bool) -> Option<&Entry> {
-        let first = self.entries.first().filter(|_| wrap);
-        self.entries.get(self.position()? + 1).or(first)
+    pub fn following(&self, wrap: bool, available: impl Fn(&Entry) -> bool) -> Option<&Entry> {
+        let (before, after) = self.entries.split_at(self.position()? + 1);
+        let wrapped = before.iter().filter(|_| wrap);
+        first_available(after.iter().chain(wrapped), available)
     }
 
-    pub fn previous(&self, wrap: bool) -> Option<&Entry> {
-        match self.position()?.checked_sub(1) {
-            Some(index) => self.entries.get(index),
-            None => self.entries.last().filter(|_| wrap),
-        }
+    pub fn previous(&self, wrap: bool, available: impl Fn(&Entry) -> bool) -> Option<&Entry> {
+        let (before, after) = self.entries.split_at(self.position()?);
+        let wrapped = after.iter().rev().filter(|_| wrap);
+        first_available(before.iter().rev().chain(wrapped), available)
+    }
+
+    pub fn has_upcoming(&self) -> bool {
+        self.position()
+            .is_some_and(|index| index + 1 < self.entries.len())
     }
 
     pub fn is_shuffled(&self) -> bool {
@@ -148,4 +153,12 @@ impl Queue {
     fn index_of(&self, id: u64) -> Option<usize> {
         self.entries.iter().position(|entry| entry.id == id)
     }
+}
+
+fn first_available<'a>(
+    mut entries: impl Iterator<Item = &'a Entry> + Clone,
+    available: impl Fn(&Entry) -> bool,
+) -> Option<&'a Entry> {
+    let nearest = entries.clone().next();
+    entries.find(|entry| available(entry)).or(nearest)
 }

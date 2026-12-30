@@ -28,7 +28,7 @@ impl Playback {
         let song = self.queue.current().map(|entry| entry.song.clone());
         let duration = song.as_ref().map_or(Duration::ZERO, |song| song.duration);
         let idle = song.is_none();
-        let last = self.queue.following(self.wraps()).is_none();
+        let last = self.following(cx).is_none();
         let shuffled = self.queue.is_shuffled();
         let (repeat_icon, repeat_label) = match self.repeat {
             Repeat::Off => (IconName::Repeat, "Repeat: off"),

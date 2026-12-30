@@ -10,7 +10,7 @@ use gpui_kit::{
     *,
 };
 
-use super::Playback;
+use super::{Playback, UNAVAILABLE};
 use crate::features::{favourites::star_button, playlists::add_button};
 use crate::{
     subsonic::{Favourite, Song},
@@ -55,6 +55,8 @@ pub fn song_row(
     cx: &mut App,
 ) -> Stateful<Div> {
     let active = playback.read(cx).is_current(song);
+    let available = playback.read(cx).is_available(song, cx);
+    let downloaded = playback.read(cx).downloads().read(cx).has(&song.id);
     let muted = cx.theme().muted_foreground;
     let hover = cx.theme().list_hover;
     let group = SharedString::from(format!("song-{index}"));
@@ -79,6 +81,7 @@ pub fn song_row(
         .px(MARGIN)
         .gap_4()
         .aria_selected(selected)
+        .when(!available, |row| row.opacity(UNAVAILABLE))
         .map(|row| match selected {
             true => row.bg(cx.theme().list_active),
             false => row.hover(move |row| row.bg(hover)),
@@ -95,7 +98,15 @@ pub fn song_row(
                 .when(active, |title| {
                     title.child(Icon::new(IconName::Volume2).small().flex_none())
                 })
-                .child(div().min_w_0().truncate().child(song.title.clone())),
+                .child(div().min_w_0().truncate().child(song.title.clone()))
+                .when(downloaded, |title| {
+                    title.child(
+                        Icon::new(IconName::Download)
+                            .xsmall()
+                            .flex_none()
+                            .text_color(muted),
+                    )
+                }),
         )
         .when_some(detail, |row, detail| {
             row.child(detail.flex_1().text_color(muted))

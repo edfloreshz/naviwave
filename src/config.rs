@@ -63,15 +63,23 @@ impl Account {
     }
 
     pub fn cache_folder(&self) -> Option<PathBuf> {
-        let name: String = format!("{}@{}", self.username, self.url)
+        Some(dirs::cache_dir()?.join("naviui").join(self.folder_name()))
+    }
+
+    pub fn downloads_folder(&self) -> Option<PathBuf> {
+        let folder = dirs::data_dir()?.join("naviui").join("downloads");
+        Some(folder.join(self.folder_name()))
+    }
+
+    fn folder_name(&self) -> String {
+        format!("{}@{}", self.username, self.url)
             .chars()
             .map(|character| match character {
                 '@' | '.' => character,
                 _ if character.is_alphanumeric() => character,
                 _ => '-',
             })
-            .collect();
-        Some(dirs::cache_dir()?.join("naviui").join(name))
+            .collect()
     }
 
     fn entry(&self) -> Result<keyring::Entry> {

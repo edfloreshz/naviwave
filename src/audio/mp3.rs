@@ -1,4 +1,4 @@
-use super::remote::Handle;
+use super::file::Handle;
 
 const SCAN: usize = 4096;
 

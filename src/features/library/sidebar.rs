@@ -24,7 +24,7 @@ use crate::{
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 const SEARCH_GAP: Pixels = px(12.);
 
-pub const SECTIONS: [Section; 8] = [
+pub const SECTIONS: [Section; 9] = [
     Section::Albums(AlbumOrder::Name),
     Section::Artists,
     Section::Songs,
@@ -33,6 +33,7 @@ pub const SECTIONS: [Section; 8] = [
     Section::Albums(AlbumOrder::Added),
     Section::Albums(AlbumOrder::Played),
     Section::Albums(AlbumOrder::MostPlayed),
+    Section::Downloads,
 ];
 
 impl Library {
@@ -171,6 +172,7 @@ fn icon(section: Section) -> IconName {
         Section::Songs => IconName::Music,
         Section::Genres => IconName::Guitar,
         Section::Favourites => IconName::Star,
+        Section::Downloads => IconName::Download,
         Section::Albums(AlbumOrder::Name) => IconName::DiscAlbum,
         Section::Albums(AlbumOrder::Added) => IconName::CalendarPlus,
         Section::Albums(AlbumOrder::Played) => IconName::Clock,

@@ -19,6 +19,7 @@ use crate::{
     features::{
         catalog::{Catalog, Filter},
         covers::Covers,
+        downloads::Downloads,
     },
     glass,
     menu::{self, Search},
@@ -47,6 +48,7 @@ pub struct SettingsView {
     pub(super) account: Account,
     pub(super) catalog: Entity<Catalog>,
     pub(super) covers: Entity<Covers>,
+    pub(super) downloads: Entity<Downloads>,
     pub(super) covers_size: Option<u64>,
     pane: Pane,
     search: Option<Entity<InputState>>,
@@ -166,6 +168,7 @@ impl SettingsView {
         account: Account,
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
+        downloads: Entity<Downloads>,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
@@ -173,6 +176,7 @@ impl SettingsView {
             account,
             catalog,
             covers,
+            downloads,
             covers_size: None,
             pane: Pane::General,
             search: None,

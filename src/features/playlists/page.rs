@@ -18,6 +18,7 @@ use crate::{
         artwork::cover_button,
         catalog::Filter,
         covers::{Covers, cover},
+        downloads::{Target, download_button},
         dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
         playback::{Playback, song_row},
@@ -234,6 +235,7 @@ impl PlaylistPage {
         let empty = self.shown.is_empty();
         let more = playlist.editable.then(|| {
             let playlists = self.playlists.clone();
+            let playlist = playlist.clone();
             Button::new("playlist-more")
                 .icon(IconName::Ellipsis)
                 .ghost()
@@ -254,6 +256,15 @@ impl PlaylistPage {
                             }),
                     )
                 })
+        });
+        let downloads = self.playback.read(cx).downloads();
+        let download = playlist.songs.is_some().then(|| {
+            download_button(
+                &playlist.name,
+                Target::Playlist(playlist.id.clone()),
+                downloads,
+                cx,
+            )
         });
         let page = cx.entity();
         let sort = sort_button(SORTS, self.order, move |order, cx| {
@@ -291,6 +302,7 @@ impl PlaylistPage {
                 }))
                 .into_any_element(),
         ];
+        actions.extend(download.map(IntoElement::into_any_element));
         actions.extend(more.map(IntoElement::into_any_element));
         actions
     }

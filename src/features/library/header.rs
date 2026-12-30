@@ -68,7 +68,10 @@ impl Library {
             .flex_none()
             .px(MARGIN)
             .border_b_1()
-            .border_color(cx.theme().border)
+            .border_color(match compact {
+                true => cx.theme().border,
+                false => transparent_black(),
+            })
             .child(line)
             .children(below);
         window_handle("header", header)

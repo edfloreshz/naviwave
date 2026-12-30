@@ -27,6 +27,7 @@ use super::{
     settings::{Settings, SettingsEvent, SettingsView, SettingsWindow},
     songs::SongsPage,
     sorting::{Order, OrderChanged, Orders},
+    tint::glow,
 };
 use crate::{
     audio::Player,
@@ -64,6 +65,7 @@ pub struct Library {
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
+    tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
     _subscriptions: [Subscription; 10],
@@ -184,6 +186,7 @@ impl Library {
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
+            tint: None,
             focus,
             menu: None,
             _subscriptions: subscriptions,
@@ -483,6 +486,19 @@ impl Library {
         }
     }
 
+    fn update_tint(&mut self, cx: &mut Context<Self>) {
+        let Some(artwork) = self.current().page.artwork(cx) else {
+            self.tint = None;
+            return;
+        };
+        let tint = self
+            .covers
+            .update(cx, |covers, cx| covers.tint(&artwork, cx));
+        if let Some(tint) = tint {
+            self.tint = tint;
+        }
+    }
+
     fn current(&self) -> &OpenPage {
         self.stack.last().unwrap_or(&self.root)
     }
@@ -502,6 +518,8 @@ impl Render for Library {
             .playback
             .update(cx, |playback, cx| playback.side_panel(window, cx));
         let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
+        self.update_tint(cx);
+        let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;
         self.with_shortcuts(div(), cx)
             .flex()
@@ -521,7 +539,9 @@ impl Render for Library {
                             .flex_1()
                             .min_w_0()
                             .h_full()
+                            .relative()
                             .bg(background)
+                            .children(glow)
                             .child(self.header(width, cx))
                             .children(self.banner(cx))
                             .child(div().flex_1().min_h_0().child(page)),

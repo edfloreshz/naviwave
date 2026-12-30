@@ -137,6 +137,10 @@ impl AlbumPage {
         artist_links(&self.album.artist, &self.album.artists, &artist_handler(cx))
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        self.album.cover.as_ref()
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         let mut details: Vec<String> = self.album.year.iter().map(i32::to_string).collect();
         if self.songs.is_some() {

@@ -60,6 +60,11 @@ impl GenresPage {
         this
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        let mut genres = self.genres.iter().flatten();
+        genres.find_map(|genre| genre.cover.as_ref())
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         Some(count(self.genres.as_ref()?.len(), "genre").into())
     }

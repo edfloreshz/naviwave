@@ -114,6 +114,15 @@ impl FavouritesPage {
         cx.notify();
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        let starred = self.starred.as_ref()?;
+        let mut albums = starred.albums.iter();
+        let mut songs = starred.songs.iter();
+        albums
+            .find_map(|album| album.cover.as_ref())
+            .or_else(|| songs.find_map(|song| song.cover.as_ref()))
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         let starred = self.starred.as_ref()?;
         let items = starred.artists.len() + starred.albums.len() + starred.songs.len();

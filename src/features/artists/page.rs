@@ -62,6 +62,11 @@ impl ArtistsPage {
         this
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        let mut artists = self.artists.iter().flatten();
+        artists.find_map(|artist| artist.cover.as_ref())
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         Some(count(self.artists.as_ref()?.len(), "artist").into())
     }

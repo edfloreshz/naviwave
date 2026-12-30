@@ -142,6 +142,11 @@ impl PlaylistPage {
             .map_or("Playlist".into(), |playlist| playlist.name.clone().into())
     }
 
+    pub fn artwork(&self, cx: &App) -> Option<String> {
+        let songs = self.songs(cx);
+        songs.iter().find_map(|song| song.cover.clone())
+    }
+
     pub fn cover(&self, size: Pixels, cx: &mut App) -> Stateful<Div> {
         let mut found = Vec::new();
         let mut albums = Vec::new();

@@ -14,6 +14,7 @@ use crate::accent;
 pub use window::{SettingsEvent, SettingsView, SettingsWindow};
 
 const HIGHLIGHT: f32 = 0.12;
+const HOVER: f32 = 0.06;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Appearance {
@@ -86,6 +87,7 @@ impl Appearance {
         }
         Theme::update(cx, |theme| {
             theme.colors.sidebar_accent = theme.colors.foreground.opacity(HIGHLIGHT);
+            theme.colors.list_hover = theme.colors.foreground.opacity(HOVER);
         });
         accent::apply(cx);
     }

@@ -135,6 +135,15 @@ impl SearchPage {
         cx.notify();
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        let results = self.results.as_ref()?;
+        let mut albums = results.albums.iter();
+        let mut songs = results.songs.iter();
+        albums
+            .find_map(|album| album.cover.as_ref())
+            .or_else(|| songs.find_map(|song| song.cover.as_ref()))
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         let results = self.results.as_ref()?;
         let found = results.artists.len()

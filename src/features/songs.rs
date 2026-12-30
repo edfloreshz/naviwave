@@ -85,6 +85,11 @@ impl SongsPage {
         self.arrange(cx);
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        let mut songs = self.songs.iter().flatten();
+        songs.find_map(|song| song.cover.as_ref())
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         Some(count(self.songs.as_ref()?.len(), "song").into())
     }

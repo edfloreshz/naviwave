@@ -125,6 +125,19 @@ impl Page {
         }
     }
 
+    pub fn artwork(&self, cx: &App) -> Option<String> {
+        match self {
+            Self::Artists(page) => page.read(cx).artwork().cloned(),
+            Self::Albums(page) => page.read(cx).artwork().cloned(),
+            Self::Album(page) => page.read(cx).artwork().cloned(),
+            Self::Search(page) => page.read(cx).artwork().cloned(),
+            Self::Songs(page) => page.read(cx).artwork().cloned(),
+            Self::Genres(page) => page.read(cx).artwork().cloned(),
+            Self::Favourites(page) => page.read(cx).artwork().cloned(),
+            Self::Playlist(page) => page.read(cx).artwork(cx),
+        }
+    }
+
     pub fn has_cover(&self) -> bool {
         matches!(self, Self::Album(_) | Self::Playlist(_))
     }

@@ -186,6 +186,10 @@ impl AlbumGrid {
         }
     }
 
+    pub fn artwork(&self) -> Option<&String> {
+        self.shown.iter().find_map(|album| album.cover.as_ref())
+    }
+
     pub fn details(&self) -> Option<SharedString> {
         if self.state == State::Empty {
             return None;

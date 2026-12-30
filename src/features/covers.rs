@@ -13,6 +13,7 @@ use gpui_kit::{
     *,
 };
 
+use super::tint::tint_of;
 use crate::subsonic::{COVER_SIZE, LARGE_COVER_SIZE, Problem, Subsonic};
 
 pub const RADIUS: Pixels = px(6.);
@@ -23,7 +24,7 @@ const DISK_LIMIT: u64 = 500 * 1024 * 1024;
 
 enum State {
     Loading,
-    Ready(Arc<RenderImage>),
+    Ready(Arc<RenderImage>, Option<Hsla>),
     Failed,
 }
 
@@ -73,7 +74,7 @@ impl Covers {
         if let Some(cover) = self.covers.get_mut(id) {
             cover.used = self.clock;
             return match &cover.state {
-                State::Ready(image) => Some(image.clone()),
+                State::Ready(image, _) => Some(image.clone()),
                 State::Loading | State::Failed => None,
             };
         }
@@ -97,14 +98,16 @@ impl Covers {
                 };
                 let saved = file.as_ref().and_then(|file| fs::read(file).ok());
                 if let Some(image) = saved.and_then(|bytes| decode(bytes).ok()) {
-                    return Ok(image);
+                    let tint = tint_of(&image);
+                    return Ok((image, tint));
                 }
                 let bytes = subsonic.cover(&id, COVER_SIZE).await?;
                 let image = decode(bytes.clone())?;
                 if let Some(file) = file {
                     save(&file, &bytes).ok();
                 }
-                anyhow::Ok(image)
+                let tint = tint_of(&image);
+                anyhow::Ok((image, tint))
             }
         });
         cx.spawn(async move |this, cx| {
@@ -119,6 +122,15 @@ impl Covers {
         })
         .detach();
         None
+    }
+
+    pub fn tint(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Option<Hsla>> {
+        self.get(id, cx);
+        match self.covers.get(id)?.state {
+            State::Loading => None,
+            State::Ready(_, tint) => Some(tint),
+            State::Failed => Some(None),
+        }
     }
 
     pub fn saved_size(&self, cx: &App) -> Task<u64> {
@@ -140,7 +152,7 @@ impl Covers {
 
     pub fn clear(&mut self, cx: &mut App) {
         for cover in self.covers.drain().map(|(_, cover)| cover) {
-            if let State::Ready(image) = cover.state {
+            if let State::Ready(image, _) = cover.state {
                 cx.drop_image(image, None);
             }
         }
@@ -154,9 +166,14 @@ impl Covers {
         }
     }
 
-    fn store(&mut self, id: String, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
+    fn store(
+        &mut self,
+        id: String,
+        image: Option<(Arc<RenderImage>, Option<Hsla>)>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(cover) = self.covers.get_mut(&id) {
-            cover.state = image.map_or(State::Failed, State::Ready);
+            cover.state = image.map_or(State::Failed, |(image, tint)| State::Ready(image, tint));
         }
         while self.covers.len() > LIMIT {
             let oldest = self
@@ -168,7 +185,7 @@ impl Covers {
             let Some(cover) = oldest.and_then(|id| self.covers.remove(&id)) else {
                 break;
             };
-            if let State::Ready(image) = cover.state {
+            if let State::Ready(image, _) = cover.state {
                 cx.drop_image(image, None);
             }
         }

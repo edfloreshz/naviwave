@@ -15,4 +15,5 @@ pub mod selection;
 pub mod settings;
 pub mod songs;
 pub mod sorting;
+pub mod tint;
 pub mod welcome;

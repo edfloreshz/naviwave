@@ -12,6 +12,7 @@ use gpui_kit::{
 use crate::{
     config::Account,
     subsonic::{Server, Subsonic, find_server},
+    ui::app_icon,
 };
 
 pub struct Connected {
@@ -230,7 +231,7 @@ impl Render for Welcome {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (icon, title, text, action): (_, SharedString, SharedString, _) = match self.step {
             Step::Welcome => (
-                IconName::Music,
+                None,
                 "Welcome to Naviwave".into(),
                 "Play the music on your own Navidrome or Subsonic server. \
                  Setting it up takes a minute."
@@ -238,7 +239,7 @@ impl Render for Welcome {
                 "Get started",
             ),
             Step::Server => (
-                IconName::Server,
+                Some(IconName::Server),
                 "Where's your music?".into(),
                 "Enter the address you use to open your server in a browser.".into(),
                 "Continue",
@@ -250,7 +251,7 @@ impl Render for Welcome {
                     .map(|server| (server.name.clone(), server.host()))
                     .unwrap_or_default();
                 (
-                    IconName::User,
+                    Some(IconName::User),
                     "Sign in".into(),
                     format!("{name} at {host}").into(),
                     "Sign in",
@@ -258,6 +259,19 @@ impl Render for Welcome {
             }
         };
         let muted = cx.theme().muted_foreground;
+        let badge = match icon {
+            None => app_icon(px(80.), cx).into_any_element(),
+            Some(icon) => div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(64.))
+                .rounded(px(16.))
+                .bg(cx.theme().primary)
+                .text_color(cx.theme().primary_foreground)
+                .child(Icon::new(icon).size(px(30.)))
+                .into_any_element(),
+        };
 
         div()
             .flex()
@@ -272,17 +286,7 @@ impl Render for Welcome {
                     .items_center()
                     .gap_6()
                     .w(px(340.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(64.))
-                            .rounded(px(16.))
-                            .bg(cx.theme().primary)
-                            .text_color(cx.theme().primary_foreground)
-                            .child(Icon::new(icon).size(px(30.))),
-                    )
+                    .child(badge)
                     .child(
                         div()
                             .flex()

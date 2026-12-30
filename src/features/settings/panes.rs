@@ -1,7 +1,6 @@
 use gpui_kit::{
-    assets::IconName,
     component::{
-        ActiveTheme as _, Disableable as _, Icon,
+        ActiveTheme as _, Disableable as _,
         menu::{DropdownMenu as _, PopupMenuItem},
         switch::Switch,
     },
@@ -20,7 +19,7 @@ use crate::{
         library::{SECTIONS, Section},
     },
     subsonic::Quality,
-    ui::count,
+    ui::{app_icon, count},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -324,17 +323,7 @@ impl SettingsView {
                     .items_center()
                     .gap_2()
                     .pt_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(64.))
-                            .rounded(px(15.))
-                            .bg(palette(cx).accent)
-                            .text_color(palette(cx).on_accent)
-                            .child(Icon::new(IconName::Music).size(px(32.))),
-                    )
+                    .child(app_icon(px(80.), cx))
                     .child(
                         div()
                             .text_lg()

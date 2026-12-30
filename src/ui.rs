@@ -1,6 +1,9 @@
-use std::time::Duration;
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
-use gpui_kit::*;
+use gpui_kit::{component::ActiveTheme as _, *};
 
 pub const MARGIN: Pixels = px(24.);
 pub const SMALL_COVER: Pixels = px(32.);
@@ -76,4 +79,22 @@ pub fn section(title: &'static str) -> Div {
             .font_weight(FontWeight::SEMIBOLD)
             .child(title),
     )
+}
+
+static LIGHT_ICON: LazyLock<Arc<Image>> =
+    LazyLock::new(|| png(include_bytes!("../assets/icon-light.png")));
+static DARK_ICON: LazyLock<Arc<Image>> =
+    LazyLock::new(|| png(include_bytes!("../assets/icon-dark.png")));
+
+fn png(bytes: &[u8]) -> Arc<Image> {
+    Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
+}
+
+pub fn app_icon(size: Pixels, cx: &App) -> Img {
+    let icon = if cx.theme().is_dark() {
+        &DARK_ICON
+    } else {
+        &LIGHT_ICON
+    };
+    img(ImageSource::Image(LazyLock::force(icon).clone())).size(size)
 }

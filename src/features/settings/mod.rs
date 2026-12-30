@@ -9,7 +9,7 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 use super::library::Section;
-use crate::accent;
+use crate::{accent, subsonic::Quality};
 
 pub use window::{SettingsEvent, SettingsView, SettingsWindow};
 
@@ -39,6 +39,8 @@ pub struct Settings {
     pub layout: Layout,
     pub start_page: Section,
     pub report_plays: bool,
+    pub streaming_quality: Quality,
+    pub download_quality: Quality,
 }
 
 impl Default for Settings {
@@ -48,6 +50,8 @@ impl Default for Settings {
             layout: Layout::default(),
             start_page: Section::default(),
             report_plays: true,
+            streaming_quality: Quality::default(),
+            download_quality: Quality::default(),
         }
     }
 }

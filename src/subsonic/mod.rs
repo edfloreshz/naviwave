@@ -1,6 +1,7 @@
 mod models;
 mod playlists;
 mod problem;
+mod quality;
 mod server;
 
 use std::{
@@ -12,8 +13,8 @@ use std::{
 
 use anyhow::{Context as _, Result, anyhow};
 use opensubsonic::{
-    AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, StreamOptions,
-    SubsonicErrorCode, data::ArtistId3,
+    AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, SubsonicErrorCode,
+    data::ArtistId3,
 };
 use tokio::{
     runtime::{Builder, Runtime},
@@ -32,10 +33,11 @@ pub use models::{
     PlaylistChange, Song, Starred, relocate,
 };
 pub use problem::Problem;
+pub use quality::Quality;
 pub use server::{Server, find_server};
 
 pub const ALBUM_PAGE: usize = 200;
-pub const CONTENTS_VERSION: u32 = 1;
+pub const CONTENTS_VERSION: u32 = 2;
 const CONTENTS_PAGE: usize = 500;
 const PLAYS_PAGE: usize = 100;
 pub const COVER_SIZE: i32 = 400;
@@ -293,26 +295,29 @@ impl Subsonic {
 
     pub fn download(
         &self,
-        song: &str,
+        song: &Song,
+        quality: Quality,
         file: &Path,
         percent: Arc<AtomicU32>,
     ) -> impl Future<Output = Result<u64>> + use<> {
-        let url = self
-            .client
-            .stream_url(song, &StreamOptions::new().format("raw"));
+        let url = self.client.stream_url(&song.id, &quality.options(song));
         let file = file.to_owned();
+        let estimate = quality.estimate(song);
         spawn(async move {
-            audio::download(HTTP.clone(), url.map_err(describe)?, &file, &percent)
+            let url = url.map_err(describe)?;
+            audio::download(HTTP.clone(), url, &file, estimate, &percent)
                 .await
                 .map_err(lost_connection)
         })
     }
 
-    pub fn open(&self, track: u64, song: &Song) -> impl Future<Output = Result<Source>> + use<> {
-        let url = self
-            .client
-            .stream_url(&song.id, &StreamOptions::new().format("raw"));
-        let extension = song.suffix.clone();
+    pub fn open(
+        &self,
+        track: u64,
+        song: &Song,
+        quality: Quality,
+    ) -> impl Future<Output = Result<Source>> + use<> {
+        let url = self.client.stream_url(&song.id, &quality.options(song));
         spawn(async move {
             let file = AudioFile::open(HTTP.clone(), url.map_err(describe)?)
                 .await
@@ -321,7 +326,6 @@ impl Subsonic {
                 track,
                 start: Duration::ZERO,
                 file,
-                extension,
             })
         })
     }

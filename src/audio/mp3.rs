@@ -28,7 +28,8 @@ impl Index {
             start += 10 + size + footer;
         }
 
-        let mut buffer = vec![0; SCAN.min(file.length().checked_sub(start)? as usize)];
+        let length = file.length()?;
+        let mut buffer = vec![0; SCAN.min(length.checked_sub(start)? as usize)];
         if !file.peek(start, &mut buffer) {
             return None;
         }
@@ -39,7 +40,7 @@ impl Index {
         let tagged = info.starts_with(b"Xing") || info.starts_with(b"Info");
         Some(Self {
             first: start + if tagged { frame.size } else { 0 },
-            length: file.length(),
+            length,
             table: info
                 .starts_with(b"Xing")
                 .then(|| Table::parse(info, start))

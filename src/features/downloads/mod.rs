@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     store,
-    subsonic::{COVER_SIZE, Problem, Song, Subsonic},
+    subsonic::{COVER_SIZE, Lyrics, Problem, Quality, Song, Subsonic},
 };
 
 pub use controls::{confirm_remove_all, download_button, download_item};
@@ -68,10 +68,14 @@ pub struct Downloads {
     catalog: Entity<Catalog>,
     playlists: Entity<Playlists>,
     folder: Option<PathBuf>,
+    quality: Option<Quality>,
     kept: Kept,
     wanted: HashSet<String>,
     saved: HashMap<String, u64>,
     failed: HashSet<String>,
+    lyrics: HashSet<String>,
+    lyrics_skipped: HashSet<String>,
+    fetching_lyrics: Option<Task<()>>,
     running: HashMap<String, Download>,
     percents: Entity<HashMap<String, u32>>,
     measuring: Option<Task<()>>,
@@ -97,7 +101,12 @@ impl Downloads {
             .unwrap_or_default();
         let wanted: HashSet<String> = kept.all().map(|song| song.id.clone()).collect();
         let mut saved = HashMap::new();
-        if let Some(folder) = folder.as_deref().map(songs_in) {
+        let mut lyrics = HashSet::new();
+        if let Some(folder) = folder.as_deref() {
+            let texts = lyrics_in(folder);
+            let written = |id: &&String| file_for(&texts, id).exists();
+            lyrics.extend(wanted.iter().filter(written).cloned());
+            let folder = songs_in(folder);
             remove_partial(&folder);
             saved.extend(wanted.iter().filter_map(|id| {
                 let details = fs::metadata(file_for(&folder, id)).ok()?;
@@ -105,15 +114,19 @@ impl Downloads {
             }));
         }
         let subscription = cx.observe(&playlists, |this, _, cx| this.follow_playlists(cx));
-        let mut this = Self {
+        Self {
             subsonic,
             catalog,
             playlists,
             folder,
+            quality: None,
             kept,
             wanted,
             saved,
             failed: HashSet::new(),
+            lyrics,
+            lyrics_skipped: HashSet::new(),
+            fetching_lyrics: None,
             running: HashMap::new(),
             percents: cx.new(|_| HashMap::new()),
             measuring: None,
@@ -121,9 +134,13 @@ impl Downloads {
             stopped: false,
             waiting: None,
             _subscription: subscription,
-        };
-        this.start(cx);
-        this
+        }
+    }
+
+    pub fn set_quality(&mut self, quality: Quality, cx: &mut Context<Self>) {
+        if self.quality.replace(quality).is_none() {
+            self.start(cx);
+        }
     }
 
     pub fn has(&self, song: &str) -> bool {
@@ -133,6 +150,31 @@ impl Downloads {
     pub fn file(&self, song: &str) -> Option<PathBuf> {
         let folder = self.folder.as_deref().filter(|_| self.has(song))?;
         Some(file_for(&songs_in(folder), song))
+    }
+
+    pub fn lyrics(&self, song: &str) -> Option<Option<Lyrics>> {
+        let folder = self.folder.as_deref()?;
+        let bytes = fs::read(file_for(&lyrics_in(folder), song)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn keep_lyrics(&mut self, song: &str, lyrics: &Option<Lyrics>) {
+        let Some(folder) = self
+            .folder
+            .as_deref()
+            .filter(|_| self.wanted.contains(song))
+        else {
+            return;
+        };
+        if lyrics.is_none() && self.lyrics.contains(song) {
+            return;
+        }
+        let file = file_for(&lyrics_in(folder), song);
+        if let Ok(bytes) = serde_json::to_vec(lyrics)
+            && covers::save(&file, &bytes).is_ok()
+        {
+            self.lyrics.insert(song.to_owned());
+        }
     }
 
     pub fn songs(&self) -> Vec<Arc<Song>> {
@@ -253,6 +295,7 @@ impl Downloads {
         self.folder = None;
         self.waiting = None;
         self.measuring = None;
+        self.fetching_lyrics = None;
         self.running.clear();
     }
 
@@ -285,11 +328,16 @@ impl Downloads {
         self.wanted = self.kept.all().map(|song| song.id.clone()).collect();
         self.running.retain(|id, _| self.wanted.contains(id));
         self.failed.retain(|id| self.wanted.contains(id));
+        self.lyrics_skipped.clear();
         if let Some(folder) = self.folder.clone() {
             let songs = songs_in(&folder);
             let before = self.saved.len();
             self.saved.retain(|id, _| {
                 self.wanted.contains(id) || fs::remove_file(file_for(&songs, id)).is_err()
+            });
+            let texts = lyrics_in(&folder);
+            self.lyrics.retain(|id| {
+                self.wanted.contains(id) || fs::remove_file(file_for(&texts, id)).is_err()
             });
             if self.saved.len() < before {
                 self.remove_covers(&folder, cx);
@@ -326,9 +374,10 @@ impl Downloads {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else {
+        let Some((folder, quality)) = self.folder.clone().zip(self.quality) else {
             return;
         };
+        self.fetch_lyrics(cx);
         while !self.stopped && self.waiting.is_none() && self.running.len() < AT_ONCE {
             let next = self.kept.all().find(|song| {
                 !self.has(&song.id)
@@ -347,11 +396,14 @@ impl Downloads {
                 .collect();
             let subsonic = self.subsonic.clone();
             let id = song.id.clone();
+            let current = self.catalog.read(cx).song(&id).unwrap_or(&song).clone();
             let percent = Arc::new(AtomicU32::new(0));
             let received = percent.clone();
             let task = cx.spawn(async move |this, cx| {
                 save_covers(&subsonic, covers).await;
-                let result = subsonic.download(&song.id, &partial, received).await;
+                let result = subsonic
+                    .download(&current, quality, &partial, received)
+                    .await;
                 this.update(cx, |this, cx| {
                     let result = result.and_then(|size| {
                         fs::rename(&partial, &file)?;
@@ -367,6 +419,49 @@ impl Downloads {
             self.running.insert(id, Download { percent, task });
             self.measure(cx);
         }
+    }
+
+    fn fetch_lyrics(&mut self, cx: &mut Context<Self>) {
+        if self.fetching_lyrics.is_some() {
+            return;
+        }
+        self.fetching_lyrics = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let next = this.update(cx, |this, _| {
+                    let next = this.kept.all().find(|song| {
+                        this.has(&song.id)
+                            && !this.lyrics.contains(&song.id)
+                            && !this.lyrics_skipped.contains(&song.id)
+                    });
+                    let next = next.map(|song| (song.id.clone(), this.subsonic.lyrics(song)));
+                    if next.is_none()
+                        && let Some(task) = this.fetching_lyrics.take()
+                    {
+                        task.detach();
+                    }
+                    next
+                });
+                let Ok(Some((id, lyrics))) = next else {
+                    return;
+                };
+                let lyrics = lyrics.await;
+                let offline = this.update(cx, |this, cx| {
+                    if let Ok(lyrics) = &lyrics {
+                        this.keep_lyrics(&id, lyrics);
+                    }
+                    let offline = lyrics.is_err() && this.catalog.read(cx).is_offline();
+                    if !offline && !this.lyrics.contains(&id) {
+                        this.lyrics_skipped.insert(id);
+                    }
+                    offline
+                });
+                match offline {
+                    Ok(true) => cx.background_executor().timer(RETRY_AFTER).await,
+                    Ok(false) => {}
+                    Err(_) => return,
+                }
+            }
+        }));
     }
 
     fn measure(&mut self, cx: &mut Context<Self>) {
@@ -443,6 +538,10 @@ fn songs_in(folder: &Path) -> PathBuf {
 
 pub fn covers_in(folder: &Path) -> PathBuf {
     folder.join("covers")
+}
+
+fn lyrics_in(folder: &Path) -> PathBuf {
+    folder.join("lyrics")
 }
 
 fn remove_partial(folder: &Path) {

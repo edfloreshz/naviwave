@@ -9,12 +9,13 @@ use gpui_kit::{
 };
 
 use super::{
-    Appearance, Layout, SettingsEvent, SettingsView,
+    Appearance, Layout, Settings, SettingsEvent, SettingsView,
     style::{button, group, palette, row},
     window::Pane,
 };
 use crate::{
     features::{downloads::confirm_remove_all, library::SECTIONS},
+    subsonic::Quality,
     ui::count,
 };
 
@@ -24,21 +25,25 @@ pub enum Setting {
     StartPage,
     Appearance,
     Layout,
+    StreamingQuality,
     ReportPlays,
     Music,
+    DownloadQuality,
     Downloads,
     Covers,
     Version,
 }
 
 impl Setting {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Account,
         Self::StartPage,
         Self::Appearance,
         Self::Layout,
+        Self::StreamingQuality,
         Self::ReportPlays,
         Self::Music,
+        Self::DownloadQuality,
         Self::Downloads,
         Self::Covers,
         Self::Version,
@@ -48,8 +53,8 @@ impl Setting {
         match self {
             Self::Account | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout => Pane::Appearance,
-            Self::ReportPlays => Pane::Playback,
-            Self::Music | Self::Downloads | Self::Covers => Pane::Library,
+            Self::StreamingQuality | Self::ReportPlays => Pane::Playback,
+            Self::Music | Self::DownloadQuality | Self::Downloads | Self::Covers => Pane::Library,
             Self::Version => Pane::About,
         }
     }
@@ -61,6 +66,12 @@ impl Setting {
             Self::Appearance => "appearance theme system light dark mode colour color",
             Self::Layout => {
                 "album and playlist pages layout design default compact header title large cover artwork"
+            }
+            Self::StreamingQuality => {
+                "streaming quality bitrate original lossless high medium low data convert"
+            }
+            Self::DownloadQuality => {
+                "download quality bitrate original lossless flac high medium low offline convert"
             }
             Self::ReportPlays => {
                 "report plays to the server scrobble play counts recently played most played history"
@@ -89,6 +100,39 @@ impl SettingsView {
                     Layout::Default => "A large cover and the title sit above the songs.",
                 };
                 row("Album and playlist pages", detail, self.layout(cx), cx)
+            }
+            Setting::StreamingQuality => {
+                let chosen = self.settings.streaming_quality;
+                let detail = match chosen {
+                    Quality::Original => "Plays the files as they are on the server.",
+                    _ => "The server converts larger files. Applies from the next song.",
+                };
+                let quality = self.quality(
+                    "streaming-quality",
+                    chosen,
+                    &Quality::STREAMING,
+                    |settings, quality| settings.streaming_quality = quality,
+                    cx,
+                );
+                row("Streaming quality", detail, quality, cx)
+            }
+            Setting::DownloadQuality => {
+                let chosen = self.settings.download_quality;
+                let detail = match chosen {
+                    Quality::Original => "Saves the files as they are on the server.",
+                    Quality::Lossless => {
+                        "Converts other lossless formats to FLAC and keeps the rest as they are."
+                    }
+                    _ => "The server converts larger files. Applies to new downloads.",
+                };
+                let quality = self.quality(
+                    "download-quality",
+                    chosen,
+                    &Quality::DOWNLOADS,
+                    |settings, quality| settings.download_quality = quality,
+                    cx,
+                );
+                row("Download quality", detail, quality, cx)
             }
             Setting::ReportPlays => self.report_plays(cx),
             Setting::Music => self.music(cx),
@@ -270,6 +314,33 @@ impl SettingsView {
                             .on_click(move |_, _, cx| {
                                 view.update(cx, |view, cx| {
                                     view.change(|settings| settings.start_page = section, cx);
+                                });
+                            }),
+                    )
+                })
+            })
+    }
+
+    fn quality(
+        &self,
+        id: &'static str,
+        chosen: Quality,
+        choices: &'static [Quality],
+        choose: fn(&mut Settings, Quality),
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let view = cx.entity();
+        button(id, chosen.name(), cx)
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                choices.iter().fold(menu, |menu, quality| {
+                    let (view, quality) = (view.clone(), *quality);
+                    menu.item(
+                        PopupMenuItem::new(quality.name())
+                            .checked(quality == chosen)
+                            .on_click(move |_, _, cx| {
+                                view.update(cx, |view, cx| {
+                                    view.change(|settings| choose(settings, quality), cx);
                                 });
                             }),
                     )

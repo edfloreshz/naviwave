@@ -64,14 +64,25 @@ impl Playback {
         let Some(song) = song else {
             return;
         };
+        let saved = self.downloads.read(cx).lyrics(&song.id);
+        if self.catalog.read(cx).is_offline()
+            && let Some(saved) = saved
+        {
+            self.lyrics.state = saved.map_or(State::Missing, State::Found);
+            return;
+        }
         let lyrics = self.subsonic.lyrics(&song);
         self.lyrics.loading = Some(cx.spawn(async move |this, cx| {
             let lyrics = lyrics.await;
             this.update(cx, |this, cx| {
-                this.lyrics.state = match lyrics {
-                    Ok(Some(lyrics)) => State::Found(lyrics),
-                    Ok(None) => State::Missing,
-                    Err(error) => State::Failed(error.to_string().into()),
+                if let Ok(lyrics) = &lyrics {
+                    this.downloads
+                        .update(cx, |downloads, _| downloads.keep_lyrics(&song.id, lyrics));
+                }
+                this.lyrics.state = match (lyrics, saved) {
+                    (Ok(Some(lyrics)), _) | (_, Some(Some(lyrics))) => State::Found(lyrics),
+                    (Ok(None), _) | (_, Some(None)) => State::Missing,
+                    (Err(error), None) => State::Failed(error.to_string().into()),
                 };
                 cx.notify();
             })

@@ -222,6 +222,8 @@ pub struct Song {
     pub cover: Option<String>,
     pub suffix: Option<String>,
     #[serde(default)]
+    pub lossless: bool,
+    #[serde(default)]
     pub year: Option<i32>,
     #[serde(default)]
     pub added: String,
@@ -231,13 +233,13 @@ pub struct Song {
     pub genres: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Lyrics {
     pub synced: bool,
     pub lines: Vec<LyricLine>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LyricLine {
     pub start: Option<Duration>,
     pub text: String,
@@ -371,6 +373,7 @@ impl From<Child> for Song {
             duration: Duration::from_secs(song.duration.unwrap_or(0).max(0) as u64),
             cover: song.cover_art,
             suffix: song.suffix,
+            lossless: song.bit_depth.is_some_and(|depth| depth > 0),
             year: song.year.filter(|year| *year > 0),
             added: date(song.created),
             genres: genres(song.genres, song.genre),

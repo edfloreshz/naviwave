@@ -101,7 +101,7 @@ impl Library {
         });
         let settings = config.settings;
         playback.update(cx, |playback, cx| {
-            playback.report_plays(settings.report_plays, cx);
+            playback.configure(&settings, cx);
         });
         let favourites = playback.read(cx).favourites().clone();
         let playlists = playback.read(cx).playlists().clone();
@@ -384,7 +384,7 @@ impl Library {
             SettingsEvent::Changed(settings) => {
                 this.settings = *settings;
                 this.playback.update(cx, |playback, cx| {
-                    playback.report_plays(settings.report_plays, cx);
+                    playback.configure(settings, cx);
                 });
                 cx.emit(LibraryEvent::Settings(*settings));
                 cx.notify();

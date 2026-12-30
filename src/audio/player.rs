@@ -26,7 +26,7 @@ use symphonia::core::{
     common::Tier,
     errors::Error as DecodeError,
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType, probe::Hint},
-    io::MediaSourceStream,
+    io::{MediaSource as _, MediaSourceStream},
     meta::MetadataOptions,
     units::{Time, TimeBase},
 };
@@ -52,7 +52,6 @@ pub struct Source {
     pub track: u64,
     pub start: Duration,
     pub file: AudioFile,
-    pub extension: Option<String>,
 }
 
 enum Command {
@@ -500,7 +499,8 @@ impl Engine {
 struct Decoding {
     track: u64,
     started: bool,
-    file: Handle,
+    seekable: bool,
+    file: AudioFile,
     params: AudioCodecParameters,
     lead: f64,
     total: Option<f64>,
@@ -517,16 +517,13 @@ struct Decoding {
 
 impl Decoding {
     fn open(mut input: Source) -> Result<Self> {
-        let file = input.file.handle();
+        let file = input.file.reopen();
+        let seekable = input.file.is_seekable();
         let trim = mp4::read_trim(&mut input.file)?;
-        let mut hint = Hint::new();
-        if let Some(extension) = &input.extension {
-            hint.with_extension(extension);
-        }
         let stream = MediaSourceStream::new(Box::new(input.file), Default::default());
         let format = symphonia::default::get_probe()
             .probe(
-                &hint,
+                &Hint::new(),
                 stream,
                 FormatOptions::default(),
                 MetadataOptions::default(),
@@ -568,6 +565,7 @@ impl Decoding {
             track: input.track,
             started: false,
             track_id: track.id,
+            seekable,
             file,
             lead: rate.map_or(0., |rate| start_padding as f64 / rate),
             total: frames.zip(rate).map(|(frames, rate)| frames as f64 / rate),
@@ -637,6 +635,18 @@ impl Decoding {
 
     fn seek(&mut self, position: Duration) -> Result<()> {
         let seconds = position.as_secs_f64();
+        if !self.seekable {
+            *self = Self::open(Source {
+                track: self.track,
+                start: Duration::ZERO,
+                file: self.file.reopen(),
+            })?;
+        }
+        if !self.seekable {
+            self.skip_until = Some(seconds);
+            self.started = true;
+            return Ok(());
+        }
         let start = (seconds + self.delay.unwrap_or_default() - PREROLL).max(0.);
         if !self.jump(start)? {
             if self.shift.take().is_some() {
@@ -655,11 +665,11 @@ impl Decoding {
         let Some(total) = self.total.filter(|_| self.params.codec == CODEC_ID_MP3) else {
             return Ok(false);
         };
-        let Some(index) = mp3::Index::read(&self.file) else {
+        let Some(index) = mp3::Index::read(&self.file.handle()) else {
             return Ok(false);
         };
         let byte = index.byte_at((start + self.lead) / total);
-        if self.file.missing_before(byte) <= EXACT_SEEK_LIMIT {
+        if self.file.handle().missing_before(byte) <= EXACT_SEEK_LIMIT {
             return Ok(false);
         }
         let linear = index.linear_fraction(byte) * total - self.lead;

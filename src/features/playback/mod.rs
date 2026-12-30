@@ -28,11 +28,12 @@ use super::{
     favourites::Favourites,
     playlists::{Playlists, PlaylistsEvent},
     selection::Selection,
+    settings::Settings,
 };
 use crate::{
     audio::{AudioFile, Player, Snapshot, Source},
     config::Account,
-    subsonic::{Problem, Song, Subsonic},
+    subsonic::{Problem, Quality, Song, Subsonic},
 };
 use controls::Controls;
 use lyrics_panel::ShownLyrics;
@@ -104,6 +105,7 @@ pub struct Playback {
     next: Option<Next>,
     dropped: Option<u64>,
     repeat: Repeat,
+    quality: Quality,
     folder: Option<PathBuf>,
     unsaved: bool,
     saving: bool,
@@ -251,6 +253,7 @@ impl Playback {
             next: None,
             dropped: None,
             repeat,
+            quality: Quality::default(),
             folder,
             unsaved: false,
             saving: false,
@@ -439,7 +442,7 @@ impl Playback {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Option<Source>) + 'static,
     ) {
-        let request = self.request;
+        let (request, quality) = (self.request, self.quality);
         let subsonic = self.subsonic.clone();
         let song = entry.song.clone();
         let saved = self.downloads.read(cx).file(&song.id);
@@ -455,9 +458,8 @@ impl Playback {
                     track,
                     start: Duration::ZERO,
                     file,
-                    extension: song.suffix.clone(),
                 }),
-                None => subsonic.open(track, &song).await,
+                None => subsonic.open(track, &song, quality).await,
             };
             this.update(cx, |this, cx| {
                 if this.request != request {
@@ -641,8 +643,13 @@ impl Playback {
         }
     }
 
-    pub fn report_plays(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        self.plays.update(cx, |plays, _| plays.set_enabled(enabled));
+    pub fn configure(&mut self, settings: &Settings, cx: &mut Context<Self>) {
+        self.quality = settings.streaming_quality;
+        self.plays
+            .update(cx, |plays, _| plays.set_enabled(settings.report_plays));
+        self.downloads.update(cx, |downloads, cx| {
+            downloads.set_quality(settings.download_quality, cx);
+        });
     }
 
     pub fn forget(&mut self, cx: &mut Context<Self>) {

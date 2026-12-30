@@ -9,7 +9,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 cargo build --release
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/naviwave "$app/Contents/MacOS/naviwave"
+cp target/release/Naviwave "$app/Contents/MacOS/Naviwave"
 xcrun actool "$PWD/assets/Naviwave.icon" --compile "$PWD/$app/Contents/Resources" \
     --app-icon Naviwave --platform macosx --minimum-deployment-target 12.0 \
     --output-partial-info-plist "$PWD/target/icon.plist" >/dev/null
@@ -19,7 +19,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>naviwave</string>
+    <key>CFBundleExecutable</key><string>Naviwave</string>
     <key>CFBundleIdentifier</key><string>dev.edfloreshz.naviwave</string>
     <key>CFBundleName</key><string>Naviwave</string>
     <key>CFBundlePackageType</key><string>APPL</string>

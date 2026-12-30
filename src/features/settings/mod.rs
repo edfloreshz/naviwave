@@ -25,8 +25,8 @@ pub enum Appearance {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Layout {
-    #[default]
     Compact,
+    #[default]
     Classic,
 }
 

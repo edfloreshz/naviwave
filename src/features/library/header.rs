@@ -75,7 +75,7 @@ impl Library {
     }
 
     fn has_banner(&self) -> bool {
-        self.settings.layout == Layout::Classic && self.current().page.has_cover()
+        self.settings.layout == Layout::Default && self.current().page.has_cover()
     }
 
     pub fn banner(&self, cx: &mut Context<Self>) -> Option<Div> {

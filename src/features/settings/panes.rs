@@ -55,7 +55,7 @@ impl Setting {
             Self::StartPage => "open naviui on startup start page launch home",
             Self::Appearance => "appearance theme system light dark mode colour color",
             Self::Layout => {
-                "album and playlist pages layout design compact classic header title large cover artwork"
+                "album and playlist pages layout design default compact header title large cover artwork"
             }
             Self::ReportPlays => {
                 "report plays to the server scrobble play counts recently played most played history"
@@ -78,7 +78,7 @@ impl SettingsView {
             Setting::Layout => {
                 let detail = match self.settings.layout {
                     Layout::Compact => "The cover and title sit in the header bar.",
-                    Layout::Classic => "A large cover and the title sit above the songs.",
+                    Layout::Default => "A large cover and the title sit above the songs.",
                 };
                 row("Album and playlist pages", detail, self.layout(cx), cx)
             }

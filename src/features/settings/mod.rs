@@ -25,9 +25,10 @@ pub enum Appearance {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Layout {
-    Compact,
     #[default]
-    Classic,
+    #[serde(alias = "Classic")]
+    Default,
+    Compact,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -51,12 +52,12 @@ impl Default for Settings {
 }
 
 impl Layout {
-    const ALL: [Self; 2] = [Self::Compact, Self::Classic];
+    const ALL: [Self; 2] = [Self::Default, Self::Compact];
 
     fn name(self) -> &'static str {
         match self {
+            Self::Default => "Default",
             Self::Compact => "Compact",
-            Self::Classic => "Classic",
         }
     }
 }

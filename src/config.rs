@@ -1,9 +1,15 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::features::{settings::Settings, sorting::Orders};
+
+const NAME: &str = "naviwave";
+const FORMER_NAME: &str = "naviui";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Account {
@@ -42,32 +48,40 @@ impl Config {
 
 impl Account {
     pub fn password(&self) -> Result<Option<String>> {
-        match self.entry()?.get_password() {
-            Ok(password) => Ok(Some(password)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(error).context("couldn't read the saved password"),
+        if let Some(password) = read(&self.entry(NAME)?)? {
+            return Ok(Some(password));
         }
+        let password = read(&self.entry(FORMER_NAME)?)?;
+        if let Some(password) = &password {
+            self.set_password(password).ok();
+        }
+        Ok(password)
     }
 
     pub fn set_password(&self, password: &str) -> Result<()> {
-        self.entry()?
+        self.entry(NAME)?
             .set_password(password)
-            .context("couldn't save your password")
+            .context("couldn't save your password")?;
+        self.entry(FORMER_NAME)?.delete_credential().ok();
+        Ok(())
     }
 
     pub fn forget_password(&self) -> Result<()> {
-        match self.entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(error).context("couldn't remove the saved password"),
+        for name in [NAME, FORMER_NAME] {
+            match self.entry(name)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(error) => return Err(error).context("couldn't remove the saved password"),
+            }
         }
+        Ok(())
     }
 
     pub fn cache_folder(&self) -> Option<PathBuf> {
-        Some(dirs::cache_dir()?.join("naviui").join(self.folder_name()))
+        Some(folder_in(&dirs::cache_dir()?).join(self.folder_name()))
     }
 
     pub fn downloads_folder(&self) -> Option<PathBuf> {
-        let folder = dirs::data_dir()?.join("naviui").join("downloads");
+        let folder = folder_in(&dirs::data_dir()?).join("downloads");
         Some(folder.join(self.folder_name()))
     }
 
@@ -82,13 +96,30 @@ impl Account {
             .collect()
     }
 
-    fn entry(&self) -> Result<keyring::Entry> {
+    fn entry(&self, name: &str) -> Result<keyring::Entry> {
         let user = format!("{}@{}", self.username, self.url);
-        keyring::Entry::new("naviui", &user).context("couldn't open the keychain")
+        keyring::Entry::new(name, &user).context("couldn't open the keychain")
     }
+}
+
+fn read(entry: &keyring::Entry) -> Result<Option<String>> {
+    match entry.get_password() {
+        Ok(password) => Ok(Some(password)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error).context("couldn't read the saved password"),
+    }
+}
+
+fn folder_in(directory: &Path) -> PathBuf {
+    let folder = directory.join(NAME);
+    let former = directory.join(FORMER_NAME);
+    if !folder.exists() && former.exists() && fs::rename(&former, &folder).is_err() {
+        return former;
+    }
+    folder
 }
 
 fn path() -> Result<PathBuf> {
     let directory = dirs::config_dir().context("no configuration folder")?;
-    Ok(directory.join("naviui").join("config.json"))
+    Ok(folder_in(&directory).join("config.json"))
 }

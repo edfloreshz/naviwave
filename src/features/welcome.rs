@@ -231,7 +231,7 @@ impl Render for Welcome {
         let (icon, title, text, action): (_, SharedString, SharedString, _) = match self.step {
             Step::Welcome => (
                 IconName::Music,
-                "Welcome to naviui".into(),
+                "Welcome to Naviwave".into(),
                 "Play the music on your own Navidrome or Subsonic server. \
                  Setting it up takes a minute."
                     .into(),

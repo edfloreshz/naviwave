@@ -60,7 +60,7 @@ async fn probe(address: &str) -> Result<Server> {
     let path = path.strip_suffix("/app").unwrap_or(path);
     let path = format!("{path}/rest/ping");
     url.set_path(&path);
-    url.set_query(Some("v=1.16.1&c=naviui&f=json"));
+    url.set_query(Some("v=1.16.1&c=naviwave&f=json"));
     url.set_fragment(None);
     url.set_username("").ok();
     url.set_password(None).ok();

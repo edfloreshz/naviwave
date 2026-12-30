@@ -44,8 +44,8 @@ impl Controls {
             return None;
         }
         let mut media = MediaControls::new(PlatformConfig {
-            display_name: "naviui",
-            dbus_name: "naviui",
+            display_name: "Naviwave",
+            dbus_name: "naviwave",
             hwnd: None,
         })
         .ok()?;

@@ -68,7 +68,7 @@ impl Setting {
     pub fn words(self) -> &'static str {
         match self {
             Self::Account => "account sign out log out user username server address",
-            Self::StartPage => "open naviui on startup start page launch home",
+            Self::StartPage => "open naviwave on startup start page launch home",
             Self::Appearance => "appearance theme system light dark mode colour color",
             Self::Layout => {
                 "album and playlist pages layout design default compact header title large cover artwork"
@@ -90,7 +90,7 @@ impl Setting {
                 "downloads downloaded music offline storage disk space remove delete"
             }
             Self::Covers => "saved covers clear cache artwork images storage disk space",
-            Self::Version => "about naviui version",
+            Self::Version => "about naviwave version independent navidrome",
         }
     }
 }
@@ -110,7 +110,7 @@ impl SettingsView {
                     |settings, page| settings.start_page = page,
                     cx,
                 );
-                row("Open naviui on", "", page, cx)
+                row("Open Naviwave on", "", page, cx)
             }
             Setting::Appearance => self.appearance(cx),
             Setting::Layout => {
@@ -339,12 +339,20 @@ impl SettingsView {
                         div()
                             .text_lg()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("naviui"),
+                            .child("Naviwave"),
                     )
                     .child(
                         div()
                             .text_color(muted)
                             .child("A music player for Navidrome and Subsonic servers"),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(340.))
+                            .text_xs()
+                            .text_center()
+                            .text_color(muted)
+                            .child("An independent app, not affiliated with or endorsed by the Navidrome project."),
                     ),
             )
             .child(group(None, [version], cx))

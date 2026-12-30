@@ -13,7 +13,7 @@ pub const SETTINGS: &str = "Settings";
 const LIBRARY_NOT_TYPING: &str = "Library && !Input";
 
 actions!(
-    naviui,
+    naviwave,
     [
         Quit,
         Hide,
@@ -45,18 +45,18 @@ actions!(
 );
 
 #[derive(Clone, PartialEq, Action)]
-#[action(namespace = naviui, no_json)]
+#[action(namespace = naviwave, no_json)]
 pub struct Show(pub Section);
 
 #[derive(Clone, PartialEq, Action)]
-#[action(namespace = naviui, no_json)]
+#[action(namespace = naviwave, no_json)]
 pub struct SelectSong {
     pub down: bool,
     pub extend: bool,
 }
 
 #[derive(Clone, PartialEq, Action)]
-#[action(namespace = naviui, no_json)]
+#[action(namespace = naviwave, no_json)]
 pub struct SetRepeat(pub Repeat);
 
 pub fn init(cx: &mut App) {
@@ -134,16 +134,16 @@ pub fn show(status: Status, cx: &App) {
     };
     let sections = SECTIONS.map(|section| MenuItem::action(section.title(), Show(section)));
     cx.set_menus([
-        Menu::new("naviui").items([
+        Menu::new("Naviwave").items([
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("Hide naviui", Hide),
+            MenuItem::action("Hide Naviwave", Hide),
             MenuItem::action("Hide Others", HideOthers),
             MenuItem::action("Show All", ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Quit naviui", Quit),
+            MenuItem::action("Quit Naviwave", Quit),
         ]),
         Menu::new("File").items([MenuItem::action("New Playlist…", NewPlaylist)]),
         Menu::new("Edit").items([

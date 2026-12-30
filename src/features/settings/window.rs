@@ -81,7 +81,7 @@ impl Pane {
             Self::Appearance => "Appearance",
             Self::Playback => "Playback",
             Self::Library => "Library",
-            Self::About => "About naviui",
+            Self::About => "About Naviwave",
         }
     }
 

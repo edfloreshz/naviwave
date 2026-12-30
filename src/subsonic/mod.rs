@@ -73,7 +73,7 @@ impl Subsonic {
         let client = Client::new(&account.url, auth)
             .map_err(describe)?
             .with_http_client(HTTP.clone())
-            .with_client_name("naviui");
+            .with_client_name("naviwave");
         Ok(Self {
             client,
             username: account.username.as_str().into(),
@@ -459,7 +459,7 @@ fn describe(error: Error) -> anyhow::Error {
             Problem::Rejected("Wrong username or password.").into()
         }
         Some(SubsonicErrorCode::TokenAuthNotSupported) => {
-            Problem::Rejected("This account doesn't support token sign-in, which naviui needs.")
+            Problem::Rejected("This account doesn't support token sign-in, which Naviwave needs.")
                 .into()
         }
         _ if matches!(error, Error::Http(_)) => {

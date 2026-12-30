@@ -2,6 +2,7 @@ mod accent;
 mod app;
 mod audio;
 mod config;
+mod dock;
 mod features;
 mod glass;
 mod menu;
@@ -20,6 +21,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             init(cx);
+            dock::show_icon();
             menu::init(cx);
             menu::show(Default::default(), cx);
             let options = WindowOptions {

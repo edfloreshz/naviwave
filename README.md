@@ -7,8 +7,10 @@
 <p align="center">A <a href="https://www.navidrome.org">Navidrome</a> client for Linux and macOS, written in Rust with GPUI.</p>
 
 <p align="center">
-  <img src="assets/screenshots/light.webp" width="49%" alt="An album in Naviwave, light appearance">
-  <img src="assets/screenshots/dark.webp" width="49%" alt="An album in Naviwave, dark appearance">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dark.webp">
+    <img src="assets/screenshots/light.webp" alt="An album in Naviwave">
+  </picture>
 </p>
 
 ## Features

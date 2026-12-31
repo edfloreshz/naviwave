@@ -11,6 +11,7 @@ use gpui_kit::{
 use super::{
     albums::{GAP, album_card, columns},
     artists::{ArtistHandler, song_credits},
+    artwork::play_cover,
     catalog::{Catalog, Filter, SearchResults, best_named},
     covers::{Covers, cover},
     dragging::{Music, draggable},
@@ -292,6 +293,8 @@ impl SearchPage {
             Row::Song(index) => {
                 let song = &results.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
+                let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
+                let cover = play_cover(cover, play);
                 let detail = song_credits(song, &open_artist);
                 let selected = self.is_selected(index, cx);
                 let row = song_row(

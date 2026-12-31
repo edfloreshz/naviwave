@@ -15,7 +15,7 @@ use super::{Playlists, confirm_delete, rename};
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler, song_credits},
-        artwork::cover_button,
+        artwork::{cover_button, play_cover},
         catalog::Filter,
         covers::{Covers, cover},
         downloads::{Target, download_button},
@@ -355,6 +355,8 @@ impl PlaylistPage {
             .map(|(offset, (index, song))| {
                 let row = start + offset;
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
+                let play = cx.listener(move |this, _, _, cx| this.play_row(row, cx));
+                let cover = play_cover(cover, play);
                 let detail = song_credits(&song, &open_artist);
                 let group = format!("song-{row}");
                 let selected = self.is_selected(row, cx);

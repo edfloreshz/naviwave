@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::{
+    artwork::play_cover,
     catalog::{Catalog, Filter, GenreSummary},
     covers::{Covers, cover},
     menus::genre_menu,
@@ -156,6 +157,18 @@ impl GenresPage {
             .map(|(index, summary)| {
                 let genre = summary.name.clone();
                 let menu = genre_menu(genre.clone(), self.playback.clone());
+                let played = genre.clone();
+                let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);
+                let cover = play_cover(
+                    cover,
+                    cx.listener(move |this, _, _, cx| {
+                        let songs = this.catalog.read(cx).genre_songs(&played);
+                        if !songs.is_empty() {
+                            this.playback
+                                .update(cx, |playback, cx| playback.play_all(&songs, None, cx));
+                        }
+                    }),
+                );
                 div()
                     .id(("genre", index))
                     .flex()
@@ -167,7 +180,7 @@ impl GenresPage {
                     .cursor_pointer()
                     .hover(move |row| row.bg(hover))
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenGenre(genre.clone()))))
-                    .child(cover(&self.covers, summary.cover.as_deref(), px(44.), cx))
+                    .child(cover)
                     .child(
                         div()
                             .flex_1()

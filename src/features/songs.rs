@@ -13,6 +13,7 @@ use gpui_kit::{
 use super::{
     albums::OpenAlbum,
     artists::{OpenArtist, artist_handler, artist_links},
+    artwork::play_cover,
     catalog::{Catalog, Filter},
     covers::{Covers, cover},
     dragging::{Music, draggable},
@@ -277,6 +278,8 @@ impl SongsPage {
             .filter_map(|index| Some((index, songs.get(index)?)))
             .map(|(index, song)| {
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
+                let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
+                let cover = play_cover(cover, play);
                 let album = div()
                     .id("album-link")
                     .truncate()

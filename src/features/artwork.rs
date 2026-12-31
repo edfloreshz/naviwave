@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    component::{WindowExt as _, tooltip::Tooltip},
+    assets::IconName,
+    component::{Icon, Sizable as _, WindowExt as _, tooltip::Tooltip},
     prelude::FluentBuilder as _,
     *,
 };
@@ -11,8 +12,35 @@ use super::covers::{Covers, RADIUS, tile};
 const LARGEST: Pixels = px(720.);
 const WINDOW_SHARE: f32 = 0.75;
 const DIM: f32 = 0.7;
+const PLAY_DIM: f32 = 0.5;
 
 type Picture = Option<Arc<RenderImage>>;
+
+pub fn play_cover(cover: Div, play: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
+    cover.relative().child(
+        div()
+            .id("play-cover")
+            .role(Role::Button)
+            .aria_label("Play")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(RADIUS)
+            .bg(black().opacity(PLAY_DIM))
+            .text_color(white())
+            .cursor_pointer()
+            .opacity(0.)
+            .hover(|button| button.opacity(1.))
+            .tooltip(|window, cx| Tooltip::new("Play").build(window, cx))
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                play(event, window, cx);
+            })
+            .child(Icon::new(IconName::Play).small()),
+    )
+}
 
 pub fn cover_button(
     covers: &Entity<Covers>,

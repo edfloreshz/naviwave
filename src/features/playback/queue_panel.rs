@@ -16,6 +16,7 @@ use super::{PANEL_WIDTH, Playback, UNAVAILABLE};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
+        artwork::play_cover,
         covers::cover,
         dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
@@ -122,6 +123,8 @@ impl Playback {
                 });
                 let available = self.is_available(&entry.song, cx);
                 let cover = cover(&self.covers, entry.song.cover.as_deref(), SMALL_COVER, cx);
+                let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
+                let cover = play_cover(cover, play);
                 let dragged = DraggedEntry {
                     id,
                     picked: Self::picked(index, cx),

@@ -14,6 +14,7 @@ use crate::{
     features::{
         albums::{GAP, OpenAlbum, album_card, columns},
         artists::{OpenArtist, artist_handler, song_credits},
+        artwork::play_cover,
         catalog::{Filter, normalize},
         covers::{Covers, cover},
         dragging::{Music, draggable},
@@ -311,6 +312,8 @@ impl FavouritesPage {
             Row::Song(index) => {
                 let song = &starred.songs[index];
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
+                let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
+                let cover = play_cover(cover, play);
                 let detail = song_credits(song, &open_artist);
                 let selected = self.is_selected(index, cx);
                 let row = song_row(

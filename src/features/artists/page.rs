@@ -9,6 +9,7 @@ use gpui_kit::{
 use super::OpenArtist;
 use crate::{
     features::{
+        artwork::play_cover,
         catalog::{ArtistSummary, Catalog, Filter},
         covers::{Covers, cover},
         dragging::{Music, draggable},
@@ -158,6 +159,18 @@ impl ArtistsPage {
                 let starred = favourites.read(cx).contains(&favourite);
                 let star = star_button(favourite, &favourites, cx).small();
                 let dragged = Music::Artist(artist.clone());
+                let played = artist.clone();
+                let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);
+                let cover = play_cover(
+                    cover,
+                    cx.listener(move |this, _, _, cx| {
+                        let songs = this.catalog.read(cx).artist_songs(&played);
+                        if !songs.is_empty() {
+                            this.playback
+                                .update(cx, |playback, cx| playback.play_all(&songs, None, cx));
+                        }
+                    }),
+                );
                 draggable(div().id(("artist", index)), dragged, &self.playback)
                     .group(group.clone())
                     .flex()
@@ -171,7 +184,7 @@ impl ArtistsPage {
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(OpenArtist(artist.clone()));
                     }))
-                    .child(cover(&self.covers, summary.cover.as_deref(), px(44.), cx))
+                    .child(cover)
                     .child(
                         div()
                             .flex_1()

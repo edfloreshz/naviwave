@@ -582,7 +582,7 @@ impl Render for Library {
             .update(cx, |playback, cx| playback.side_panel(window, cx));
         let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
         self.update_tint(cx);
-        let adapts = self.settings.adaptive_accent && self.current().page.has_cover();
+        let adapts = self.settings.adaptive_accent;
         accent::follow(self.tint.filter(|_| adapts), cx);
         let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;

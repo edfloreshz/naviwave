@@ -340,7 +340,7 @@ impl SettingsView {
             .on_click(cx.listener(|this, checked, _, cx| {
                 this.change(|settings| settings.adaptive_accent = *checked, cx);
             }));
-        let detail = "Takes the color of the open album or playlist cover.";
+        let detail = "Takes the color of the gradient at the top of the page.";
         row("Match accent to artwork", detail, adapt, cx)
     }
 
@@ -524,20 +524,20 @@ fn sample(dark: bool, cx: &App) -> Div {
             .h(px(5.))
             .w(relative(width))
             .rounded_full()
-            .bg(color(0xd4d4d8, 0x4a4a4d))
+            .bg(color(0xe5e5e5, 0x404040))
     };
     div()
         .flex()
         .flex_1()
         .h_full()
         .overflow_hidden()
-        .bg(color(0xffffff, 0x1e1e1e))
+        .bg(color(0xffffff, 0x0a0a0a))
         .child(
             div()
                 .flex_none()
                 .w(relative(0.3))
                 .h_full()
-                .bg(color(0xe6e6e9, 0x363638)),
+                .bg(color(0xf0f0f0, 0x1c1c1c)),
         )
         .child(
             div()

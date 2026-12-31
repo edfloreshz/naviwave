@@ -4,7 +4,6 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 const HIGHLIGHT: f32 = 0.2;
 const TEXT_SELECTION: f32 = 0.3;
 const BRIGHT: f32 = 0.45;
-const GREY: f32 = 0.15;
 
 #[derive(Default)]
 pub struct Artwork(Option<Hsla>);
@@ -12,14 +11,22 @@ pub struct Artwork(Option<Hsla>);
 impl Global for Artwork {}
 
 pub fn follow(tint: Option<Hsla>, cx: &mut App) {
-    let tint = tint.filter(|tint| tint.s >= GREY);
     if artwork(cx) != tint {
         cx.set_global(Artwork(tint));
     }
 }
 
-pub fn is_set(cx: &App) -> bool {
-    artwork(cx).is_some() || system(Theme::global(cx).is_dark()).is_some()
+pub fn system_colors(cx: &App) -> Option<(Hsla, Hsla)> {
+    let accent = system(Theme::global(cx).is_dark())?;
+    Some((accent, text_on(accent)))
+}
+
+fn text_on(accent: Hsla) -> Hsla {
+    if luminance(accent) > BRIGHT {
+        black()
+    } else {
+        white()
+    }
 }
 
 fn artwork(cx: &App) -> Option<Hsla> {
@@ -43,11 +50,7 @@ pub fn apply(cx: &mut App) {
     let Some(accent) = chosen.or_else(|| system(dark)) else {
         return;
     };
-    let text = if luminance(accent) > BRIGHT {
-        black()
-    } else {
-        white()
-    };
+    let text = text_on(accent);
     Theme::update(cx, |theme| {
         let shade = if theme.is_dark() { white() } else { black() };
         let hover = accent.blend(shade.opacity(0.1));
@@ -214,16 +217,15 @@ mod portal {
         if let Value::Value(inner) = value {
             return color(inner);
         }
-        let (r, g, b) = <(f64, f64, f64)>::try_from(value.try_clone().ok()?).ok()?;
-        let parts = [r, g, b];
+        let owned = value.try_clone().ok()?;
+        let parts: [f64; 3] = match value {
+            Value::Array(_) => Vec::<f64>::try_from(owned).ok()?.try_into().ok()?,
+            _ => <(f64, f64, f64)>::try_from(owned).ok()?.into(),
+        };
         let valid = parts.iter().all(|part| (0. ..=1.).contains(part));
         valid.then(|| {
-            Hsla::from(Rgba {
-                r: r as f32,
-                g: g as f32,
-                b: b as f32,
-                a: 1.,
-            })
+            let [r, g, b] = parts.map(|part| part as f32);
+            Hsla::from(Rgba { r, g, b, a: 1. })
         })
     }
 }

@@ -23,38 +23,20 @@ pub struct Palette {
 }
 
 pub fn palette(cx: &App) -> Palette {
-    let color = |hex| Hsla::from(rgb(hex));
     let theme = cx.theme();
-    let (accent, on_accent) = match cfg!(target_os = "macos") || accent::is_set(cx) {
-        true => (Some(theme.primary), theme.primary_foreground),
-        false => (None, white()),
-    };
-    if cx.theme().is_dark() {
-        Palette {
-            window: color(0x1e1e1e),
-            sidebar: color(0x363638),
-            hover: white().opacity(0.08),
-            card: color(0x282829),
-            button: color(0x3d3d3f),
-            pressed: color(0x4c4c4f),
-            line: color(0x39393b),
-            muted: color(0x98989d),
-            accent: accent.unwrap_or(color(0x2f7cf6)),
-            on_accent,
-        }
-    } else {
-        Palette {
-            window: color(0xf5f5f7),
-            sidebar: color(0xe6e6e9),
-            hover: black().opacity(0.06),
-            card: color(0xffffff),
-            button: color(0xebebed),
-            pressed: color(0xdcdcdf),
-            line: color(0xe8e8ea),
-            muted: color(0x6e6e73),
-            accent: accent.unwrap_or(color(0x0a6cf5)),
-            on_accent,
-        }
+    let ink = theme.foreground;
+    let (accent, on_accent) = accent::system_colors(cx).unwrap_or((ink, theme.background));
+    Palette {
+        window: theme.background,
+        sidebar: theme.sidebar,
+        hover: theme.list_hover,
+        card: ink.opacity(0.05),
+        button: ink.opacity(0.1),
+        pressed: ink.opacity(0.16),
+        line: theme.border,
+        muted: theme.muted_foreground,
+        accent,
+        on_accent,
     }
 }
 

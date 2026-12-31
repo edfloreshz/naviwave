@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use gpui_kit::{
     assets::IconName,
@@ -13,9 +13,9 @@ use super::Favorites;
 use crate::{
     features::{
         albums::{GAP, OpenAlbum, album_card, columns},
-        artists::{OpenArtist, artist_handler, song_credits},
+        artists::{OpenArtist, artist_card, artist_handler, song_credits},
         artwork::play_cover,
-        catalog::{Filter, normalize},
+        catalog::{ArtistSummary, Filter, normalize},
         covers::{Covers, cover},
         dragging::{Music, draggable},
         menus::{album_menu, song_menu},
@@ -39,7 +39,8 @@ const SORTS: &[SortOption] = &[
 
 #[derive(Clone, Copy)]
 enum Row {
-    Artists,
+    ArtistsTitle,
+    Artists(usize),
     AlbumsTitle,
     Albums(usize),
     SongsTitle,
@@ -54,6 +55,7 @@ pub struct FavoritesPage {
     filter: Filter,
     all: Option<Starred>,
     starred: Option<Starred>,
+    artists: Vec<ArtistSummary>,
     rows: Vec<Row>,
     list: ListState,
     selection: Selection,
@@ -97,6 +99,7 @@ impl FavoritesPage {
             favorites,
             covers,
             playback,
+            artists: Vec::new(),
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, OVERDRAW),
             selection: Selection::default(),
@@ -180,6 +183,19 @@ impl FavoritesPage {
                     starred.artists.reverse();
                 }
             }
+            let known = catalog.artists().unwrap_or_default().into_iter();
+            let mut known: HashMap<_, _> = known
+                .map(|summary| (summary.artist.id.clone(), summary))
+                .collect();
+            let artists = starred.artists.iter().map(|artist| {
+                known.remove(&artist.id).unwrap_or_else(|| ArtistSummary {
+                    artist: artist.clone(),
+                    albums: 0,
+                    picture: catalog.picture(artist).cloned(),
+                    cover: None,
+                })
+            });
+            self.artists = artists.collect();
         }
         self.arrange();
     }
@@ -189,7 +205,9 @@ impl FavoritesPage {
         self.rows.clear();
         if let Some(starred) = &self.starred {
             if !starred.artists.is_empty() {
-                self.rows.push(Row::Artists);
+                self.rows.push(Row::ArtistsTitle);
+                let starts = (0..starred.artists.len()).step_by(self.columns);
+                self.rows.extend(starts.map(Row::Artists));
             }
             if !starred.albums.is_empty() {
                 self.rows.push(Row::AlbumsTitle);
@@ -229,7 +247,7 @@ impl FavoritesPage {
             return view.child(self.filter.no_match(cx));
         }
         if self.rows.is_empty() {
-            let text = "Songs, albums and artists you star will show up here.";
+            let text = "Songs, albums and artists you mark as favorites will show up here.";
             return view.child(message(text).text_color(muted));
         }
         view.child(
@@ -255,29 +273,23 @@ impl FavoritesPage {
         };
         let open_artist = artist_handler(cx);
         match *row {
-            Row::Artists => {
-                let artists = starred.artists.iter().enumerate().map(|(index, artist)| {
-                    let artist = artist.clone();
-                    let dragged = Music::Artist(artist.clone());
-                    let button = Button::new(("artist", index))
-                        .icon(IconName::User)
-                        .label(artist.name.clone())
+            Row::ArtistsTitle => section("Artists").pb_3().into_any_element(),
+            Row::Artists(start) => {
+                let artists = self.artists.iter().enumerate();
+                let artists = artists.skip(start).take(self.columns);
+                let artists = artists.map(|(index, summary)| {
+                    let artist = summary.artist.clone();
+                    artist_card(index, summary, self.cell, &self.covers, &self.playback, cx)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(OpenArtist(artist.clone()));
-                        }));
-                    let holder = div().id(("artist-holder", index)).child(button);
-                    draggable(holder, dragged, &self.playback)
+                        }))
                 });
-                section("Artists")
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .px(MARGIN)
-                            .pb_6()
-                            .children(artists),
-                    )
+                div()
+                    .flex()
+                    .gap(GAP)
+                    .px(MARGIN)
+                    .pb_6()
+                    .children(artists)
                     .into_any_element()
             }
             Row::AlbumsTitle => section("Albums").pb_3().into_any_element(),

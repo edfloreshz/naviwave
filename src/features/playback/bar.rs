@@ -16,10 +16,10 @@ use crate::{
     features::{
         artists::{artist_handler, artist_links},
         covers::cover,
-        favourites::star_button,
+        favorites::star_button,
         playlists::add_button,
     },
-    subsonic::Favourite,
+    subsonic::Favorite,
     ui::clock,
 };
 
@@ -53,7 +53,7 @@ impl Playback {
         let open_artist = artist_handler(cx);
         let star = song
             .clone()
-            .map(|song| star_button(Favourite::Song(song), &self.favourites, cx).small());
+            .map(|song| star_button(Favorite::Song(song), &self.favorites, cx).small());
         let add = song.clone().map(|song| {
             add_button(
                 Button::new("add-current-to-playlist").ghost().small(),

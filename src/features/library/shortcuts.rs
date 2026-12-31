@@ -9,7 +9,7 @@ use crate::{
     },
     menu::{
         self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PlaySelected, PreviousSong,
-        Search, SelectSong, SetRepeat, Show, SkipBackward, SkipForward, ToggleFavourite,
+        Search, SelectSong, SetRepeat, Show, SkipBackward, SkipForward, ToggleFavorite,
         ToggleLyrics, ToggleMute, TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
     },
 };
@@ -80,8 +80,8 @@ impl Library {
             .on_action(self.playback(|playback, _: &ToggleShuffle, _, cx| {
                 playback.toggle_shuffle(cx);
             }))
-            .on_action(self.playback(|playback, _: &ToggleFavourite, _, cx| {
-                playback.toggle_favourite(cx);
+            .on_action(self.playback(|playback, _: &ToggleFavorite, _, cx| {
+                playback.toggle_favorite(cx);
             }))
     }
 

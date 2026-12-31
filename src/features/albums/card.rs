@@ -13,10 +13,10 @@ use crate::{
         artists::{ArtistHandler, artist_links},
         covers::{Covers, cover},
         dragging::{Music, draggable},
-        favourites::star_button,
+        favorites::star_button,
         playback::Playback,
     },
-    subsonic::{Album, Favourite},
+    subsonic::{Album, Favorite},
     ui::MARGIN,
 };
 
@@ -40,16 +40,16 @@ pub fn album_card(
     cx: &mut App,
 ) -> Stateful<Div> {
     let group = SharedString::from(format!("album-{index}"));
-    let favourite = Favourite::Album(album.clone());
-    let favourites = playback.read(cx).favourites().clone();
-    let starred = favourites.read(cx).contains(&favourite);
+    let favorite = Favorite::Album(album.clone());
+    let favorites = playback.read(cx).favorites().clone();
+    let starred = favorites.read(cx).contains(&favorite);
     let star = div()
         .flex_none()
         .when(!starred, |star| {
             star.opacity(0.)
                 .group_hover(group.clone(), |star| star.opacity(1.))
         })
-        .child(star_button(favourite, &favourites, cx).small());
+        .child(star_button(favorite, &favorites, cx).small());
     let artwork = SharedString::from(format!("artwork-{index}"));
     let play = div()
         .absolute()

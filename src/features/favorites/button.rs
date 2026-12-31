@@ -7,17 +7,17 @@ use gpui_kit::{
     *,
 };
 
-use super::Favourites;
-use crate::subsonic::Favourite;
+use super::Favorites;
+use crate::subsonic::Favorite;
 
-pub fn star_button(item: Favourite, favourites: &Entity<Favourites>, cx: &App) -> Button {
-    let (icon, label) = if favourites.read(cx).contains(&item) {
+pub fn star_button(item: Favorite, favorites: &Entity<Favorites>, cx: &App) -> Button {
+    let (icon, label) = if favorites.read(cx).contains(&item) {
         let icon = Icon::new(IconName::StarFill).text_color(cx.theme().warning);
-        (icon, "Remove from favourites")
+        (icon, "Remove from favorites")
     } else {
-        (Icon::new(IconName::Star), "Add to favourites")
+        (Icon::new(IconName::Star), "Add to favorites")
     };
-    let favourites = favourites.clone();
+    let favorites = favorites.clone();
     Button::new("star")
         .icon(icon)
         .ghost()
@@ -25,6 +25,6 @@ pub fn star_button(item: Favourite, favourites: &Entity<Favourites>, cx: &App) -
         .tooltip(label)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
-            favourites.update(cx, |favourites, cx| favourites.toggle(&item, cx));
+            favorites.update(cx, |favorites, cx| favorites.toggle(&item, cx));
         })
 }

@@ -39,7 +39,7 @@ actions!(
         VolumeDown,
         ToggleMute,
         ToggleShuffle,
-        ToggleFavourite,
+        ToggleFavorite,
         PlaySelected,
     ]
 );
@@ -87,7 +87,7 @@ pub fn init(cx: &mut App) {
     bind("secondary-down", VolumeDown, library, cx);
     bind("alt-secondary-down", ToggleMute, library, cx);
     bind("secondary-s", ToggleShuffle, library, cx);
-    bind("secondary-d", ToggleFavourite, library, cx);
+    bind("secondary-d", ToggleFavorite, library, cx);
     for (section, number) in SECTIONS.into_iter().zip(1..) {
         bind(&format!("secondary-{number}"), Show(section), library, cx);
     }
@@ -188,7 +188,7 @@ pub fn show(status: Status, cx: &App) {
                 repeat("One Song", Repeat::One),
             ])),
             MenuItem::separator(),
-            MenuItem::action("Favourite Song", ToggleFavourite).checked(status.starred),
+            MenuItem::action("Favorite Song", ToggleFavorite).checked(status.starred),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimise", Minimise),

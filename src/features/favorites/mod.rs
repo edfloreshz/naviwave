@@ -8,22 +8,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     store,
-    subsonic::{Favourite, Problem, Starred, Subsonic},
+    subsonic::{Favorite, Problem, Starred, Subsonic},
 };
 
 pub use button::star_button;
-pub use page::FavouritesPage;
+pub use page::FavoritesPage;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Change {
-    item: Favourite,
+    item: Favorite,
     starred: bool,
 }
 
-pub struct Favourites {
+pub struct Favorites {
     subsonic: Subsonic,
     folder: Option<PathBuf>,
     starred: Option<Starred>,
@@ -34,11 +34,11 @@ pub struct Favourites {
     _refreshing: Task<()>,
 }
 
-impl Favourites {
+impl Favorites {
     pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let (starred, waiting) = folder
             .as_deref()
-            .and_then(|folder| store::load(folder, store::FAVOURITES))
+            .and_then(|folder| store::load(folder, store::FAVORITES))
             .unwrap_or_default();
         let mut this = Self {
             subsonic,
@@ -63,18 +63,18 @@ impl Favourites {
         self.error.clone()
     }
 
-    pub fn contains(&self, item: &Favourite) -> bool {
+    pub fn contains(&self, item: &Favorite) -> bool {
         self.starred
             .as_ref()
             .is_some_and(|starred| starred.contains(item))
     }
 
-    pub fn toggle(&mut self, item: &Favourite, cx: &mut Context<Self>) {
+    pub fn toggle(&mut self, item: &Favorite, cx: &mut Context<Self>) {
         let starred = !self.contains(item);
         self.set(std::slice::from_ref(item), starred, cx);
     }
 
-    pub fn set(&mut self, items: &[Favourite], starred: bool, cx: &mut Context<Self>) {
+    pub fn set(&mut self, items: &[Favorite], starred: bool, cx: &mut Context<Self>) {
         for item in items {
             if self.contains(item) == starred {
                 continue;
@@ -180,7 +180,7 @@ impl Favourites {
 
     fn save(&self) {
         if let Some(folder) = &self.folder {
-            store::save(folder, store::FAVOURITES, &(&self.starred, &self.waiting)).ok();
+            store::save(folder, store::FAVORITES, &(&self.starred, &self.waiting)).ok();
         }
     }
 }

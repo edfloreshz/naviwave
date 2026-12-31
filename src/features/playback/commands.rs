@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::{component::slider::SliderValue, *};
 
 use super::{Panel, Playback, SILENT, VolumeChanged, queue::Repeat};
-use crate::subsonic::Favourite;
+use crate::subsonic::Favorite;
 
 const SKIP: Duration = Duration::from_secs(10);
 
@@ -20,8 +20,8 @@ pub struct Status {
 impl Playback {
     pub fn status(&self, cx: &App) -> Status {
         let starred = self
-            .current_favourite()
-            .is_some_and(|song| self.favourites.read(cx).contains(&song));
+            .current_favorite()
+            .is_some_and(|song| self.favorites.read(cx).contains(&song));
         Status {
             playing: self.is_playing(),
             shuffled: self.queue.is_shuffled(),
@@ -50,10 +50,10 @@ impl Playback {
         self.set_shuffled(!self.queue.is_shuffled(), cx);
     }
 
-    pub fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
-        if let Some(song) = self.current_favourite() {
-            self.favourites
-                .update(cx, |favourites, cx| favourites.toggle(&song, cx));
+    pub fn toggle_favorite(&mut self, cx: &mut Context<Self>) {
+        if let Some(song) = self.current_favorite() {
+            self.favorites
+                .update(cx, |favorites, cx| favorites.toggle(&song, cx));
         }
     }
 
@@ -108,8 +108,8 @@ impl Playback {
         cx.notify();
     }
 
-    fn current_favourite(&self) -> Option<Favourite> {
+    fn current_favorite(&self) -> Option<Favorite> {
         let entry = self.queue.current()?;
-        Some(Favourite::Song(entry.song.clone()))
+        Some(Favorite::Song(entry.song.clone()))
     }
 }

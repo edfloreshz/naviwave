@@ -9,7 +9,7 @@ use gpui_kit::{
     *,
 };
 
-use super::Favourites;
+use super::Favorites;
 use crate::{
     features::{
         albums::{GAP, OpenAlbum, album_card, columns},
@@ -46,8 +46,8 @@ enum Row {
     Song(usize),
 }
 
-pub struct FavouritesPage {
-    favourites: Entity<Favourites>,
+pub struct FavoritesPage {
+    favorites: Entity<Favorites>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
     order: Order,
@@ -62,13 +62,13 @@ pub struct FavouritesPage {
     _subscriptions: [Subscription; 2],
 }
 
-impl EventEmitter<OpenAlbum> for FavouritesPage {}
-impl EventEmitter<OpenArtist> for FavouritesPage {}
-impl EventEmitter<OrderChanged> for FavouritesPage {}
+impl EventEmitter<OpenAlbum> for FavoritesPage {}
+impl EventEmitter<OpenArtist> for FavoritesPage {}
+impl EventEmitter<OrderChanged> for FavoritesPage {}
 
-impl FavouritesPage {
+impl FavoritesPage {
     pub fn new(
-        favourites: Entity<Favourites>,
+        favorites: Entity<Favorites>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
         order: Order,
@@ -76,8 +76,8 @@ impl FavouritesPage {
     ) -> Self {
         let catalog = playback.read(cx).catalog().clone();
         let subscriptions = [
-            cx.observe(&favourites, |this, favourites, cx| {
-                let starred = favourites.read(cx).starred();
+            cx.observe(&favorites, |this, favorites, cx| {
+                let starred = favorites.read(cx).starred();
                 if this.all.as_ref() != starred {
                     this.all = starred.cloned();
                     this.choose(cx);
@@ -92,9 +92,9 @@ impl FavouritesPage {
         let mut this = Self {
             order,
             filter: Filter::default(),
-            all: favourites.read(cx).starred().cloned(),
+            all: favorites.read(cx).starred().cloned(),
             starred: None,
-            favourites,
+            favorites,
             covers,
             playback,
             rows: Vec::new(),
@@ -132,7 +132,7 @@ impl FavouritesPage {
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let starred = self.starred.as_ref();
-        let shuffle = Button::new("shuffle-favourites")
+        let shuffle = Button::new("shuffle-favorites")
             .icon(IconName::Shuffle)
             .label("Shuffle songs")
             .disabled(starred.is_none_or(|starred| starred.songs.is_empty()))
@@ -214,15 +214,15 @@ impl FavouritesPage {
         let muted = cx.theme().muted_foreground;
         let view = div().flex().flex_col().size_full();
         if self.starred.is_none() {
-            return view.child(match self.favourites.read(cx).error() {
+            return view.child(match self.favorites.read(cx).error() {
                 Some(error) => message(error).child(
-                    Button::new("retry-favourites")
+                    Button::new("retry-favorites")
                         .label("Try again")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.favourites.update(cx, |it, cx| it.refresh(cx));
+                            this.favorites.update(cx, |it, cx| it.refresh(cx));
                         })),
                 ),
-                None => message("Loading favourites…").text_color(muted),
+                None => message("Loading favorites…").text_color(muted),
             });
         }
         if self.rows.is_empty() && !self.filter.is_empty() {
@@ -354,7 +354,7 @@ impl FavouritesPage {
     }
 }
 
-impl SongList for FavouritesPage {
+impl SongList for FavoritesPage {
     fn selection(&self) -> &Selection {
         &self.selection
     }

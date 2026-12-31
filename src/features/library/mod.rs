@@ -19,7 +19,7 @@ use super::{
     catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog, Synced},
     covers::Covers,
     downloads::covers_in,
-    favourites::{Favourites, FavouritesPage},
+    favorites::{Favorites, FavoritesPage},
     genres::{GenresPage, OpenGenre},
     playback::{
         AlbumStarted, GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status, VolumeChanged,
@@ -61,7 +61,7 @@ pub struct Library {
     hidden: bool,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
-    favourites: Entity<Favourites>,
+    favorites: Entity<Favorites>,
     playback: Entity<Playback>,
     playlists: Entity<Playlists>,
     search: Entity<InputState>,
@@ -109,7 +109,7 @@ impl Library {
         playback.update(cx, |playback, cx| {
             playback.configure(&settings, cx);
         });
-        let favourites = playback.read(cx).favourites().clone();
+        let favorites = playback.read(cx).favorites().clone();
         let playlists = playback.read(cx).playlists().clone();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscriptions = [
@@ -193,7 +193,7 @@ impl Library {
             hidden: false,
             catalog,
             covers,
-            favourites,
+            favorites,
             playback,
             playlists,
             search,
@@ -229,8 +229,7 @@ impl Library {
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.covers.update(cx, |covers, cx| covers.clear(cx));
         self.playback.update(cx, |playback, cx| playback.forget(cx));
-        self.favourites
-            .update(cx, |favourites, _| favourites.forget());
+        self.favorites.update(cx, |favorites, _| favorites.forget());
         self.playlists.update(cx, |playlists, _| playlists.forget());
         cx.emit(LibraryEvent::SignOut(self.account.clone()));
     }
@@ -273,7 +272,7 @@ impl Library {
                 Section::Artists => self.artists_page(window, cx),
                 Section::Songs | Section::Downloads => self.songs_page(section, window, cx),
                 Section::Genres => self.genres_page(window, cx),
-                Section::Favourites => self.favourites_page(window, cx),
+                Section::Favorites => self.favorites_page(window, cx),
             };
         }
         self.stack.clear();
@@ -388,19 +387,19 @@ impl Library {
         OpenPage::new(Page::Genres(page), vec![subscription, ordered], window, cx)
     }
 
-    fn favourites_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
+    fn favorites_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
         let page = cx.new(|cx| {
-            FavouritesPage::new(
-                self.favourites.clone(),
+            FavoritesPage::new(
+                self.favorites.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
-                self.orders.favourites,
+                self.orders.favorites,
                 cx,
             )
         });
         let mut subscriptions = links(&page, window, cx);
-        subscriptions.push(remember(&page, |orders| &mut orders.favourites, cx));
-        OpenPage::new(Page::Favourites(page), subscriptions, window, cx)
+        subscriptions.push(remember(&page, |orders| &mut orders.favorites, cx));
+        OpenPage::new(Page::Favorites(page), subscriptions, window, cx)
     }
 
     fn open_settings(&mut self, cx: &mut Context<Self>) {

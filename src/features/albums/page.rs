@@ -20,13 +20,13 @@ use crate::{
         covers::Covers,
         downloads::{Target, download_button},
         dragging::{Music, draggable},
-        favourites::star_button,
+        favorites::star_button,
         menus::song_menu,
         playback::{Playback, song_row},
         playlists::add_button,
         selection::{Selection, SongList},
     },
-    subsonic::{Album, Favourite, Song, Subsonic},
+    subsonic::{Album, Favorite, Song, Subsonic},
     ui::{clock, count, message},
 };
 
@@ -155,7 +155,7 @@ impl AlbumPage {
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let empty = self.shown.is_empty();
         let playback = self.playback.read(cx);
-        let (favourites, playlists) = (playback.favourites().clone(), playback.playlists().clone());
+        let (favorites, playlists) = (playback.favorites().clone(), playback.playlists().clone());
         let add = add_button(
             Button::new("add-album-to-playlist").ghost().disabled(empty),
             Anchor::TopRight,
@@ -195,7 +195,7 @@ impl AlbumPage {
                 .into_any_element(),
             add.into_any_element(),
             download.into_any_element(),
-            star_button(Favourite::Album(self.album.clone()), &favourites, cx).into_any_element(),
+            star_button(Favorite::Album(self.album.clone()), &favorites, cx).into_any_element(),
         ]
     }
 

@@ -16,7 +16,7 @@
 ## Features
 
 - Browse albums, artists, genres and playlists, with search and filtering
-- Create and edit playlists, and mark favourites
+- Create and edit playlists, and mark favorites
 - Queue, shuffle, repeat and lyrics
 - Download music to listen later
 - Choose streaming and download quality, and even out volume between songs

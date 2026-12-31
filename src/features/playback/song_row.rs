@@ -11,9 +11,9 @@ use gpui_kit::{
 };
 
 use super::{Playback, UNAVAILABLE};
-use crate::features::{favourites::star_button, playlists::add_button};
+use crate::features::{favorites::star_button, playlists::add_button};
 use crate::{
-    subsonic::{Favourite, Song},
+    subsonic::{Favorite, Song},
     ui::{MARGIN, SMALL_COVER, clock},
 };
 
@@ -61,9 +61,9 @@ pub fn song_row(
     let hover = cx.theme().list_hover;
     let group = SharedString::from(format!("song-{index}"));
     let added = song.clone();
-    let favourites = playback.read(cx).favourites().clone();
-    let favourite = Favourite::Song(song.clone());
-    let starred = favourites.read(cx).contains(&favourite);
+    let favorites = playback.read(cx).favorites().clone();
+    let favorite = Favorite::Song(song.clone());
+    let starred = favorites.read(cx).contains(&favorite);
     let add = add_button(
         Button::new("add-to-playlist").ghost().small(),
         Anchor::TopRight,
@@ -120,7 +120,7 @@ pub fn song_row(
                         .opacity(0.)
                         .group_hover(group.clone(), |button| button.opacity(1.))
                 })
-                .child(star_button(favourite, &favourites, cx).small()),
+                .child(star_button(favorite, &favorites, cx).small()),
         )
         .child(
             div()

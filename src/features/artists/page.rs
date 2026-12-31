@@ -13,11 +13,11 @@ use crate::{
         catalog::{ArtistSummary, Catalog, Filter},
         covers::{Covers, cover},
         dragging::{Music, draggable},
-        favourites::star_button,
+        favorites::star_button,
         playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    subsonic::Favourite,
+    subsonic::Favorite,
     ui::{MARGIN, count, message},
 };
 
@@ -148,16 +148,16 @@ impl ArtistsPage {
     ) -> Vec<Stateful<Div>> {
         let muted = cx.theme().muted_foreground;
         let hover = cx.theme().list_hover;
-        let favourites = self.playback.read(cx).favourites().clone();
+        let favorites = self.playback.read(cx).favorites().clone();
         let artists = self.artists.as_deref().unwrap_or_default();
         range
             .filter_map(|index| Some((index, artists.get(index)?)))
             .map(|(index, summary)| {
                 let artist = summary.artist.clone();
                 let group = SharedString::from(format!("artist-{index}"));
-                let favourite = Favourite::Artist(artist.clone());
-                let starred = favourites.read(cx).contains(&favourite);
-                let star = star_button(favourite, &favourites, cx).small();
+                let favorite = Favorite::Artist(artist.clone());
+                let starred = favorites.read(cx).contains(&favorite);
+                let star = star_button(favorite, &favorites, cx).small();
                 let dragged = Music::Artist(artist.clone());
                 let played = artist.clone();
                 let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);

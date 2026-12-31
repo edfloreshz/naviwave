@@ -25,7 +25,7 @@ use super::{
     catalog::Catalog,
     covers::Covers,
     downloads::{DownloadFailed, Downloads},
-    favourites::Favourites,
+    favorites::Favorites,
     playlists::{Playlists, PlaylistsEvent},
     selection::Selection,
     settings::Settings,
@@ -77,7 +77,7 @@ pub struct Playback {
     subsonic: Subsonic,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
-    favourites: Entity<Favourites>,
+    favorites: Entity<Favorites>,
     playlists: Entity<Playlists>,
     downloads: Entity<Downloads>,
     queue: Queue,
@@ -144,7 +144,7 @@ impl Playback {
         };
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
-        let favourites = cx.new(|cx| Favourites::new(subsonic.clone(), folder.clone(), cx));
+        let favorites = cx.new(|cx| Favorites::new(subsonic.clone(), folder.clone(), cx));
         let playlists = cx.new(|cx| Playlists::new(subsonic.clone(), folder.clone(), cx));
         let plays = cx.new(|cx| Plays::new(subsonic.clone(), folder.clone(), cx));
         let downloads = cx.new(|cx| {
@@ -227,7 +227,7 @@ impl Playback {
             subsonic,
             catalog,
             covers,
-            favourites,
+            favorites,
             playlists,
             downloads,
             queue,
@@ -273,8 +273,8 @@ impl Playback {
         &self.covers
     }
 
-    pub fn favourites(&self) -> &Entity<Favourites> {
-        &self.favourites
+    pub fn favorites(&self) -> &Entity<Favorites> {
+        &self.favorites
     }
 
     pub fn playlists(&self) -> &Entity<Playlists> {

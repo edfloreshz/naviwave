@@ -10,7 +10,7 @@ use crate::features::{
     albums::{AlbumGrid, AlbumPage},
     artists::ArtistsPage,
     catalog::Filter,
-    favourites::FavouritesPage,
+    favorites::FavoritesPage,
     genres::GenresPage,
     playlists::PlaylistPage,
     search::SearchPage,
@@ -27,7 +27,7 @@ pub enum Page {
     Search(Entity<SearchPage>),
     Songs(Entity<SongsPage>, Section),
     Genres(Entity<GenresPage>),
-    Favourites(Entity<FavouritesPage>),
+    Favorites(Entity<FavoritesPage>),
     Playlist(Entity<PlaylistPage>),
 }
 
@@ -37,7 +37,7 @@ pub enum Section {
     Artists,
     Songs,
     Genres,
-    Favourites,
+    Favorites,
     Downloads,
 }
 
@@ -54,7 +54,7 @@ impl Section {
             Self::Artists => "Artists",
             Self::Songs => "Songs",
             Self::Genres => "Genres",
-            Self::Favourites => "Favourites",
+            Self::Favorites => "Favorites",
             Self::Downloads => "Downloads",
         }
     }
@@ -109,7 +109,7 @@ impl Page {
             Self::Search(page) => page.entity_id(),
             Self::Songs(page, _) => page.entity_id(),
             Self::Genres(page) => page.entity_id(),
-            Self::Favourites(page) => page.entity_id(),
+            Self::Favorites(page) => page.entity_id(),
             Self::Playlist(page) => page.entity_id(),
         }
     }
@@ -122,7 +122,7 @@ impl Page {
             Self::Search(_) => "Search results".into(),
             Self::Songs(_, section) => section.title().into(),
             Self::Genres(_) => Section::Genres.title().into(),
-            Self::Favourites(_) => Section::Favourites.title().into(),
+            Self::Favorites(_) => Section::Favorites.title().into(),
             Self::Playlist(page) => page.read(cx).title(cx),
         }
     }
@@ -135,7 +135,7 @@ impl Page {
             Self::Search(page) => page.read(cx).artwork().cloned(),
             Self::Songs(page, _) => page.read(cx).artwork().cloned(),
             Self::Genres(page) => page.read(cx).artwork().cloned(),
-            Self::Favourites(page) => page.read(cx).artwork().cloned(),
+            Self::Favorites(page) => page.read(cx).artwork().cloned(),
             Self::Playlist(page) => page.read(cx).artwork(cx),
         }
     }
@@ -167,7 +167,7 @@ impl Page {
             Self::Search(page) => page.read(cx).details(),
             Self::Songs(page, _) => page.read(cx).details(),
             Self::Genres(page) => page.read(cx).details(),
-            Self::Favourites(page) => page.read(cx).details(),
+            Self::Favorites(page) => page.read(cx).details(),
             Self::Playlist(page) => page.read(cx).details(cx),
         }
     }
@@ -180,7 +180,7 @@ impl Page {
             Self::Album(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Genres(page) => page.update(cx, |page, cx| page.actions(cx)),
-            Self::Favourites(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Favorites(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.actions(cx)),
         }
     }
@@ -193,7 +193,7 @@ impl Page {
             Self::Search(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Genres(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
-            Self::Favourites(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Favorites(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
         }
     }
@@ -204,7 +204,7 @@ impl Page {
             Self::Album(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Search(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.command(command, cx)),
-            Self::Favourites(page) => page.update(cx, |page, cx| page.command(command, cx)),
+            Self::Favorites(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.command(command, cx)),
         }
     }
@@ -217,7 +217,7 @@ impl Page {
             Self::Search(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.view(cx)),
             Self::Genres(page) => page.update(cx, |page, cx| page.view(cx)),
-            Self::Favourites(page) => page.update(cx, |page, cx| page.view(width, cx)),
+            Self::Favorites(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.view(cx)),
         }
     }

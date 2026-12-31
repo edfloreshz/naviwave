@@ -29,7 +29,7 @@ use crate::{
 };
 
 pub use models::{
-    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favourite, Lyrics, Playlist,
+    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favorite, Lyrics, Playlist,
     PlaylistChange, Song, Starred, relocate,
 };
 pub use problem::Problem;
@@ -261,7 +261,7 @@ impl Subsonic {
 
     pub fn set_starred(
         &self,
-        item: &Favourite,
+        item: &Favorite,
         starred: bool,
     ) -> impl Future<Output = Result<()>> + use<> {
         let client = self.client.clone();
@@ -269,15 +269,15 @@ impl Subsonic {
         spawn(async move {
             let (song, album, artist);
             let (songs, albums, artists): (&[&str], &[&str], &[&str]) = match &item {
-                Favourite::Song(item) => {
+                Favorite::Song(item) => {
                     song = [item.id.as_str()];
                     (&song, &[], &[])
                 }
-                Favourite::Album(item) => {
+                Favorite::Album(item) => {
                     album = [item.id.as_str()];
                     (&[], &album, &[])
                 }
-                Favourite::Artist(item) => {
+                Favorite::Artist(item) => {
                     artist = [item.id.as_str()];
                     (&[], &[], &artist)
                 }

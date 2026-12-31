@@ -16,12 +16,12 @@ use crate::{
         artists::{OpenArtist, artist_handler},
         catalog::{Catalog, Filter, PlaysChanged},
         covers::Covers,
-        favourites::star_button,
+        favorites::star_button,
         menus::album_menu,
         playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favourite, Subsonic},
+    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favorite, Subsonic},
     ui::{MARGIN, count_so_far, message},
 };
 
@@ -207,9 +207,9 @@ impl AlbumGrid {
             page.update(cx, |page, cx| page.set_order(order, cx));
         })];
         if let AlbumSource::Artist(artist) = &self.source {
-            let artist = Favourite::Artist(artist.clone());
-            let favourites = self.playback.read(cx).favourites();
-            actions.push(star_button(artist, favourites, cx).into_any_element());
+            let artist = Favorite::Artist(artist.clone());
+            let favorites = self.playback.read(cx).favorites();
+            actions.push(star_button(artist, favorites, cx).into_any_element());
         }
         if let AlbumSource::Genre(genre) = &self.source {
             let shuffle = Button::new("shuffle-genre")

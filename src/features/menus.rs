@@ -16,7 +16,7 @@ use super::{
     playlists::{add_items, confirm_delete, rename},
     selection::SongList,
 };
-use crate::subsonic::{Album, Artist, Favourite, Song};
+use crate::subsonic::{Album, Artist, Favorite, Song};
 
 pub type Removal = (&'static str, Rc<dyn Fn(&mut App)>);
 
@@ -31,7 +31,7 @@ pub fn song_menu<L: SongList>(
             list.select_for_menu(row, cx);
             list.target_songs(row, cx)
         });
-        let stars = songs.iter().cloned().map(Favourite::Song).collect();
+        let stars = songs.iter().cloned().map(Favorite::Song).collect();
         let single = match songs.as_slice() {
             [song] => Some(song.clone()),
             _ => None,
@@ -80,7 +80,7 @@ pub fn album_menu(
         let menu = download_songs(menu, &songs, &playback, cx);
         let menu = add_submenu(menu, songs, &playback, window, cx).separator();
         let menu = artist_items(menu, &album.artists, &playback).separator();
-        star_item(menu, vec![Favourite::Album(album.clone())], &playback, cx)
+        star_item(menu, vec![Favorite::Album(album.clone())], &playback, cx)
     }
 }
 
@@ -225,22 +225,22 @@ fn artist_items(menu: PopupMenu, artists: &[Artist], playback: &Entity<Playback>
 
 fn star_item(
     menu: PopupMenu,
-    items: Vec<Favourite>,
+    items: Vec<Favorite>,
     playback: &Entity<Playback>,
     cx: &App,
 ) -> PopupMenu {
-    let favourites = playback.read(cx).favourites().clone();
-    let starred = items.iter().all(|item| favourites.read(cx).contains(item));
+    let favorites = playback.read(cx).favorites().clone();
+    let starred = items.iter().all(|item| favorites.read(cx).contains(item));
     let (icon, label) = if starred {
-        (IconName::StarOff, "Remove from favourites")
+        (IconName::StarOff, "Remove from favorites")
     } else {
-        (IconName::Star, "Add to favourites")
+        (IconName::Star, "Add to favorites")
     };
     menu.item(
         PopupMenuItem::new(label)
             .icon(icon)
             .on_click(move |_, _, cx| {
-                favourites.update(cx, |favourites, cx| favourites.set(&items, !starred, cx));
+                favorites.update(cx, |favorites, cx| favorites.set(&items, !starred, cx));
             }),
     )
 }

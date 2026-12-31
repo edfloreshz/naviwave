@@ -5,7 +5,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::Input,
         menu::{DropdownMenu as _, PopupMenuItem},
-        sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
+        sidebar::{Sidebar, SidebarCollapsible, SidebarMenu, SidebarMenuItem},
     },
     *,
 };
@@ -15,6 +15,7 @@ use super::{
     drop_menu::{DropMenu, PlaylistRow, drop_area},
     pages::Section,
     resize::Edge,
+    sidebar_group::Group,
 };
 use crate::{
     features::{
@@ -35,15 +36,17 @@ const SETTINGS_RIGHT: Pixels = px(12.);
 const SELECTOR_WIDTH: Pixels = px(190.);
 const SELECTOR_MAX_WIDTH: Pixels = px(320.);
 
-pub const SECTIONS: [Section; 9] = [
+pub const SECTIONS: [Section; 11] = [
     Section::Albums(AlbumOrder::Name),
     Section::Artists,
     Section::Songs,
     Section::Genres,
+    Section::Years,
     Section::Favorites,
     Section::Albums(AlbumOrder::Added),
     Section::Albums(AlbumOrder::Played),
     Section::Albums(AlbumOrder::MostPlayed),
+    Section::Albums(AlbumOrder::Random),
     Section::Downloads,
 ];
 
@@ -55,12 +58,24 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let searching = !self.search.read(cx).value().trim().is_empty();
-        let items = SECTIONS.map(|section| {
-            SidebarMenuItem::new(section.title())
-                .icon(icon(section))
-                .active(!searching && self.section == Some(section))
-                .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
-        });
+        let (discover, library): (Vec<_>, Vec<_>) = SECTIONS
+            .into_iter()
+            .partition(|section| is_discover(*section));
+        let menu = |sections: Vec<Section>| {
+            let items = sections.into_iter().map(|section| {
+                SidebarMenuItem::new(section.title())
+                    .icon(icon(section))
+                    .active(!searching && self.section == Some(section))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.show(section, window, cx)),
+                    )
+            });
+            let items = SidebarMenu::new().children(items.collect::<Vec<_>>());
+            DropMenu::new(items, Vec::new(), &self.playback)
+        };
+        let (library, discover) = (menu(library), menu(discover));
+        let library = self.folding_group(Group::Library, library, cx);
+        let discover = self.folding_group(Group::Discover, discover, cx);
         let shown = self.shown_playlist(cx).cloned();
         let playlists = self.playlists.read(cx).all().iter().map(|playlist| {
             let id = playlist.id.clone();
@@ -86,16 +101,12 @@ impl Library {
                 editable: playlist.editable,
             });
         let playlists = DropMenu::new(playlists, rows.collect(), &self.playback);
-        let items = DropMenu::new(
-            SidebarMenu::new().children(items),
-            Vec::new(),
-            &self.playback,
-        );
         let entity = self.playlists.clone();
         let playback = self.playback.clone();
         let color = cx.theme().primary;
-        let playlists = SidebarGroup::new("Playlists")
-            .suffix(move |_, _| {
+        let playlists = self
+            .folding_group(Group::Playlists, playlists, cx)
+            .suffix(move || {
                 let playlists = entity.clone();
                 let button = Button::new("new-playlist")
                     .icon(IconName::Plus)
@@ -118,9 +129,10 @@ impl Library {
                         )
                     });
                 let area = div().rounded(px(4.));
-                drop_area(area, &DropTarget::NewPlaylist, &playback, color).child(button)
-            })
-            .child(playlists);
+                drop_area(area, &DropTarget::NewPlaylist, &playback, color)
+                    .child(button)
+                    .into_any_element()
+            });
         let search = Input::new(&self.search)
             .prefix(
                 Icon::new(IconName::Search)
@@ -168,7 +180,8 @@ impl Library {
             .w(width)
             .bg(color)
             .header(glass::field(search, cx))
-            .child(SidebarGroup::new("Library").child(items))
+            .child(library)
+            .child(discover)
             .child(playlists)
             .footer(self.server_selector(width, cx));
         div()
@@ -278,16 +291,22 @@ impl Library {
     }
 }
 
+fn is_discover(section: Section) -> bool {
+    matches!(section, Section::Albums(order) if order != AlbumOrder::Name)
+}
+
 fn icon(section: Section) -> IconName {
     match section {
         Section::Artists => IconName::MicVocal,
         Section::Songs => IconName::Music,
         Section::Genres => IconName::Guitar,
+        Section::Years => IconName::CalendarRange,
         Section::Favorites => IconName::Heart,
         Section::Downloads => IconName::Download,
         Section::Albums(AlbumOrder::Name) => IconName::DiscAlbum,
         Section::Albums(AlbumOrder::Added) => IconName::CalendarPlus,
         Section::Albums(AlbumOrder::Played) => IconName::Clock,
         Section::Albums(AlbumOrder::MostPlayed) => IconName::TrendingUp,
+        Section::Albums(AlbumOrder::Random) => IconName::Dices,
     }
 }

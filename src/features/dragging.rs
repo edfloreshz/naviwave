@@ -13,7 +13,7 @@ use super::{
     selection::Picked,
 };
 use crate::{
-    server::{Album, Artist, Song},
+    server::{Album, Artist, Period, Song},
     ui::{SMALL_COVER, count},
 };
 
@@ -29,6 +29,7 @@ pub enum Music {
     Artist(Artist),
     Playlist(String),
     Genre(String),
+    Period(Period),
 }
 
 pub trait Dragged: 'static {
@@ -89,6 +90,14 @@ impl Preview {
                 let detail = summary.as_ref().map(GenreSummary::detail);
                 let cover = summary.and_then(|summary| summary.cover);
                 (cover, genre, detail.unwrap_or_default())
+            }
+            Music::Period(period) => {
+                let songs = playback.catalog().read(cx).period_songs(period);
+                (
+                    first_cover(&songs),
+                    period.title(),
+                    count(songs.len(), "song"),
+                )
             }
         };
         Self {
@@ -181,6 +190,7 @@ impl Music {
                 songs.unwrap_or_default()
             }
             Self::Genre(genre) => catalog.genre_songs(genre),
+            Self::Period(period) => catalog.period_songs(*period),
         }
     }
 }

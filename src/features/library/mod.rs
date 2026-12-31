@@ -4,6 +4,7 @@ mod pages;
 mod resize;
 mod shortcuts;
 mod sidebar;
+mod sidebar_group;
 
 use gpui_kit::{
     component::{
@@ -32,6 +33,7 @@ use super::{
     sorting::{Order, OrderChanged, Orders},
     tint::glow,
     updates::Updates,
+    years::{OpenPeriod, YearsPage},
 };
 use crate::{
     accent,
@@ -302,6 +304,7 @@ impl Library {
                 Section::Artists => self.artists_page(window, cx),
                 Section::Songs | Section::Downloads => self.songs_page(section, window, cx),
                 Section::Genres => self.genres_page(window, cx),
+                Section::Years => self.years_page(window, cx),
                 Section::Favorites => self.favorites_page(window, cx),
             };
         }
@@ -415,6 +418,33 @@ impl Library {
             });
         let ordered = remember(&page, |orders| &mut orders.genres, cx);
         OpenPage::new(Page::Genres(page), vec![subscription, ordered], window, cx)
+    }
+
+    fn years_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
+        let page = cx.new(|cx| {
+            YearsPage::new(
+                self.catalog.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+                self.orders.years,
+                cx,
+            )
+        });
+        let subscription =
+            cx.subscribe_in(&page, window, |this, _, OpenPeriod(period), window, cx| {
+                let page = album_grid(
+                    AlbumSource::Period(*period),
+                    &this.covers,
+                    &this.playback,
+                    this.orders,
+                    window,
+                    cx,
+                );
+                this.stack.push(page);
+                cx.notify();
+            });
+        let ordered = remember(&page, |orders| &mut orders.years, cx);
+        OpenPage::new(Page::Years(page), vec![subscription, ordered], window, cx)
     }
 
     fn favorites_page(&self, window: &mut Window, cx: &mut Context<Self>) -> OpenPage {
@@ -682,6 +712,7 @@ fn album_grid(
 ) -> OpenPage {
     let (order, place): (Order, fn(&mut Orders) -> &mut Order) = match source {
         AlbumSource::Genre(_) => (orders.genre_albums, |orders| &mut orders.genre_albums),
+        AlbumSource::Period(_) => (orders.year_albums, |orders| &mut orders.year_albums),
         AlbumSource::Library(_) => (orders.albums, |orders| &mut orders.albums),
     };
     let catalog = playback.read(cx).catalog().clone();

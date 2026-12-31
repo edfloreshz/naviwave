@@ -13,7 +13,7 @@ use crate::{
         favorites::Favorites,
         sorting::{Order, SortBy},
     },
-    server::{Playlist, Song},
+    server::{Period, Playlist, Song},
     ui::count,
 };
 
@@ -234,7 +234,7 @@ impl Rules {
                     .is_none_or(|genre| song.genres.iter().any(|it| normalize(it) == *genre))
                 && self
                     .decade
-                    .is_none_or(|decade| song.year.is_some_and(|year| decade_of(year) == decade))
+                    .is_none_or(|decade| Period::Decade(decade).contains(song.year))
                 && starred
                     .as_ref()
                     .is_none_or(|starred| starred.contains(song.id.as_str()))
@@ -261,7 +261,7 @@ impl Rules {
         };
         let parts = [
             self.genre.clone(),
-            self.decade.map(|decade| format!("{decade}s")),
+            self.decade.map(|decade| Period::Decade(decade).title()),
             self.favorites.then(|| "favorites".to_owned()),
             stars,
             plays,
@@ -294,8 +294,4 @@ impl SmartPlaylist {
             songs,
         }
     }
-}
-
-pub fn decade_of(year: i32) -> i32 {
-    year.div_euclid(10) * 10
 }

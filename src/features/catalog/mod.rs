@@ -14,14 +14,17 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::server::{
-    Album, AlbumOrder, AlbumSource, Artist, Backend, CONTENTS_VERSION, Contents, Problem, Song,
+    Album, AlbumOrder, AlbumSource, Artist, Backend, CONTENTS_VERSION, Contents, Period, Problem,
+    Song,
 };
 use crate::{features::artists::forget_saved, store};
 use index::Index;
 use ratings::Ratings;
 
 pub use filter::Filter;
-pub use index::{ArtistAlbums, ArtistSummary, GenreSummary, SearchResults, best_named, normalize};
+pub use index::{
+    ArtistAlbums, ArtistSummary, GenreSummary, PeriodSummary, SearchResults, best_named, normalize,
+};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const REMEMBERED_STARTS: usize = 100;
@@ -197,6 +200,15 @@ impl Catalog {
     pub fn genre_songs(&self, genre: &str) -> Vec<Arc<Song>> {
         let index = self.index.as_ref();
         index.map_or_else(Vec::new, |index| index.genre_songs(genre))
+    }
+
+    pub fn years(&self) -> Option<Vec<(PeriodSummary, Vec<PeriodSummary>)>> {
+        self.index.as_ref().map(Index::years)
+    }
+
+    pub fn period_songs(&self, period: Period) -> Vec<Arc<Song>> {
+        let index = self.index.as_ref();
+        index.map_or_else(Vec::new, |index| index.period_songs(period))
     }
 
     pub fn album(&self, id: &str) -> Option<Album> {

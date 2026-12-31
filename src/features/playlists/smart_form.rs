@@ -14,10 +14,11 @@ use gpui_kit::{
 
 use super::{
     Playlists,
-    smart::{Added, Pick, Plays, Rules, SmartPlaylist, Stars, decade_of},
+    smart::{Added, Pick, Plays, Rules, SmartPlaylist, Stars},
 };
 use crate::{
     features::catalog::Filter,
+    server::decade_of,
     ui::{clock, count},
 };
 

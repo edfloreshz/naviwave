@@ -47,6 +47,10 @@ pub struct Orders {
     pub genres: Order,
     #[serde(rename = "genre_album_order")]
     pub genre_albums: Order,
+    #[serde(rename = "year_order")]
+    pub years: Order,
+    #[serde(rename = "year_album_order")]
+    pub year_albums: Order,
     #[serde(rename = "favorite_order")]
     pub favorites: Order,
     #[serde(rename = "download_order")]
@@ -62,6 +66,11 @@ impl Default for Orders {
             artist_albums: Order::by(SortBy::Year),
             genres: Order::default(),
             genre_albums: Order::default(),
+            years: Order {
+                by: SortBy::Year,
+                descending: true,
+            },
+            year_albums: Order::by(SortBy::Year),
             favorites: Order::by(SortBy::Original),
             downloads: Order::by(SortBy::Album),
         }

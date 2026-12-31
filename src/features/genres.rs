@@ -12,7 +12,7 @@ use super::{
     catalog::{Catalog, Filter, GenreSummary},
     covers::{Covers, cover},
     dragging::{Music, draggable},
-    menus::genre_menu,
+    menus::music_menu,
     playback::Playback,
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
 };
@@ -157,7 +157,7 @@ impl GenresPage {
             .filter_map(|index| Some((index, genres.get(index)?)))
             .map(|(index, summary)| {
                 let genre = summary.name.clone();
-                let menu = genre_menu(genre.clone(), self.playback.clone());
+                let menu = music_menu(Music::Genre(genre.clone()), self.playback.clone());
                 let played = genre.clone();
                 let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);
                 let cover = play_cover(

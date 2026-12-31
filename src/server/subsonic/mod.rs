@@ -67,6 +67,7 @@ impl Subsonic {
                         AlbumOrder::Added => AlbumListType::Newest,
                         AlbumOrder::Played => AlbumListType::Recent,
                         AlbumOrder::MostPlayed => AlbumListType::Frequent,
+                        AlbumOrder::Random => AlbumListType::Random,
                     };
                     request(client.get_album_list2(order, &options)).await?
                 }
@@ -76,6 +77,15 @@ impl Subsonic {
                         .offset(offset as i32)
                         .genre(genre);
                     request(client.get_album_list2(AlbumListType::ByGenre, &options)).await?
+                }
+                AlbumSource::Period(period) => {
+                    let years = period.years();
+                    let options = AlbumListOptions::new()
+                        .size(ALBUM_PAGE as i32)
+                        .offset(offset as i32)
+                        .from_year(*years.start())
+                        .to_year(*years.end());
+                    request(client.get_album_list2(AlbumListType::ByYear, &options)).await?
                 }
             };
             Ok(albums.into_iter().map(Album::from).collect())

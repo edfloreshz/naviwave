@@ -8,7 +8,9 @@ use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
 use super::Filter;
 use crate::{
-    server::{Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Song},
+    server::{
+        Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Period, Song, decade_of,
+    },
     ui::count,
 };
 
@@ -39,6 +41,13 @@ pub struct ArtistAlbums {
 
 pub struct GenreSummary {
     pub name: String,
+    pub albums: usize,
+    pub songs: usize,
+    pub cover: Option<String>,
+}
+
+pub struct PeriodSummary {
+    pub period: Period,
     pub albums: usize,
     pub songs: usize,
     pub cover: Option<String>,
@@ -155,7 +164,8 @@ impl Index {
     pub fn albums(&self, source: &AlbumSource) -> Option<Vec<Album>> {
         let mut albums: Vec<_> = self.contents.albums.iter().collect();
         match source {
-            AlbumSource::Library(AlbumOrder::Name) => {}
+            AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Random) => {}
+            AlbumSource::Period(period) => albums.retain(|album| period.contains(album.year)),
             AlbumSource::Library(AlbumOrder::Added) => {
                 albums.sort_by(|a, b| b.added.cmp(&a.added));
             }
@@ -264,6 +274,66 @@ impl Index {
         songs
     }
 
+    pub fn years(&self) -> Vec<(PeriodSummary, Vec<PeriodSummary>)> {
+        let mut songs: HashMap<&str, usize> = HashMap::new();
+        for album in self
+            .contents
+            .songs
+            .iter()
+            .filter_map(|song| song.album_id.as_deref())
+        {
+            *songs.entry(album).or_default() += 1;
+        }
+        let mut years: BTreeMap<i32, PeriodSummary> = BTreeMap::new();
+        for album in &self.contents.albums {
+            let Some(year) = album.year else {
+                continue;
+            };
+            let summary = years.entry(year).or_insert_with(|| PeriodSummary {
+                period: Period::Year(year),
+                albums: 0,
+                songs: 0,
+                cover: None,
+            });
+            summary.albums += 1;
+            summary.songs += songs.get(album.id.as_str()).copied().unwrap_or_default();
+            summary.cover = summary.cover.take().or_else(|| album.cover.clone());
+        }
+        let mut decades: BTreeMap<i32, Vec<PeriodSummary>> = BTreeMap::new();
+        for (year, summary) in years {
+            decades.entry(decade_of(year)).or_default().push(summary);
+        }
+        decades
+            .into_iter()
+            .map(|(decade, years)| {
+                let summary = PeriodSummary {
+                    period: Period::Decade(decade),
+                    albums: years.iter().map(|year| year.albums).sum(),
+                    songs: years.iter().map(|year| year.songs).sum(),
+                    cover: years.iter().rev().find_map(|year| year.cover.clone()),
+                };
+                (summary, years)
+            })
+            .collect()
+    }
+
+    pub fn period_songs(&self, period: Period) -> Vec<Arc<Song>> {
+        let mut albums: Vec<_> = self.contents.albums.iter().collect();
+        albums.retain(|album| period.contains(album.year));
+        albums.sort_by_key(|album| album.year);
+        let places: HashMap<_, _> = albums
+            .iter()
+            .map(|album| album.id.as_str())
+            .zip(0..)
+            .collect();
+        let songs = self.contents.songs.iter();
+        let mut songs: Vec<(usize, _)> = songs
+            .filter_map(|song| Some((*places.get(song.album_id.as_deref()?)?, song.clone())))
+            .collect();
+        songs.sort_by_key(|(place, song)| (*place, song.disc, song.track));
+        songs.into_iter().map(|(_, song)| song).collect()
+    }
+
     pub fn artists(&self) -> Vec<ArtistSummary> {
         let mut albums: HashMap<&str, Vec<&Album>> = HashMap::new();
         for album in &self.contents.albums {
@@ -355,6 +425,16 @@ fn has_genre(genres: &[String], genre: &str) -> bool {
 }
 
 impl GenreSummary {
+    pub fn detail(&self) -> String {
+        format!(
+            "{}, {}",
+            count(self.albums, "album"),
+            count(self.songs, "song")
+        )
+    }
+}
+
+impl PeriodSummary {
     pub fn detail(&self) -> String {
         format!(
             "{}, {}",

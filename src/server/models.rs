@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    ops::RangeInclusive,
     sync::Arc,
     time::Duration,
 };
@@ -17,12 +18,20 @@ pub enum AlbumOrder {
     Added,
     Played,
     MostPlayed,
+    Random,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Period {
+    Year(i32),
+    Decade(i32),
 }
 
 #[derive(Clone, Debug)]
 pub enum AlbumSource {
     Library(AlbumOrder),
     Genre(String),
+    Period(Period),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -270,16 +279,42 @@ impl AlbumOrder {
             Self::Added => "Recently added",
             Self::Played => "Recently played",
             Self::MostPlayed => "Most played",
+            Self::Random => "Random albums",
         }
     }
 }
 
 impl AlbumSource {
-    pub fn title(&self) -> &str {
+    pub fn title(&self) -> String {
         match self {
-            Self::Library(order) => order.title(),
-            Self::Genre(genre) => genre,
+            Self::Library(order) => order.title().to_owned(),
+            Self::Genre(genre) => genre.clone(),
+            Self::Period(period) => period.title(),
         }
+    }
+}
+
+pub fn decade_of(year: i32) -> i32 {
+    year.div_euclid(10) * 10
+}
+
+impl Period {
+    pub fn title(self) -> String {
+        match self {
+            Self::Year(year) => year.to_string(),
+            Self::Decade(decade) => format!("{decade}s"),
+        }
+    }
+
+    pub fn years(self) -> RangeInclusive<i32> {
+        match self {
+            Self::Year(year) => year..=year,
+            Self::Decade(decade) => decade..=decade + 9,
+        }
+    }
+
+    pub fn contains(self, year: Option<i32>) -> bool {
+        year.is_some_and(|year| self.years().contains(&year))
     }
 }
 

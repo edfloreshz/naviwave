@@ -22,3 +22,4 @@ pub mod sorting;
 pub mod tint;
 pub mod updates;
 pub mod welcome;
+pub mod years;

@@ -12,6 +12,7 @@ use gpui_kit::{
 use super::{
     artists::OpenArtist,
     downloads::{Target, download_item},
+    dragging::Music,
     playback::{GoToAlbum, Playback},
     playlists::{add_items, confirm_delete, edit_smart, rename},
     rating::rate_submenu,
@@ -110,12 +111,13 @@ pub fn album_menu(
     }
 }
 
-pub fn genre_menu(
-    genre: String,
+pub fn music_menu(
+    music: Music,
     playback: Entity<Playback>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
     move |menu, window, cx| {
-        let songs = playback.read(cx).catalog().read(cx).genre_songs(&genre);
+        let state = playback.read(cx);
+        let songs = music.songs(state.catalog(), state.playlists(), cx);
         let menu = play_items(menu, &songs, &playback);
         let menu = queue_items(menu, &songs, &playback);
         let menu = download_songs(menu, &songs, &playback, cx);

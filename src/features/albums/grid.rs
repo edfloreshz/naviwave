@@ -1,4 +1,7 @@
-use std::ops::Range;
+use std::{
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    ops::Range,
+};
 
 use gpui_kit::{
     assets::IconName,
@@ -16,6 +19,7 @@ use crate::{
         artists::{OpenArtist, artist_handler},
         catalog::{Catalog, Filter, PlaysChanged},
         covers::Covers,
+        dragging::Music,
         menus::album_menu,
         playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
@@ -51,6 +55,7 @@ pub struct AlbumGrid {
     playback: Entity<Playback>,
     source: AlbumSource,
     order: Order,
+    seed: u64,
     albums: Vec<Album>,
     filter: Filter,
     shown: Vec<Album>,
@@ -96,6 +101,7 @@ impl AlbumGrid {
             playback,
             source,
             order,
+            seed: fastrand::u64(..),
             albums: Vec::new(),
             filter: Filter::default(),
             shown: Vec::new(),
@@ -114,7 +120,7 @@ impl AlbumGrid {
         this
     }
 
-    pub fn title(&self) -> &str {
+    pub fn title(&self) -> String {
         self.source.title()
     }
 
@@ -151,6 +157,13 @@ impl AlbumGrid {
             _ => self.albums.clone(),
         };
         shown.retain(|album| self.filter.album(album));
+        if self.is_random() {
+            shown.sort_by_cached_key(|album| {
+                let mut hasher = DefaultHasher::new();
+                (self.seed, &album.id).hash(&mut hasher);
+                hasher.finish()
+            });
+        }
         if !self.is_ranked() {
             if self.order.by != SortBy::Title {
                 shown = self.order.sort_albums(shown);
@@ -161,10 +174,26 @@ impl AlbumGrid {
         self.shown = shown;
     }
 
+    fn is_random(&self) -> bool {
+        matches!(self.source, AlbumSource::Library(AlbumOrder::Random))
+    }
+
+    fn reshuffle(&mut self, cx: &mut Context<Self>) {
+        self.seed = fastrand::u64(..);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.arrange(cx);
+        cx.notify();
+    }
+
     fn is_ranked(&self) -> bool {
         matches!(
             self.source,
-            AlbumSource::Library(AlbumOrder::Added | AlbumOrder::Played | AlbumOrder::MostPlayed)
+            AlbumSource::Library(
+                AlbumOrder::Added
+                    | AlbumOrder::Played
+                    | AlbumOrder::MostPlayed
+                    | AlbumOrder::Random
+            )
         )
     }
 
@@ -195,6 +224,14 @@ impl AlbumGrid {
     }
 
     pub fn actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.is_random() {
+            let shuffle = Button::new("reshuffle-albums")
+                .icon(IconName::Dices)
+                .label("Mix again")
+                .disabled(self.albums.is_empty())
+                .on_click(cx.listener(|this, _, _, cx| this.reshuffle(cx)));
+            return vec![shuffle.into_any_element()];
+        }
         if self.is_ranked() {
             return Vec::new();
         }
@@ -202,18 +239,21 @@ impl AlbumGrid {
         let mut actions = vec![sort_button(SORTS, self.order, move |order, cx| {
             page.update(cx, |page, cx| page.set_order(order, cx));
         })];
-        if let AlbumSource::Genre(genre) = &self.source {
-            let shuffle = Button::new("shuffle-genre")
+        let music = match &self.source {
+            AlbumSource::Library(_) => None,
+            AlbumSource::Genre(genre) => Some(Music::Genre(genre.clone())),
+            AlbumSource::Period(period) => Some(Music::Period(*period)),
+        };
+        if let Some(music) = music {
+            let shuffle = Button::new("shuffle-albums")
                 .icon(IconName::Shuffle)
                 .label("Shuffle")
                 .disabled(self.albums.is_empty())
-                .on_click(cx.listener({
-                    let genre = genre.clone();
-                    move |this, _, _, cx| {
-                        let songs = this.catalog.read(cx).genre_songs(&genre);
-                        this.playback
-                            .update(cx, |playback, cx| playback.shuffle_all(&songs, cx));
-                    }
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let playlists = this.playback.read(cx).playlists().clone();
+                    let songs = music.songs(&this.catalog, &playlists, cx);
+                    this.playback
+                        .update(cx, |playback, cx| playback.shuffle_all(&songs, cx));
                 }));
             actions.push(shuffle.into_any_element());
         }
@@ -258,7 +298,7 @@ impl AlbumGrid {
                 this.loading = false;
                 match albums {
                     Ok(albums) => {
-                        this.complete = albums.len() < ALBUM_PAGE;
+                        this.complete = albums.len() < ALBUM_PAGE || this.is_random();
                         if offset == 0 {
                             this.catalog.update(cx, |catalog, cx| {
                                 catalog.remember_plays(&this.source, &albums, cx);
@@ -287,7 +327,8 @@ impl AlbumGrid {
         let empty = match self.source {
             _ if self.state == State::Empty => "Loading albums…",
             AlbumSource::Genre(_) => "No albums in this genre.",
-            AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Added) => {
+            AlbumSource::Period(_) => "No albums from this time.",
+            AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Added | AlbumOrder::Random) => {
                 "No albums on this server yet."
             }
             AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed) => {

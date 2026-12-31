@@ -63,6 +63,13 @@ impl Jellyfin {
         spawn(async move {
             let start = offset.to_string();
             let limit = ALBUM_PAGE.to_string();
+            let years = match &source {
+                AlbumSource::Period(period) => {
+                    period.years().map(|year| year.to_string()).collect()
+                }
+                _ => Vec::new(),
+            };
+            let years = years.join(",");
             let mut query = vec![("sortBy", "SortName")];
             match &source {
                 AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed) => {
@@ -70,13 +77,22 @@ impl Jellyfin {
                     return server.played_albums(recent, offset).await;
                 }
                 AlbumSource::Library(order) => {
-                    if *order == AlbumOrder::Added {
-                        query = vec![("sortBy", "DateCreated"), ("sortOrder", "Descending")];
+                    match order {
+                        AlbumOrder::Added => {
+                            query = vec![("sortBy", "DateCreated"), ("sortOrder", "Descending")];
+                        }
+                        AlbumOrder::Random => query = vec![("sortBy", "Random")],
+                        _ => {}
                     }
                     query.extend([("startIndex", start.as_str()), ("limit", &limit)]);
                 }
                 AlbumSource::Genre(genre) => query.extend([
                     ("genres", genre.as_str()),
+                    ("startIndex", &start),
+                    ("limit", &limit),
+                ]),
+                AlbumSource::Period(_) => query.extend([
+                    ("years", years.as_str()),
                     ("startIndex", &start),
                     ("limit", &limit),
                 ]),

@@ -1,7 +1,7 @@
 use gpui_kit::{component::window_paddings, prelude::FluentBuilder as _, *};
 use serde::{Deserialize, Serialize};
 
-use super::{Library, LibraryEvent};
+use super::{Library, LibraryEvent, sidebar_group::Folded};
 use crate::features::playback::{ARTWORK_MAX, ARTWORK_MIN};
 
 const SIDEBAR_DEFAULT: f32 = 210.;
@@ -19,6 +19,7 @@ pub struct Panes {
     sidebar_width: f32,
     artwork_size: f32,
     panel_width: f32,
+    pub folded: Folded,
 }
 
 impl Default for Panes {
@@ -27,6 +28,7 @@ impl Default for Panes {
             sidebar_width: SIDEBAR_DEFAULT,
             artwork_size: f32::from(ARTWORK_MIN),
             panel_width: PANEL_DEFAULT,
+            folded: Folded::default(),
         }
     }
 }

@@ -16,6 +16,7 @@ use crate::features::{
     search::SearchPage,
     selection::{Command, SongList as _},
     songs::SongsPage,
+    years::YearsPage,
 };
 use crate::server::AlbumOrder;
 
@@ -28,6 +29,7 @@ pub enum Page {
     Search(Entity<SearchPage>),
     Songs(Entity<SongsPage>, Section),
     Genres(Entity<GenresPage>),
+    Years(Entity<YearsPage>),
     Favorites(Entity<FavoritesPage>),
     Playlist(Entity<PlaylistPage>),
 }
@@ -38,6 +40,7 @@ pub enum Section {
     Artists,
     Songs,
     Genres,
+    Years,
     Favorites,
     Downloads,
 }
@@ -55,6 +58,7 @@ impl Section {
             Self::Artists => "Artists",
             Self::Songs => "Songs",
             Self::Genres => "Genres",
+            Self::Years => "Years",
             Self::Favorites => "Favorites",
             Self::Downloads => "Downloads",
         }
@@ -111,6 +115,7 @@ impl Page {
             Self::Search(page) => page.entity_id(),
             Self::Songs(page, _) => page.entity_id(),
             Self::Genres(page) => page.entity_id(),
+            Self::Years(page) => page.entity_id(),
             Self::Favorites(page) => page.entity_id(),
             Self::Playlist(page) => page.entity_id(),
         }
@@ -120,11 +125,12 @@ impl Page {
         match self {
             Self::Artists(_) => Section::Artists.title().into(),
             Self::Artist(page) => page.read(cx).title().to_owned().into(),
-            Self::Albums(page) => page.read(cx).title().to_owned().into(),
+            Self::Albums(page) => page.read(cx).title().into(),
             Self::Album(page) => page.read(cx).title().to_owned().into(),
             Self::Search(_) => "Search results".into(),
             Self::Songs(_, section) => section.title().into(),
             Self::Genres(_) => Section::Genres.title().into(),
+            Self::Years(_) => Section::Years.title().into(),
             Self::Favorites(_) => Section::Favorites.title().into(),
             Self::Playlist(page) => page.read(cx).title(cx),
         }
@@ -139,6 +145,7 @@ impl Page {
             Self::Search(page) => page.read(cx).artwork().cloned(),
             Self::Songs(page, _) => page.read(cx).artwork().cloned(),
             Self::Genres(page) => page.read(cx).artwork().cloned(),
+            Self::Years(page) => page.read(cx).artwork().cloned(),
             Self::Favorites(page) => page.read(cx).artwork().cloned(),
             Self::Playlist(page) => page.read(cx).artwork(cx),
         }
@@ -180,6 +187,7 @@ impl Page {
             Self::Search(page) => page.read(cx).details(),
             Self::Songs(page, _) => page.read(cx).details(),
             Self::Genres(page) => page.read(cx).details(),
+            Self::Years(page) => page.read(cx).details(),
             Self::Favorites(page) => page.read(cx).details(),
             Self::Playlist(page) => page.read(cx).details(cx),
         }
@@ -194,6 +202,7 @@ impl Page {
             Self::Album(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Genres(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Years(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Favorites(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.actions(cx)),
         }
@@ -208,6 +217,7 @@ impl Page {
             Self::Search(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Genres(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Years(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Favorites(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
         }
@@ -215,7 +225,7 @@ impl Page {
 
     pub fn command(&self, command: Command, cx: &mut App) -> bool {
         match self {
-            Self::Artists(_) | Self::Albums(_) | Self::Genres(_) => false,
+            Self::Artists(_) | Self::Albums(_) | Self::Genres(_) | Self::Years(_) => false,
             Self::Artist(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Search(page) => page.update(cx, |page, cx| page.command(command, cx)),
@@ -234,6 +244,7 @@ impl Page {
             Self::Search(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.view(cx)),
             Self::Genres(page) => page.update(cx, |page, cx| page.view(cx)),
+            Self::Years(page) => page.update(cx, |page, cx| page.view(cx)),
             Self::Favorites(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Playlist(page) => page.update(cx, |page, cx| page.view(cx)),
         }

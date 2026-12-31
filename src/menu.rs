@@ -3,9 +3,12 @@ use gpui_kit::{
     *,
 };
 
-use crate::features::{
-    library::{SECTIONS, Section},
-    playback::{Panel, Repeat, Status},
+use crate::{
+    features::{
+        library::{SECTIONS, Section},
+        playback::{Panel, Repeat, Status},
+    },
+    server::AlbumOrder,
 };
 
 pub const LIBRARY: &str = "Library";
@@ -92,7 +95,13 @@ pub fn init(cx: &mut App) {
     bind("alt-secondary-down", ToggleMute, library, cx);
     bind("secondary-s", ToggleShuffle, library, cx);
     bind("secondary-d", ToggleFavorite, library, cx);
-    for (section, number) in SECTIONS.into_iter().zip(1..) {
+    let numbered = SECTIONS.into_iter().filter(|section| {
+        !matches!(
+            section,
+            Section::Years | Section::Albums(AlbumOrder::Random)
+        )
+    });
+    for (section, number) in numbered.zip(1..) {
         bind(&format!("secondary-{number}"), Show(section), library, cx);
     }
     bind("secondary-,", OpenSettings, library, cx);

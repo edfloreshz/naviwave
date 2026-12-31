@@ -33,7 +33,8 @@ use subsonic::Subsonic;
 pub use discover::{Server, find_server, host_of};
 pub use models::{
     Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, Contents, Favorite, Lyrics,
-    PlayQueue, Playlist, PlaylistChange, Rated, Song, SongFile, Starred, relocate,
+    Period, PlayQueue, Playlist, PlaylistChange, Rated, Song, SongFile, Starred, decade_of,
+    relocate,
 };
 pub use problem::Problem;
 pub use quality::Quality;

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     assets::IconName,
@@ -23,6 +23,8 @@ use crate::{
     ui::clock,
 };
 
+const HOUR: Duration = Duration::from_secs(3600);
+
 impl Playback {
     pub fn bar(&mut self, cx: &mut Context<Self>) -> Div {
         let song = self.queue.current().map(|entry| entry.song.clone());
@@ -40,6 +42,8 @@ impl Playback {
         } else {
             (IconName::Play, "Play")
         };
+        let time_width = px(if duration < HOUR { 36. } else { 52. });
+        let time = |time: Duration| div().flex_none().w(time_width).child(clock(time));
         let muted = cx.theme().muted_foreground;
         let (volume_icon, volume_label) = if self.is_muted(cx) {
             (IconName::VolumeX, "Unmute")
@@ -219,13 +223,14 @@ impl Playback {
                                     .w_full()
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(clock(self.position()))
+                                    .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                                    .child(time(self.position()).text_right())
                                     .child(
                                         div()
                                             .flex_1()
                                             .child(Slider::new(&self.progress).disabled(idle)),
                                     )
-                                    .child(clock(duration)),
+                                    .child(time(duration)),
                             ),
                     )
                     .child(

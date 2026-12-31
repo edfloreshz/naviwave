@@ -71,3 +71,7 @@ just check
 | `just dmg`      | macOS    | `target/dmg/`, for Apple silicon and Intel |
 
 `just flatpak` needs `flatpak-builder` and the Flathub remote.
+
+## License
+
+Naviwave is licensed under the [GNU General Public License v3.0 only](LICENSE).

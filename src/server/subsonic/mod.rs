@@ -15,7 +15,7 @@ use opensubsonic::{
 use tokio::time::timeout;
 
 use super::{
-    ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, CONTENTS_VERSION,
+    ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, CONTENTS_VERSION,
     COVER_REQUESTS, Contents, Favorite, HTTP, Lyrics, Pending, Problem, Quality, Song, Starred,
     TIMEOUT, lost_connection, spawn,
 };
@@ -26,6 +26,9 @@ use crate::{
 
 const CONTENTS_PAGE: usize = 500;
 const PLAYS_PAGE: usize = 100;
+const SIMILAR_ARTISTS: i32 = 30;
+const ARTIST_PICTURE: &str = "ar-";
+const STOCK_PICTURE_BYTES: usize = 546;
 
 #[derive(Clone)]
 pub struct Subsonic {
@@ -55,7 +58,6 @@ impl Subsonic {
         let source = source.clone();
         spawn(async move {
             let albums = match source {
-                AlbumSource::Artist(artist) => request(client.get_artist(&artist.id)).await?.album,
                 AlbumSource::Library(order) => {
                     let options = AlbumListOptions::new()
                         .size(ALBUM_PAGE as i32)
@@ -99,6 +101,35 @@ impl Subsonic {
         let song = song.to_owned();
         spawn(async move {
             let found = request(client.get_similar_songs(&song, Some(count as i32))).await?;
+            Ok(found.into_iter().map(Song::from).map(Arc::new).collect())
+        })
+    }
+
+    pub fn artist_albums(&self, artist: &Artist) -> Pending<Vec<Album>> {
+        let client = self.client.clone();
+        let id = artist.id.clone();
+        spawn(async move {
+            let albums = request(client.get_artist(&id)).await?.album;
+            Ok(albums.into_iter().map(Album::from).collect())
+        })
+    }
+
+    pub fn artist_info(&self, artist: &Artist) -> Pending<ArtistInfo> {
+        let client = self.client.clone();
+        let id = artist.id.clone();
+        spawn(async move {
+            let count = Some(SIMILAR_ARTISTS);
+            let found = request(client.get_artist_info2(&id, count, Some(false))).await?;
+            let similar = found.similar_artist.into_iter().map(Artist::from);
+            Ok(ArtistInfo::new(found.biography, similar.collect()))
+        })
+    }
+
+    pub fn top_songs(&self, artist: &Artist, count: usize) -> Pending<Vec<Arc<Song>>> {
+        let client = self.client.clone();
+        let name = artist.name.clone();
+        spawn(async move {
+            let found = request(client.get_top_songs(&name, Some(count as i32))).await?;
             Ok(found.into_iter().map(Song::from).map(Arc::new).collect())
         })
     }
@@ -164,6 +195,9 @@ impl Subsonic {
         spawn(async move {
             let _permit = COVER_REQUESTS.acquire().await?;
             let bytes = request(client.get_cover_art(&id, Some(size))).await?;
+            if id.starts_with(ARTIST_PICTURE) && bytes.len() == STOCK_PICTURE_BYTES {
+                return Err(anyhow!("the server has no picture of this artist"));
+            }
             Ok(bytes.to_vec())
         })
     }
@@ -303,9 +337,18 @@ async fn list_everything(client: &Client) -> Result<Contents> {
             break;
         }
     }
+    contents.pictures = pictures(&artists);
     contents.artists = sorted(artists);
     contents.albums = all_albums(client).await?;
     Ok(contents)
+}
+
+fn pictures(artists: &[ArtistId3]) -> HashMap<String, String> {
+    let pictures = artists.iter().filter_map(|artist| {
+        let picture = artist.cover_art.clone().filter(|id| !id.is_empty())?;
+        Some((artist.id.clone(), picture))
+    });
+    pictures.collect()
 }
 
 fn sorted(mut artists: Vec<ArtistId3>) -> Vec<Artist> {
@@ -338,13 +381,10 @@ async fn all_albums(client: &Client) -> Result<Vec<Album>> {
 async fn walk_albums(client: &Client) -> Result<Contents> {
     let mut contents = Contents::default();
     let artists = request(client.get_artists(None)).await?;
-    contents.artists = sorted(
-        artists
-            .index
-            .into_iter()
-            .flat_map(|index| index.artist)
-            .collect(),
-    );
+    let artists = artists.index.into_iter().flat_map(|index| index.artist);
+    let artists: Vec<_> = artists.collect();
+    contents.pictures = pictures(&artists);
+    contents.artists = sorted(artists);
     contents.albums = all_albums(client).await?;
     for album in &contents.albums {
         let songs = request(client.get_album(&album.id)).await?.song;

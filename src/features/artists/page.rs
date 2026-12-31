@@ -160,7 +160,10 @@ impl ArtistsPage {
                 let star = star_button(favorite, &favorites, cx).small();
                 let dragged = Music::Artist(artist.clone());
                 let played = artist.clone();
-                let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);
+                let portrait = self.covers.update(cx, |covers, cx| {
+                    covers.portrait(summary.picture.as_ref(), summary.cover.as_ref(), cx)
+                });
+                let cover = cover(&self.covers, portrait.as_deref(), px(44.), cx);
                 let cover = play_cover(
                     cover,
                     cx.listener(move |this, _, _, cx| {

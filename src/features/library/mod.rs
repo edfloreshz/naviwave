@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
-    artists::{ArtistsPage, OpenArtist},
+    artists::{ArtistPage, ArtistsPage, OpenArtist},
     catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog, Synced},
     covers::Covers,
     downloads::covers_in,
@@ -458,21 +458,25 @@ impl Library {
     }
 
     fn open_artist(&mut self, artist: Artist, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Page::Albums(page)) = self.stack.last().map(|open| &open.page)
-            && page.read(cx).shows_artist(&artist)
+        if let Some(Page::Artist(page)) = self.stack.last().map(|open| &open.page)
+            && page.read(cx).shows(&artist)
         {
             return;
         }
-        let source = AlbumSource::Artist(artist);
-        let page = album_grid(
-            source,
-            &self.covers,
-            &self.playback,
-            self.orders,
-            window,
-            cx,
-        );
-        self.stack.push(page);
+        let page = cx.new(|cx| {
+            ArtistPage::new(
+                artist,
+                self.catalog.clone(),
+                self.covers.clone(),
+                self.playback.clone(),
+                self.orders.artist_albums,
+                cx,
+            )
+        });
+        let mut subscriptions = links(&page, window, cx);
+        subscriptions.push(remember(&page, |orders| &mut orders.artist_albums, cx));
+        self.stack
+            .push(OpenPage::new(Page::Artist(page), subscriptions, window, cx));
         cx.notify();
     }
 
@@ -659,7 +663,6 @@ fn album_grid(
     cx: &mut Context<Library>,
 ) -> OpenPage {
     let (order, place): (Order, fn(&mut Orders) -> &mut Order) = match source {
-        AlbumSource::Artist(_) => (orders.artist_albums, |orders| &mut orders.artist_albums),
         AlbumSource::Genre(_) => (orders.genre_albums, |orders| &mut orders.genre_albums),
         AlbumSource::Library(_) => (orders.albums, |orders| &mut orders.albums),
     };

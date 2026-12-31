@@ -1,4 +1,8 @@
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use jiff::Timestamp;
 use opensubsonic::data::{AlbumId3, ArtistId3, Child, ItemGenre, ReplayGain, StructuredLyrics};
@@ -18,7 +22,6 @@ pub enum AlbumOrder {
 #[derive(Clone, Debug)]
 pub enum AlbumSource {
     Library(AlbumOrder),
-    Artist(Artist),
     Genre(String),
 }
 
@@ -29,11 +32,68 @@ pub struct Artist {
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
+pub struct ArtistInfo {
+    pub biography: Option<String>,
+    pub similar: Vec<Artist>,
+}
+
+impl ArtistInfo {
+    pub(super) fn new(biography: Option<String>, similar: Vec<Artist>) -> Self {
+        let named = |artist: &Artist| !artist.id.is_empty() && !artist.name.is_empty();
+        Self {
+            biography: biography.and_then(|text| plain_text(&text)),
+            similar: similar.into_iter().filter(named).collect(),
+        }
+    }
+}
+
+fn plain_text(html: &str) -> Option<String> {
+    let mut text = String::new();
+    let mut rest = html;
+    while let Some(start) = rest.find('<') {
+        text.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let Some(end) = rest.find('>') else {
+            break;
+        };
+        let tag = rest[1..end].to_lowercase();
+        if tag.starts_with("br") || tag == "/p" {
+            text.push('\n');
+        }
+        rest = &rest[end + 1..];
+        if tag.starts_with("a ")
+            && let Some(close) = rest.find("</a>")
+            && rest[..close].starts_with("Read more")
+        {
+            rest = rest[close + "</a>".len()..].trim_start_matches('.');
+        }
+    }
+    text.push_str(rest);
+    let text = [
+        ("&nbsp;", " "),
+        ("&quot;", "\""),
+        ("&#34;", "\""),
+        ("&#39;", "'"),
+        ("&apos;", "'"),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&amp;", "&"),
+    ]
+    .iter()
+    .fold(text, |text, (code, plain)| text.replace(code, plain));
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let text = lines.collect::<Vec<_>>().join("\n\n");
+    (!text.is_empty()).then_some(text)
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Contents {
     pub modified: Option<i64>,
     #[serde(default)]
     pub version: u32,
     pub artists: Vec<Artist>,
+    #[serde(default)]
+    pub pictures: HashMap<String, String>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
 }
@@ -186,7 +246,6 @@ impl AlbumSource {
     pub fn title(&self) -> &str {
         match self {
             Self::Library(order) => order.title(),
-            Self::Artist(artist) => &artist.name,
             Self::Genre(genre) => genre,
         }
     }

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -39,6 +39,7 @@ pub struct Covers {
     kept: Option<PathBuf>,
     limit: Option<u64>,
     covers: HashMap<String, Cover>,
+    missing: HashSet<String>,
     clock: u64,
     prefetch: Task<()>,
 }
@@ -62,6 +63,7 @@ impl Covers {
             kept,
             limit,
             covers: HashMap::new(),
+            missing: HashSet::new(),
             clock: 0,
             prefetch: Task::ready(()),
         }
@@ -216,6 +218,23 @@ impl Covers {
         None
     }
 
+    pub fn choose(&self, picture: Option<&String>, cover: Option<&String>) -> Option<String> {
+        let picture = picture.filter(|id| !self.missing.contains(*id));
+        picture.or(cover).cloned()
+    }
+
+    pub fn portrait(
+        &mut self,
+        picture: Option<&String>,
+        cover: Option<&String>,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        if let Some(id) = picture {
+            self.get(id, cx);
+        }
+        self.choose(picture, cover)
+    }
+
     pub fn tint(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Option<Hsla>> {
         self.get(id, cx);
         match self.covers.get(id)?.state {
@@ -244,6 +263,7 @@ impl Covers {
 
     pub fn clear(&mut self, cx: &mut App) {
         self.prefetch = Task::ready(());
+        self.missing.clear();
         for cover in self.covers.drain().map(|(_, cover)| cover) {
             if let State::Ready(image, _) = cover.state {
                 cx.drop_image(image, None);
@@ -265,6 +285,10 @@ impl Covers {
         image: Option<(Arc<RenderImage>, Option<Hsla>)>,
         cx: &mut Context<Self>,
     ) {
+        match image {
+            Some(_) => self.missing.remove(&id),
+            None => self.missing.insert(id.clone()),
+        };
         if let Some(cover) = self.covers.get_mut(&id) {
             cover.state = image.map_or(State::Failed, |(image, tint)| State::Ready(image, tint));
         }

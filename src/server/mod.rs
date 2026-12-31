@@ -31,14 +31,14 @@ use subsonic::Subsonic;
 
 pub use discover::{Server, find_server, host_of};
 pub use models::{
-    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favorite, Lyrics, Playlist,
-    PlaylistChange, Song, Starred, relocate,
+    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, Contents, Favorite, Lyrics,
+    Playlist, PlaylistChange, Song, Starred, relocate,
 };
 pub use problem::Problem;
 pub use quality::Quality;
 
 pub const ALBUM_PAGE: usize = 200;
-pub const CONTENTS_VERSION: u32 = 3;
+pub const CONTENTS_VERSION: u32 = 4;
 pub const COVER_SIZE: i32 = 400;
 pub const LARGE_COVER_SIZE: i32 = 1400;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -87,6 +87,9 @@ forward! {
     albums(source: &AlbumSource, offset: usize) -> Vec<Album>;
     songs(album: &str) -> Vec<Arc<Song>>;
     similar(song: &str, count: usize) -> Vec<Arc<Song>>;
+    artist_albums(artist: &Artist) -> Vec<Album>;
+    artist_info(artist: &Artist) -> ArtistInfo;
+    top_songs(artist: &Artist, count: usize) -> Vec<Arc<Song>>;
     contents(known: Option<i64>) -> Option<Contents>;
     new_plays(known: HashMap<String, i64>) -> Vec<AlbumPlays>;
     cover(id: &str, size: i32) -> Vec<u8>;

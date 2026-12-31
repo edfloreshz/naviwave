@@ -46,6 +46,7 @@ pub fn cover_button(
     covers: &Entity<Covers>,
     ids: Vec<String>,
     size: Pixels,
+    radius: Pixels,
     cx: &mut App,
 ) -> Stateful<Div> {
     let pictures = covers.update(cx, |covers, cx| {
@@ -55,7 +56,7 @@ pub fn cover_button(
     div()
         .id("page-cover")
         .flex_none()
-        .child(artwork(pictures, size, cx))
+        .child(artwork(pictures, size, radius, cx))
         .when(!ids.is_empty(), |button| {
             button
                 .role(Role::Button)
@@ -98,10 +99,10 @@ fn side(window: &Window) -> Pixels {
     (side / 2.).floor() * 2.
 }
 
-fn artwork(pictures: Vec<Picture>, size: Pixels, cx: &App) -> Div {
+fn artwork(pictures: Vec<Picture>, size: Pixels, radius: Pixels, cx: &App) -> Div {
     if pictures.len() < 4 {
         let picture = pictures.into_iter().next().flatten();
-        return tile(picture, size, Corners::all(RADIUS), cx);
+        return tile(picture, size, Corners::all(radius), cx);
     }
     let square = Corners::all(Pixels::ZERO);
     let corners = [
@@ -184,6 +185,6 @@ impl Render for Viewer {
             .aria_label("Cover")
             .cursor_pointer()
             .on_click(|_, window, cx| window.close_dialog(cx))
-            .child(artwork(pictures.collect(), side(window), cx))
+            .child(artwork(pictures.collect(), side(window), RADIUS, cx))
     }
 }

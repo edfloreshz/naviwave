@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::Library;
 use crate::features::{
     albums::{AlbumGrid, AlbumPage},
-    artists::ArtistsPage,
+    artists::{ArtistPage, ArtistsPage},
     catalog::Filter,
     favorites::FavoritesPage,
     genres::GenresPage,
@@ -22,6 +22,7 @@ use crate::server::AlbumOrder;
 #[derive(Clone)]
 pub enum Page {
     Artists(Entity<ArtistsPage>),
+    Artist(Entity<ArtistPage>),
     Albums(Entity<AlbumGrid>),
     Album(Entity<AlbumPage>),
     Search(Entity<SearchPage>),
@@ -104,6 +105,7 @@ impl Page {
     pub fn id(&self) -> EntityId {
         match self {
             Self::Artists(page) => page.entity_id(),
+            Self::Artist(page) => page.entity_id(),
             Self::Albums(page) => page.entity_id(),
             Self::Album(page) => page.entity_id(),
             Self::Search(page) => page.entity_id(),
@@ -117,6 +119,7 @@ impl Page {
     pub fn title(&self, cx: &App) -> SharedString {
         match self {
             Self::Artists(_) => Section::Artists.title().into(),
+            Self::Artist(page) => page.read(cx).title().to_owned().into(),
             Self::Albums(page) => page.read(cx).title().to_owned().into(),
             Self::Album(page) => page.read(cx).title().to_owned().into(),
             Self::Search(_) => "Search results".into(),
@@ -130,6 +133,7 @@ impl Page {
     pub fn artwork(&self, cx: &App) -> Option<String> {
         match self {
             Self::Artists(page) => page.read(cx).artwork().cloned(),
+            Self::Artist(page) => page.read(cx).artwork(cx),
             Self::Albums(page) => page.read(cx).artwork().cloned(),
             Self::Album(page) => page.read(cx).artwork().cloned(),
             Self::Search(page) => page.read(cx).artwork().cloned(),
@@ -141,11 +145,12 @@ impl Page {
     }
 
     pub fn has_cover(&self) -> bool {
-        matches!(self, Self::Album(_) | Self::Playlist(_))
+        matches!(self, Self::Artist(_) | Self::Album(_) | Self::Playlist(_))
     }
 
     pub fn cover(&self, size: Pixels, cx: &mut App) -> Option<Stateful<Div>> {
         match self {
+            Self::Artist(page) => Some(page.update(cx, |page, cx| page.cover(size, cx))),
             Self::Album(page) => Some(page.update(cx, |page, cx| page.cover(size, cx))),
             Self::Playlist(page) => Some(page.update(cx, |page, cx| page.cover(size, cx))),
             _ => None,
@@ -162,6 +167,7 @@ impl Page {
     pub fn details(&self, cx: &App) -> Option<SharedString> {
         match self {
             Self::Artists(page) => page.read(cx).details(),
+            Self::Artist(page) => page.read(cx).details(),
             Self::Albums(page) => page.read(cx).details(),
             Self::Album(page) => page.read(cx).details(),
             Self::Search(page) => page.read(cx).details(),
@@ -176,6 +182,7 @@ impl Page {
         match self {
             Self::Search(_) => Vec::new(),
             Self::Artists(page) => page.update(cx, |page, cx| page.actions(cx)),
+            Self::Artist(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Albums(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.actions(cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.actions(cx)),
@@ -188,6 +195,7 @@ impl Page {
     pub fn filter(&self, filter: Filter, cx: &mut App) {
         match self {
             Self::Artists(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
+            Self::Artist(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Albums(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
             Self::Search(page) => page.update(cx, |page, cx| page.filter(filter, cx)),
@@ -201,6 +209,7 @@ impl Page {
     pub fn command(&self, command: Command, cx: &mut App) -> bool {
         match self {
             Self::Artists(_) | Self::Albums(_) | Self::Genres(_) => false,
+            Self::Artist(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Search(page) => page.update(cx, |page, cx| page.command(command, cx)),
             Self::Songs(page, _) => page.update(cx, |page, cx| page.command(command, cx)),
@@ -212,6 +221,7 @@ impl Page {
     pub fn view(&self, width: Pixels, cx: &mut App) -> Div {
         match self {
             Self::Artists(page) => page.update(cx, |page, cx| page.view(cx)),
+            Self::Artist(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Albums(page) => page.update(cx, |page, cx| page.view(width, cx)),
             Self::Album(page) => page.update(cx, |page, cx| page.view(cx)),
             Self::Search(page) => page.update(cx, |page, cx| page.view(width, cx)),

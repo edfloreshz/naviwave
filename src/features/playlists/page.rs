@@ -17,7 +17,7 @@ use crate::{
         artists::{OpenArtist, artist_handler, song_credits},
         artwork::{cover_button, play_cover},
         catalog::Filter,
-        covers::{Covers, cover},
+        covers::{Covers, RADIUS, cover},
         downloads::{Target, download_button},
         dragging::{Dragged, Music, draggable},
         menus::{Removal, song_menu},
@@ -166,7 +166,7 @@ impl PlaylistPage {
         if found.len() < 4 {
             found.truncate(1);
         }
-        cover_button(&self.covers, found, size, cx)
+        cover_button(&self.covers, found, size, RADIUS, cx)
     }
 
     pub fn details(&self, cx: &App) -> Option<SharedString> {

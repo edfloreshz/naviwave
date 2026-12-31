@@ -46,6 +46,7 @@ pub struct Item {
     pub user_data: UserData,
     pub media_type: Option<String>,
     pub child_count: Option<usize>,
+    pub overview: Option<String>,
 }
 
 #[derive(Default, Deserialize)]

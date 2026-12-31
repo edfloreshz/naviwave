@@ -16,17 +16,16 @@ use crate::{
         artists::{OpenArtist, artist_handler},
         catalog::{Catalog, Filter, PlaysChanged},
         covers::Covers,
-        favorites::star_button,
         menus::album_menu,
         playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    server::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Backend, Favorite},
+    server::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Backend},
     ui::{MARGIN, count_so_far, message},
 };
 
 const CAPTION: Pixels = px(64.);
-const SORTS: &[SortOption] = &[
+pub const SORTS: &[SortOption] = &[
     (SortBy::Title, "Name"),
     (SortBy::Artist, "Artist"),
     (SortBy::Year, "Year"),
@@ -118,10 +117,6 @@ impl AlbumGrid {
         self.source.title()
     }
 
-    pub fn shows_artist(&self, artist: &Artist) -> bool {
-        matches!(&self.source, AlbumSource::Artist(shown) if shown.id == artist.id)
-    }
-
     fn recall(&mut self, cx: &mut Context<Self>) {
         let catalog = self.catalog.read(cx);
         if let Some(albums) = catalog.albums(&self.source) {
@@ -206,11 +201,6 @@ impl AlbumGrid {
         let mut actions = vec![sort_button(SORTS, self.order, move |order, cx| {
             page.update(cx, |page, cx| page.set_order(order, cx));
         })];
-        if let AlbumSource::Artist(artist) = &self.source {
-            let artist = Favorite::Artist(artist.clone());
-            let favorites = self.playback.read(cx).favorites();
-            actions.push(star_button(artist, favorites, cx).into_any_element());
-        }
         if let AlbumSource::Genre(genre) = &self.source {
             let shuffle = Button::new("shuffle-genre")
                 .icon(IconName::Shuffle)
@@ -267,8 +257,7 @@ impl AlbumGrid {
                 this.loading = false;
                 match albums {
                     Ok(albums) => {
-                        this.complete = albums.len() < ALBUM_PAGE
-                            || matches!(this.source, AlbumSource::Artist(_));
+                        this.complete = albums.len() < ALBUM_PAGE;
                         if offset == 0 {
                             this.catalog.update(cx, |catalog, cx| {
                                 catalog.remember_plays(&this.source, &albums, cx);
@@ -296,7 +285,6 @@ impl AlbumGrid {
         let scroll = self.scroll.clone();
         let empty = match self.source {
             _ if self.state == State::Empty => "Loading albums…",
-            AlbumSource::Artist(_) => "No albums by this artist.",
             AlbumSource::Genre(_) => "No albums in this genre.",
             AlbumSource::Library(AlbumOrder::Name | AlbumOrder::Added) => {
                 "No albums on this server yet."

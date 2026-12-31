@@ -68,7 +68,10 @@ impl Preview {
             Music::Artist(artist) => {
                 let summary = playback.catalog().read(cx).artist(&artist.id);
                 let detail = summary.as_ref().map(ArtistSummary::detail);
-                let cover = summary.and_then(|summary| summary.cover);
+                let cover = summary.and_then(|summary| {
+                    let covers = playback.covers().read(cx);
+                    covers.choose(summary.picture.as_ref(), summary.cover.as_ref())
+                });
                 (cover, artist.name, detail.unwrap_or_default())
             }
             Music::Playlist(id) => {

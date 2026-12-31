@@ -16,7 +16,7 @@ use super::{
     wire::{Item, Page},
 };
 use crate::server::{
-    ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, CONTENTS_VERSION,
+    ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, CONTENTS_VERSION,
     COVER_REQUESTS, Contents, Favorite, Lyrics, Pending, Song, Starred, models::LyricLine, spawn,
 };
 
@@ -25,6 +25,7 @@ const RECENT_PAGE: usize = 100;
 const IDS_PER_REQUEST: usize = 100;
 const SONG_FIELDS: &str = "Genres,DateCreated,MediaSources";
 const ALBUM_FIELDS: &str = "Genres,DateCreated";
+const SIMILAR_ARTISTS: &str = "30";
 const COUNT_BITS: u32 = 24;
 const CLOCK_SLACK: i64 = 60;
 
@@ -73,7 +74,6 @@ impl Jellyfin {
                     }
                     query.extend([("startIndex", start.as_str()), ("limit", &limit)]);
                 }
-                AlbumSource::Artist(artist) => query.push(("albumArtistIds", &artist.id)),
                 AlbumSource::Genre(genre) => query.extend([
                     ("genres", genre.as_str()),
                     ("startIndex", &start),
@@ -112,6 +112,36 @@ impl Jellyfin {
         })
     }
 
+    pub fn artist_albums(&self, artist: &Artist) -> Pending<Vec<Album>> {
+        let server = self.clone();
+        let id = artist.id.clone();
+        spawn(async move {
+            let query = [("albumArtistIds", id.as_str())];
+            let found = server.every("MusicAlbum", ALBUM_FIELDS, &query).await?;
+            Ok(found.into_iter().map(Album::from).collect())
+        })
+    }
+
+    pub fn artist_info(&self, artist: &Artist) -> Pending<ArtistInfo> {
+        let server = self.clone();
+        let item = format!("Items/{}", artist.id);
+        let similar = format!("Artists/{}/Similar", artist.id);
+        spawn(async move {
+            let user = server.session().await?.user.clone();
+            let user = ("userId", user.as_str());
+            let artist: Item = server.get(&item, &[user]).await?;
+            let query = [user, ("limit", SIMILAR_ARTISTS)];
+            let similar: Result<Page<Item>> = server.get(&similar, &query).await;
+            let similar = similar.map(|page| page.items).unwrap_or_default();
+            let similar = similar.into_iter().map(Artist::from).collect();
+            Ok(ArtistInfo::new(artist.overview, similar))
+        })
+    }
+
+    pub fn top_songs(&self, _: &Artist, _: usize) -> Pending<Vec<Arc<Song>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     pub fn contents(&self, known: Option<i64>) -> Pending<Option<Contents>> {
         let server = self.clone();
         spawn(async move {
@@ -140,10 +170,16 @@ impl Jellyfin {
             let user = server.session().await?.user.clone();
             let query = [("userId", user.as_str()), ("sortBy", "SortName")];
             let artists: Page<Item> = server.get("Artists/AlbumArtists", &query).await?;
+            let pictured = artists.items.iter();
+            let pictured = pictured.filter(|artist| artist.image_tags.primary.is_some());
+            let pictures = pictured
+                .map(|artist| (artist.id.clone(), artist.id.clone()))
+                .collect();
             Ok(Some(Contents {
                 modified: Some(now << COUNT_BITS | total),
                 version: CONTENTS_VERSION,
                 artists: artists.items.into_iter().map(Artist::from).collect(),
+                pictures,
                 albums,
                 songs,
             }))

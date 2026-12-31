@@ -17,7 +17,7 @@ use crate::{
         artists::{OpenArtist, artist_handler, artist_links},
         artwork::cover_button,
         catalog::{Catalog, Filter},
-        covers::Covers,
+        covers::{Covers, RADIUS},
         downloads::{Target, download_button},
         dragging::{Music, draggable},
         favorites::star_button,
@@ -130,6 +130,7 @@ impl AlbumPage {
             &self.covers,
             self.album.cover.iter().cloned().collect(),
             size,
+            RADIUS,
             cx,
         )
     }

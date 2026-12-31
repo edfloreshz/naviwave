@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 use crate::server::{
     Album, AlbumOrder, AlbumSource, Artist, Backend, CONTENTS_VERSION, Contents, Problem, Song,
 };
-use crate::store;
+use crate::{features::artists::forget_saved, store};
 use index::Index;
 
 pub use filter::Filter;
-pub use index::{ArtistSummary, GenreSummary, SearchResults, best_named, normalize};
+pub use index::{ArtistAlbums, ArtistSummary, GenreSummary, SearchResults, best_named, normalize};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const REMEMBERED_STARTS: usize = 100;
@@ -104,6 +104,10 @@ impl Catalog {
         &self.backend
     }
 
+    pub fn folder(&self) -> Option<&PathBuf> {
+        self.folder.as_ref()
+    }
+
     pub fn is_offline(&self) -> bool {
         self.offline
     }
@@ -150,6 +154,20 @@ impl Catalog {
     pub fn artist(&self, id: &str) -> Option<ArtistSummary> {
         let mut artists = self.artists()?.into_iter();
         artists.find(|summary| summary.artist.id == id)
+    }
+
+    pub fn picture(&self, artist: &Artist) -> Option<&String> {
+        self.index.as_ref()?.picture(artist)
+    }
+
+    pub fn artist_albums(&self, artist: &Artist) -> Option<ArtistAlbums> {
+        let albums = self.index.as_ref()?.artist_albums(artist);
+        (!albums.own.is_empty() || !albums.appears_on.is_empty()).then_some(albums)
+    }
+
+    pub fn most_played(&self, artist: &Artist, count: usize) -> Vec<Arc<Song>> {
+        let index = self.index.as_ref();
+        index.map_or_else(Vec::new, |index| index.most_played(artist, count))
     }
 
     pub fn artist_songs(&self, artist: &Artist) -> Vec<Arc<Song>> {
@@ -283,6 +301,10 @@ impl Catalog {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(folder) = self.folder.clone() {
+            cx.background_spawn(async move { forget_saved(folder) })
+                .detach();
+        }
         self.sync_since(None, cx);
     }
 

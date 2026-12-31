@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
@@ -26,7 +27,14 @@ pub struct SearchResults {
 pub struct ArtistSummary {
     pub artist: Artist,
     pub albums: usize,
+    pub picture: Option<String>,
     pub cover: Option<String>,
+}
+
+#[derive(Clone, Default)]
+pub struct ArtistAlbums {
+    pub own: Vec<Album>,
+    pub appears_on: Vec<Album>,
 }
 
 pub struct GenreSummary {
@@ -141,24 +149,6 @@ impl Index {
                 albums.sort_by(|a, b| b.added.cmp(&a.added));
             }
             AlbumSource::Library(AlbumOrder::Played | AlbumOrder::MostPlayed) => return None,
-            AlbumSource::Artist(artist) => {
-                let credits = |artists: &[Artist]| artists.iter().any(|it| it.id == artist.id);
-                if albums.iter().any(|album| credits(&album.artists)) {
-                    albums.retain(|album| credits(&album.artists));
-                } else {
-                    let appears: HashSet<_> = self
-                        .contents
-                        .songs
-                        .iter()
-                        .filter(|song| credits(&song.artists))
-                        .filter_map(|song| song.album_id.as_deref())
-                        .collect();
-                    albums.retain(|album| appears.contains(album.id.as_str()));
-                }
-                if albums.is_empty() {
-                    return None;
-                }
-            }
             AlbumSource::Genre(genre) => {
                 let genre = normalize(genre);
                 let songs = self.contents.songs.iter();
@@ -172,6 +162,35 @@ impl Index {
             }
         }
         Some(albums.into_iter().cloned().collect())
+    }
+
+    pub fn artist_albums(&self, artist: &Artist) -> ArtistAlbums {
+        let credits = |artists: &[Artist]| artists.iter().any(|it| it.id == artist.id);
+        let songs = self.contents.songs.iter();
+        let appears: HashSet<_> = songs
+            .filter(|song| credits(&song.artists))
+            .filter_map(|song| song.album_id.as_deref())
+            .collect();
+        let mut albums = ArtistAlbums::default();
+        for album in &self.contents.albums {
+            if credits(&album.artists) {
+                albums.own.push(album.clone());
+            } else if appears.contains(album.id.as_str()) {
+                albums.appears_on.push(album.clone());
+            }
+        }
+        albums
+    }
+
+    pub fn most_played(&self, artist: &Artist, count: usize) -> Vec<Arc<Song>> {
+        let songs = self.contents.songs.iter();
+        let mut songs: Vec<_> = songs
+            .filter(|song| song.plays > 0 && song.artists.iter().any(|it| it.id == artist.id))
+            .cloned()
+            .collect();
+        songs.sort_by_key(|song| Reverse(song.plays));
+        songs.truncate(count);
+        songs
     }
 
     pub fn genres(&self) -> Vec<GenreSummary> {
@@ -253,10 +272,15 @@ impl Index {
                 Some(ArtistSummary {
                     artist: artist.clone(),
                     albums: albums.len(),
+                    picture: self.picture(artist).cloned(),
                     cover: latest.and_then(|album| album.cover.clone()),
                 })
             })
             .collect()
+    }
+
+    pub fn picture(&self, artist: &Artist) -> Option<&String> {
+        self.contents.pictures.get(&artist.id)
     }
 
     pub fn album(&self, id: &str) -> Option<Album> {

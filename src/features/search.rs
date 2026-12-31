@@ -17,6 +17,7 @@ use super::{
     dragging::{Music, draggable},
     menus::{album_menu, playlist_menu, song_menu},
     playback::{Playback, song_row},
+    playlists::playlist_icon,
     selection::{Selection, SongList},
 };
 use crate::{
@@ -234,14 +235,18 @@ impl SearchPage {
                 let playlists = self.playlists.iter().enumerate().map(|(index, playlist)| {
                     let id = playlist.id.clone();
                     let menu = playlist_menu(id.clone(), self.playback.clone());
+                    let group = SharedString::from(format!("playlist-{index}"));
+                    let icon = playlist_icon(&id, group.clone(), &self.playback, cx);
                     let button = Button::new(("playlist", index))
-                        .icon(IconName::ListMusic)
-                        .label(playlist.name.clone())
+                        .accessibility_label(playlist.name.clone())
+                        .child(icon)
+                        .child(playlist.name.clone())
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SearchEvent::Playlist(id.clone()));
                         }));
                     div()
                         .id(("playlist-holder", index))
+                        .group(group)
                         .child(button)
                         .context_menu(move |popup, window, cx| menu(popup, window, cx))
                 });

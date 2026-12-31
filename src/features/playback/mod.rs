@@ -344,6 +344,15 @@ impl Playback {
         .detach_and_log_err(cx);
     }
 
+    pub fn play_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
+        let playlist = self.playlists.read(cx).get(id);
+        if let Some(songs) = playlist.and_then(|playlist| playlist.songs.clone())
+            && !songs.is_empty()
+        {
+            self.play_all(&songs, None, cx);
+        }
+    }
+
     pub fn shuffle_all(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
         self.queue.set_shuffled(true);
         self.play_all(songs, None, cx);

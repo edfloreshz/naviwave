@@ -10,25 +10,34 @@ use gpui_kit::{
 use crate::features::{
     dragging::{DropTarget, Music, accepts},
     playback::{DraggedEntry, Playback},
-    playlists::DraggedSong,
+    playlists::{DraggedSong, playlist_icon},
 };
+
+const ICON_LEFT: Pixels = px(7.);
+
+#[derive(Clone)]
+pub struct PlaylistRow {
+    pub id: String,
+    pub active: bool,
+    pub editable: bool,
+}
 
 #[derive(Clone)]
 pub struct DropMenu {
     menu: SidebarMenu,
     playback: Entity<Playback>,
-    targets: Vec<Option<DropTarget>>,
+    playlists: Vec<PlaylistRow>,
 }
 
 impl DropMenu {
     pub fn new(
         menu: SidebarMenu,
-        targets: Vec<Option<DropTarget>>,
+        playlists: Vec<PlaylistRow>,
         playback: &Entity<Playback>,
     ) -> Self {
         Self {
             menu,
-            targets,
+            playlists,
             playback: playback.clone(),
         }
     }
@@ -53,15 +62,31 @@ impl SidebarItem for DropMenu {
         cx: &mut App,
     ) -> impl IntoElement {
         let color = cx.theme().primary;
-        let areas = self.targets.iter().map(|target| {
+        let text = cx.theme().sidebar_foreground;
+        let active_text = cx.theme().sidebar_accent_foreground;
+        let areas = self.playlists.iter().map(|playlist| {
+            let group = SharedString::from(format!("playlist-{}", playlist.id));
+            let icon = playlist_icon(&playlist.id, group.clone(), &self.playback, cx);
+            let icon = div()
+                .id(SharedString::from(playlist.id.clone()))
+                .child(icon);
             let area = div()
+                .group(group)
+                .flex()
+                .items_center()
+                .pl(ICON_LEFT)
+                .text_color(if playlist.active { active_text } else { text })
                 .flex_1()
                 .rounded(cx.theme().radius)
                 .border_1()
-                .border_color(transparent_black());
-            match target {
-                Some(target) => drop_area(area, target, &self.playback, color),
-                None => area,
+                .border_color(transparent_black())
+                .child(icon);
+            match playlist.editable {
+                true => {
+                    let target = DropTarget::Playlist(playlist.id.clone());
+                    drop_area(area, &target, &self.playback, color)
+                }
+                false => area,
             }
         });
         let areas = div()
@@ -74,7 +99,7 @@ impl SidebarItem for DropMenu {
         div()
             .relative()
             .child(self.menu.render(id, window, cx))
-            .when(!self.targets.is_empty(), |menu| menu.child(areas))
+            .when(!self.playlists.is_empty(), |menu| menu.child(areas))
     }
 }
 

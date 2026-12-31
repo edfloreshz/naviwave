@@ -1,4 +1,5 @@
 mod dialogs;
+mod icon;
 mod menu;
 mod page;
 
@@ -12,6 +13,7 @@ use crate::{
 };
 
 pub use dialogs::{confirm_delete, name_new, rename};
+pub use icon::playlist_icon;
 pub use menu::{add_button, add_items, add_missing};
 pub use page::{DraggedSong, PlaylistPage};
 

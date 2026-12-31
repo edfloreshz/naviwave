@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::{
     Library, LibraryEvent,
-    drop_menu::{DropMenu, drop_area},
+    drop_menu::{DropMenu, PlaylistRow, drop_area},
     pages::Section,
 };
 use crate::{
@@ -58,7 +58,7 @@ impl Library {
             let menu = playlist_menu(id.clone(), self.playback.clone());
             SidebarMenuItem::new(playlist.name.clone())
                 .id(SharedString::from(id.clone()))
-                .icon(IconName::ListMusic)
+                .icon(Icon::new(IconName::ListMusic).text_color(transparent_black()))
                 .active(!searching && shown.as_ref() == Some(&id))
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.show_playlist(&id, window, cx)),
@@ -66,11 +66,17 @@ impl Library {
                 .context_menu(menu)
         });
         let playlists = SidebarMenu::new().children(playlists.collect::<Vec<_>>());
-        let targets = self.playlists.read(cx).all().iter().map(|playlist| {
-            let target = DropTarget::Playlist(playlist.id.clone());
-            playlist.editable.then_some(target)
-        });
-        let playlists = DropMenu::new(playlists, targets.collect(), &self.playback);
+        let rows = self
+            .playlists
+            .read(cx)
+            .all()
+            .iter()
+            .map(|playlist| PlaylistRow {
+                id: playlist.id.clone(),
+                active: !searching && shown.as_ref() == Some(&playlist.id),
+                editable: playlist.editable,
+            });
+        let playlists = DropMenu::new(playlists, rows.collect(), &self.playback);
         let items = DropMenu::new(
             SidebarMenu::new().children(items),
             Vec::new(),

@@ -201,6 +201,7 @@ impl Playback {
                     })),
             )
             .child(div().w(px(90.)).mr_2().child(Slider::new(&self.volume)))
+            .child(self.sleep_button(cx))
             .child(
                 Button::new("lyrics")
                     .icon(IconName::MessageSquareQuote)
@@ -286,7 +287,7 @@ impl Playback {
             content
                 .child(current)
                 .child(center)
-                .child(volume.justify_end().w(px(252.)).flex_none())
+                .child(volume.justify_end().w(px(288.)).flex_none())
         };
 
         div()

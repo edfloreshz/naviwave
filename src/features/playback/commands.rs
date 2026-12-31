@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::{component::slider::SliderValue, *};
 
-use super::{Panel, Playback, SILENT, VolumeChanged, queue::Repeat};
+use super::{Panel, Playback, SILENT, Sleep, VolumeChanged, queue::Repeat};
 use crate::server::Favorite;
 
 const SKIP: Duration = Duration::from_secs(10);
@@ -15,6 +15,7 @@ pub struct Status {
     pub panel: Option<Panel>,
     pub starred: bool,
     pub muted: bool,
+    pub sleep: Option<Sleep>,
 }
 
 impl Playback {
@@ -29,6 +30,7 @@ impl Playback {
             panel: self.panel,
             starred,
             muted: self.is_muted(cx),
+            sleep: self.sleep(),
         }
     }
 

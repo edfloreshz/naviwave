@@ -9,6 +9,7 @@ mod queue;
 mod queue_panel;
 mod saved;
 mod shortcuts;
+mod sleep;
 mod song_row;
 mod sync;
 
@@ -50,6 +51,7 @@ use plays::{Plays, counts_after};
 use queue::{Entry, Queue};
 use queue_panel::Reorder;
 use saved::Place;
+use sleep::SleepTimer;
 use sync::QueueSync;
 
 pub use autoplay::AutoplayChanged;
@@ -59,6 +61,7 @@ pub use plays::PlaysReported;
 pub use queue::Repeat;
 pub use queue_panel::DraggedEntry;
 pub use shortcuts::{on, playback_shortcuts};
+pub use sleep::Sleep;
 pub use song_row::{song_heading, song_row};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -123,6 +126,7 @@ pub struct Playback {
     repeat: Repeat,
     autoplay: Autoplay,
     sync: QueueSync,
+    sleep: Option<SleepTimer>,
     quality: Quality,
     crossfade: Crossfade,
     equalizer: Equalizer,
@@ -289,6 +293,7 @@ impl Playback {
             repeat,
             autoplay: Autoplay::default(),
             sync: QueueSync::default(),
+            sleep: None,
             quality: Quality::default(),
             crossfade: Crossfade::default(),
             equalizer: Equalizer::default(),
@@ -455,6 +460,7 @@ impl Playback {
 
     fn upcoming(&self, cx: &App) -> Option<&Entry> {
         match self.repeat {
+            _ if self.stops_after_song() => None,
             Repeat::One => self.queue.current(),
             _ => self.following(cx),
         }
@@ -633,6 +639,11 @@ impl Playback {
     }
 
     fn finish_queue(&mut self, cx: &mut Context<Self>) {
+        self.stop();
+        self.edit_queue(cx, Queue::finish);
+    }
+
+    fn stop(&mut self) {
         self.request += 1;
         self.next = None;
         self.dropped = None;
@@ -643,7 +654,6 @@ impl Playback {
         self.track = self.new_track();
         self.player.set_paused(true);
         self.player.clear_queue();
-        self.edit_queue(cx, Queue::finish);
     }
 
     pub fn previous(&mut self, cx: &mut Context<Self>) {
@@ -871,6 +881,7 @@ impl Playback {
             self.snapshot = snapshot;
             cx.notify();
         }
+        self.check_sleep(cx);
         self.advance(cx);
         self.fill_queue(cx);
         self.follow_lyrics(cx);
@@ -941,12 +952,20 @@ impl Playback {
             self.dropped = None;
             self.resume = Duration::ZERO;
             self.player.set_paused(true);
-            if let Some(id) = self.upcoming(cx).map(|entry| entry.id) {
+            if self.stops_after_song() {
+                self.sleep_after_song(cx);
+            } else if let Some(id) = self.upcoming(cx).map(|entry| entry.id) {
                 self.play(id, cx);
             }
             return;
         }
         if !self.is_loaded() {
+            return;
+        }
+        if self.stops_after_song() {
+            if self.snapshot.finished {
+                self.sleep_after_song(cx);
+            }
             return;
         }
 

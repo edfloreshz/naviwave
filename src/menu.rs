@@ -6,7 +6,7 @@ use gpui_kit::{
 use crate::{
     features::{
         library::{SECTIONS, Section},
-        playback::{Panel, Repeat, Status},
+        playback::{Panel, Repeat, Sleep, Status},
     },
     server::AlbumOrder,
 };
@@ -63,6 +63,10 @@ pub struct SelectSong {
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = naviwave, no_json)]
 pub struct SetRepeat(pub Repeat);
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = naviwave, no_json)]
+pub struct SetSleep(pub Option<Sleep>);
 
 pub fn init(cx: &mut App) {
     let library = Some(LIBRARY);
@@ -145,6 +149,10 @@ pub fn show(status: Status, cx: &App) {
     let repeat = |name: &'static str, repeat| {
         MenuItem::action(name, SetRepeat(repeat)).checked(status.repeat == repeat)
     };
+    let sleep = |name: &'static str, sleep| {
+        MenuItem::action(name, SetSleep(sleep)).checked(status.sleep == sleep)
+    };
+    let sleeps = Sleep::ALL.map(|choice| sleep(choice.title(), Some(choice)));
     let sections = SECTIONS.map(|section| MenuItem::action(section.title(), Show(section)));
     cx.set_menus([
         Menu::new("Naviwave").items([
@@ -203,6 +211,9 @@ pub fn show(status: Status, cx: &App) {
                 repeat("All", Repeat::All),
                 repeat("One Song", Repeat::One),
             ])),
+            MenuItem::submenu(
+                Menu::new("Sleep Timer").items([sleep("Off", None)].into_iter().chain(sleeps)),
+            ),
             MenuItem::separator(),
             MenuItem::action("Favorite Song", ToggleFavorite).checked(status.starred),
         ]),

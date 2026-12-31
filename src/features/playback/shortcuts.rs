@@ -2,8 +2,8 @@ use gpui_kit::*;
 
 use super::Playback;
 use crate::menu::{
-    NextSong, PreviousSong, SetRepeat, SkipBackward, SkipForward, ToggleFavorite, ToggleMute,
-    TogglePlayback, ToggleShuffle, VolumeDown, VolumeUp,
+    NextSong, PreviousSong, SetRepeat, SetSleep, SkipBackward, SkipForward, ToggleFavorite,
+    ToggleMute, TogglePlayback, ToggleShuffle, VolumeDown, VolumeUp,
 };
 
 const VOLUME_STEP: f32 = 0.1;
@@ -11,6 +11,9 @@ const VOLUME_STEP: f32 = 0.1;
 pub fn playback_shortcuts(view: Div, playback: &Entity<Playback>) -> Div {
     view.on_action(on(playback, |playback, SetRepeat(repeat), _, cx| {
         playback.set_repeat(*repeat, cx);
+    }))
+    .on_action(on(playback, |playback, SetSleep(sleep), _, cx| {
+        playback.set_sleep(*sleep, cx);
     }))
     .on_action(on(playback, |playback, _: &TogglePlayback, _, cx| {
         playback.toggle(cx);

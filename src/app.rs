@@ -153,19 +153,30 @@ impl Shell {
     }
 
     fn switch(&mut self, account: Account, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(&self.screen, Screen::Library(library) if library.account == account) {
+        let open = matches!(&self.screen, Screen::Library(library) if library.account == account);
+        if open && self.config.account.as_ref() == Some(&account) {
             return;
         }
         self.config.select(account.clone());
         self.save(cx);
-        self.reconnect(account, window, cx);
+        if open {
+            self.attempt += 1;
+        } else {
+            self.reconnect(account, window, cx);
+        }
     }
 
     fn reconnect(&mut self, account: Account, window: &mut Window, cx: &mut Context<Self>) {
-        self.screen = Screen::Starting;
+        let stays = matches!(
+            &self.screen,
+            Screen::Library(library) if self.config.accounts.contains(&library.account)
+        );
+        if !stays {
+            self.screen = Screen::Starting;
+            cx.notify();
+        }
         self.attempt += 1;
         let attempt = self.attempt;
-        cx.notify();
         let start = cx.background_spawn({
             let account = account.clone();
             async move {
@@ -200,7 +211,7 @@ impl Shell {
             };
             this.update_in(cx, |this, window, cx| match backend {
                 _ if this.attempt != attempt => {}
-                Ok(backend) => this.open(account, backend, saved, window, cx),
+                Ok(backend) => this.replace(account, backend, saved, window, cx),
                 Err(error) => {
                     this.screen = Screen::Failed(error.to_string().into());
                     cx.notify();
@@ -232,14 +243,7 @@ impl Shell {
         if same {
             self.resume(window, cx);
         } else {
-            self.screen = Screen::Starting;
-            self.attempt += 1;
-            let (attempt, backend, account) = (self.attempt, backend.clone(), account.clone());
-            cx.defer_in(window, move |this, window, cx| {
-                if this.attempt == attempt {
-                    this.open(account, backend, None, window, cx);
-                }
-            });
+            self.replace(account.clone(), backend.clone(), None, window, cx);
         }
         cx.spawn(async move |this, cx| {
             let Err(error) = saved.await else {
@@ -280,6 +284,24 @@ impl Shell {
                 None => self.welcome(Some(account.clone()), None, window, cx),
             }
         }
+    }
+
+    fn replace(
+        &mut self,
+        account: Account,
+        backend: Backend,
+        saved: Option<SavedCatalog>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.screen = Screen::Starting;
+        self.attempt += 1;
+        let attempt = self.attempt;
+        cx.defer_in(window, move |this, window, cx| {
+            if this.attempt == attempt {
+                this.open(account, backend, saved, window, cx);
+            }
+        });
     }
 
     fn open(

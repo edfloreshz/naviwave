@@ -74,6 +74,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
@@ -83,6 +84,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          python3 - "$GITHUB_REF_NAME" > notes.md <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          version = sys.argv[1].removeprefix("v")
+          metainfo = "packaging/linux/dev.edfloreshz.naviwave.metainfo.xml"
+          release = ET.parse(metainfo).find(f"releases/release[@version='{version}']")
+          items = [] if release is None else release.findall("description/ul/li")
+          if not items:
+              sys.exit(f"no release notes for {version} in {metainfo}")
+          for item in items:
+              print("-", " ".join(item.text.split()))
+          EOF
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md --generate-notes
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber

@@ -6,6 +6,11 @@
 
 <p align="center">A <a href="https://www.navidrome.org">Navidrome</a> client for Linux and macOS, written in Rust with GPUI.</p>
 
+<p align="center">
+  <img src="assets/screenshots/light.webp" width="49%" alt="An album in Naviwave, light appearance">
+  <img src="assets/screenshots/dark.webp" width="49%" alt="An album in Naviwave, dark appearance">
+</p>
+
 ## Features
 
 - Browse albums, artists, genres and playlists, with search and filtering

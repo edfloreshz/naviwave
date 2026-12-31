@@ -36,4 +36,7 @@ modules:
         skip:
           - .git
           - target
+          - .flatpak-builder
+          - flatpak_app
+          - repo
       - cargo-sources.json

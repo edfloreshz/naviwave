@@ -3,7 +3,6 @@ export DEVELOPER_DIR := env("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/D
 root := justfile_directory()
 app := root / "target/Naviwave.app"
 contents := app / "Contents"
-flatpak_builder := env("FLATPAK_BUILDER", "flatpak-builder")
 
 [private]
 default:
@@ -71,7 +70,7 @@ appimage:
 [linux]
 flatpak:
     python3 packaging/flatpak/cargo-sources.py Cargo.lock packaging/flatpak/cargo-sources.json
-    {{flatpak_builder}} --user --force-clean --install-deps-from=flathub \
+    flatpak-builder --user --force-clean --install-deps-from=flathub \
         --state-dir=target/flatpak/state --repo=target/flatpak/repo \
         target/flatpak/build packaging/flatpak/dev.edfloreshz.naviwave.yml
     flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \

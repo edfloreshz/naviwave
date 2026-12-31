@@ -50,7 +50,7 @@ impl Playback {
             .w(PANEL_WIDTH)
             .h_full()
             .border_l_1()
-            .border_color(cx.theme().border)
+            .border_color(cx.theme().sidebar_border)
             .child(window_handle(
                 "queue-heading",
                 div()

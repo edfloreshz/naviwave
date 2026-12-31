@@ -34,6 +34,7 @@ use super::{
 use crate::{
     audio::Player,
     config::{Account, Config},
+    glass,
     subsonic::{Album, AlbumOrder, AlbumSource, Artist, Subsonic},
 };
 use pages::{OpenPage, Page};
@@ -565,6 +566,7 @@ impl Render for Library {
         self.update_tint(cx);
         let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;
+        let glass = glass::tint(cx.theme().sidebar, window);
         self.with_shortcuts(div(), cx)
             .flex()
             .flex_col()
@@ -590,7 +592,7 @@ impl Render for Library {
                             .children(self.banner(cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )
-                    .children(panel.map(|panel| panel.bg(background))),
+                    .children(panel.map(|panel| panel.bg(glass))),
             )
             .child(bar.bg(background))
     }

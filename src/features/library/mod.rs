@@ -1,6 +1,7 @@
 mod drop_menu;
 mod header;
 mod pages;
+mod resize;
 mod shortcuts;
 mod sidebar;
 
@@ -22,8 +23,7 @@ use super::{
     favorites::{Favorites, FavoritesPage},
     genres::{GenresPage, OpenGenre},
     playback::{
-        AlbumStarted, AutoplayChanged, GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status,
-        VolumeChanged,
+        AlbumStarted, AutoplayChanged, GoToAlbum, Playback, PlaysReported, Status, VolumeChanged,
     },
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
@@ -40,9 +40,10 @@ use crate::{
     server::{Album, AlbumOrder, AlbumSource, Artist, Backend},
 };
 use pages::{OpenPage, Page};
-use sidebar::SIDEBAR_WIDTH;
+use resize::{Edge, Resize};
 
 pub use pages::Section;
+pub use resize::Panes;
 pub use sidebar::SECTIONS;
 
 pub enum LibraryEvent {
@@ -53,6 +54,7 @@ pub enum LibraryEvent {
     Volume(f32),
     Orders(Orders),
     Settings(Settings),
+    Panes(Panes),
 }
 
 pub struct Library {
@@ -67,6 +69,8 @@ pub struct Library {
     playlists: Entity<Playlists>,
     search: Entity<InputState>,
     orders: Orders,
+    panes: Panes,
+    resizing: Option<Resize>,
     settings: Settings,
     settings_window: SettingsWindow,
     settings_view: Option<WeakEntity<SettingsView>>,
@@ -207,6 +211,8 @@ impl Library {
             playlists,
             search,
             orders: config.orders,
+            panes: config.panes,
+            resizing: None,
             settings,
             settings_window: SettingsWindow::default(),
             settings_view: None,
@@ -579,18 +585,24 @@ impl Library {
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_menu(cx);
+        self.finish_resize(cx);
         let frame = window_paddings(window);
-        let mut width = window.viewport_size().width - frame.left - frame.right - SIDEBAR_WIDTH;
+        let sidebar_width = self.sidebar_width(window, cx);
+        let artwork = self.artwork_size();
+        let panel_width = self.panel_width(window);
+        let mut width = window.viewport_size().width - frame.left - frame.right - sidebar_width;
         if self.playback.read(cx).shows_panel() {
-            width -= PANEL_WIDTH;
+            width -= panel_width;
         }
         let page = &self.current().page;
         let page_id = page.id();
         let page = page.view(width, cx);
-        let panel = self
+        let panel = self.playback.update(cx, |playback, cx| {
+            playback.side_panel(panel_width, window, cx)
+        });
+        let bar = self
             .playback
-            .update(cx, |playback, cx| playback.side_panel(window, cx));
-        let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
+            .update(cx, |playback, cx| playback.bar(artwork, cx));
         self.update_tint(cx);
         let adapts = self.settings.adaptive_accent;
         accent::follow(self.tint.filter(|_| adapts), cx);
@@ -601,12 +613,13 @@ impl Render for Library {
             .flex()
             .flex_col()
             .size_full()
+            .on_drag_move(cx.listener(Self::resize))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.sidebar(window, cx))
+                    .child(self.sidebar(sidebar_width, window, cx))
                     .child(
                         div()
                             .id(("page", page_id))
@@ -622,9 +635,18 @@ impl Render for Library {
                             .children(self.banner(cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )
-                    .children(panel.map(|panel| panel.bg(glass))),
+                    .children(panel.map(|panel| {
+                        panel
+                            .bg(glass)
+                            .relative()
+                            .child(self.grip(Edge::Panel, panel_width, cx))
+                    })),
             )
-            .child(bar.bg(background))
+            .child(
+                bar.bg(background)
+                    .relative()
+                    .child(self.grip(Edge::Player, artwork, cx)),
+            )
     }
 }
 

@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    features::{settings::Settings, sorting::Orders},
+    features::{library::Panes, settings::Settings, sorting::Orders},
     server::host_of,
 };
 
@@ -45,6 +45,8 @@ pub struct Config {
     pub settings: Settings,
     #[serde(flatten)]
     pub orders: Orders,
+    #[serde(flatten)]
+    pub panes: Panes,
 }
 
 impl Config {

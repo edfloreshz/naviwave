@@ -14,7 +14,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{PANEL_WIDTH, Playback, Repeat, UNAVAILABLE};
+use super::{Playback, Repeat, UNAVAILABLE};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
@@ -65,7 +65,7 @@ impl Render for Lifted {
         div()
             .relative()
             .left(self.start - window.mouse_position().x)
-            .w(PANEL_WIDTH - px(1.))
+            .w(self.playback.read(cx).panel_width - px(1.))
             .h(ROW_HEIGHT)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -215,7 +215,7 @@ impl Playback {
             .flex()
             .flex_col()
             .flex_none()
-            .w(PANEL_WIDTH)
+            .w(self.panel_width)
             .h_full()
             .border_l_1()
             .border_color(cx.theme().sidebar_border)

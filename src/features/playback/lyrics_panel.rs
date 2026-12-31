@@ -6,7 +6,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{PANEL_WIDTH, Panel, Playback};
+use super::{Panel, Playback};
 use crate::{
     server::Lyrics,
     titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
@@ -115,7 +115,7 @@ impl Playback {
             .flex()
             .flex_col()
             .flex_none()
-            .w(PANEL_WIDTH)
+            .w(self.panel_width)
             .h_full()
             .border_l_1()
             .border_color(cx.theme().sidebar_border)

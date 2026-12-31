@@ -302,6 +302,10 @@ impl Shell {
                             settings.appearance.apply(window, cx);
                             this.save(cx);
                         }
+                        LibraryEvent::Panes(panes) => {
+                            this.config.panes = *panes;
+                            this.save(cx);
+                        }
                         LibraryEvent::Volume(volume) => {
                             this.config.volume = Some(*volume);
                             this.save(cx);

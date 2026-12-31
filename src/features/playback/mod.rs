@@ -49,6 +49,7 @@ use queue_panel::Reorder;
 use saved::Place;
 
 pub use autoplay::AutoplayChanged;
+pub use bar::{ARTWORK_MAX, ARTWORK_MIN};
 pub use commands::Status;
 pub use plays::PlaysReported;
 pub use queue::Repeat;
@@ -63,8 +64,6 @@ const RESTART_AFTER: Duration = Duration::from_secs(3);
 const RANDOM: usize = 50;
 
 const UNAVAILABLE: f32 = 0.4;
-
-pub const PANEL_WIDTH: Pixels = px(300.);
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Panel {
@@ -91,6 +90,7 @@ pub struct Playback {
     downloads: Entity<Downloads>,
     queue: Queue,
     panel: Option<Panel>,
+    panel_width: Pixels,
     lyrics: ShownLyrics,
     queue_scroll: UniformListScrollHandle,
     queue_focus: FocusHandle,
@@ -244,6 +244,7 @@ impl Playback {
             downloads,
             queue,
             panel: None,
+            panel_width: Pixels::ZERO,
             lyrics: ShownLyrics::default(),
             queue_scroll: UniformListScrollHandle::new(),
             queue_focus: cx.focus_handle(),
@@ -311,7 +312,13 @@ impl Playback {
         self.panel.is_some()
     }
 
-    pub fn side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub fn side_panel(
+        &mut self,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        self.panel_width = width;
         Some(match self.panel? {
             Panel::Queue => self.queue_panel(window, cx),
             Panel::Lyrics => self.lyrics_panel(window, cx),

@@ -14,6 +14,7 @@ use super::{
     Library, LibraryEvent,
     drop_menu::{DropMenu, PlaylistRow, drop_area},
     pages::Section,
+    resize::Edge,
 };
 use crate::{
     features::{
@@ -24,7 +25,6 @@ use crate::{
     titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
 };
 
-pub const SIDEBAR_WIDTH: Pixels = px(210.);
 const SEARCH_GAP: Pixels = px(12.);
 const SIDEBAR_PADDING: Pixels = px(25.);
 const SETTINGS_RIGHT: Pixels = px(12.);
@@ -44,7 +44,12 @@ pub const SECTIONS: [Section; 9] = [
 ];
 
 impl Library {
-    pub fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn sidebar(
+        &self,
+        width: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let searching = !self.search.read(cx).value().trim().is_empty();
         let items = SECTIONS.map(|section| {
             SidebarMenuItem::new(section.title())
@@ -140,23 +145,25 @@ impl Library {
             }));
         let sidebar = Sidebar::new("sidebar")
             .collapsible(SidebarCollapsible::None)
-            .w(SIDEBAR_WIDTH)
+            .w(width)
             .bg(color)
             .header(glass::field(search, cx))
             .child(SidebarGroup::new("Library").child(items))
             .child(playlists)
-            .footer(self.server_selector(cx));
+            .footer(self.server_selector(width, cx));
         div()
             .flex()
             .flex_col()
             .flex_none()
-            .w(SIDEBAR_WIDTH)
+            .relative()
+            .w(width)
             .h_full()
             .child(window_handle("window-buttons", top))
             .child(div().flex_1().min_h_0().child(sidebar))
+            .child(self.grip(Edge::Sidebar, width, cx))
     }
 
-    fn server_selector(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn server_selector(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
         let host = SharedString::from(self.account.host());
         let detail = if self.catalog.read(cx).is_offline() {
@@ -188,7 +195,7 @@ impl Library {
             );
         Button::new("servers")
             .ghost()
-            .w(SIDEBAR_WIDTH - SIDEBAR_PADDING)
+            .w(width - SIDEBAR_PADDING)
             .h_auto()
             .p_2()
             .accessibility_label(label)

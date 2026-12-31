@@ -21,8 +21,8 @@ use super::{
     playlists::Playlists,
 };
 use crate::{
+    server::{Backend, COVER_SIZE, Lyrics, Problem, Quality, Song},
     store,
-    subsonic::{COVER_SIZE, Lyrics, Problem, Quality, Song, Subsonic},
 };
 
 pub use controls::{confirm_remove_all, download_button, download_item};
@@ -64,7 +64,7 @@ struct Download {
 }
 
 pub struct Downloads {
-    subsonic: Subsonic,
+    backend: Backend,
     catalog: Entity<Catalog>,
     playlists: Entity<Playlists>,
     folder: Option<PathBuf>,
@@ -90,7 +90,7 @@ impl EventEmitter<DownloadFailed> for Downloads {}
 
 impl Downloads {
     pub fn new(
-        subsonic: Subsonic,
+        backend: Backend,
         catalog: Entity<Catalog>,
         playlists: Entity<Playlists>,
         folder: Option<PathBuf>,
@@ -116,7 +116,7 @@ impl Downloads {
         }
         let subscription = cx.observe(&playlists, |this, _, cx| this.follow_playlists(cx));
         Self {
-            subsonic,
+            backend,
             catalog,
             playlists,
             folder,
@@ -426,14 +426,14 @@ impl Downloads {
             let covers = covers
                 .map(|id| (file_for(&covers_in(&folder), &id), id))
                 .collect();
-            let subsonic = self.subsonic.clone();
+            let backend = self.backend.clone();
             let id = song.id.clone();
             let current = self.catalog.read(cx).song(&id).unwrap_or(&song).clone();
             let percent = Arc::new(AtomicU32::new(0));
             let received = percent.clone();
             let task = cx.spawn(async move |this, cx| {
-                save_covers(&subsonic, covers).await;
-                let result = subsonic
+                save_covers(&backend, covers).await;
+                let result = backend
                     .download(&current, quality, &partial, received)
                     .await;
                 this.update(cx, |this, cx| {
@@ -465,7 +465,7 @@ impl Downloads {
                             && !this.lyrics.contains(&song.id)
                             && !this.lyrics_skipped.contains(&song.id)
                     });
-                    let next = next.map(|song| (song.id.clone(), this.subsonic.lyrics(song)));
+                    let next = next.map(|song| (song.id.clone(), this.backend.lyrics(song)));
                     if next.is_none()
                         && let Some(task) = this.fetching_lyrics.take()
                     {
@@ -587,10 +587,10 @@ fn remove_partial(folder: &Path) {
     }
 }
 
-async fn save_covers(subsonic: &Subsonic, covers: Vec<(PathBuf, String)>) {
+async fn save_covers(backend: &Backend, covers: Vec<(PathBuf, String)>) {
     for (file, id) in covers {
         if !file.exists()
-            && let Ok(bytes) = subsonic.cover(&id, COVER_SIZE).await
+            && let Ok(bytes) = backend.cover(&id, COVER_SIZE).await
         {
             covers::save(&file, &bytes).ok();
         }

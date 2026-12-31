@@ -36,7 +36,7 @@ use crate::{
     audio::Player,
     config::{Account, Config},
     glass,
-    subsonic::{Album, AlbumOrder, AlbumSource, Artist, Subsonic},
+    server::{Album, AlbumOrder, AlbumSource, Artist, Backend},
 };
 use pages::{OpenPage, Page};
 use sidebar::SIDEBAR_WIDTH;
@@ -55,7 +55,7 @@ pub enum LibraryEvent {
 }
 
 pub struct Library {
-    subsonic: Subsonic,
+    backend: Backend,
     account: Account,
     accounts: Vec<Account>,
     hidden: bool,
@@ -81,7 +81,7 @@ impl EventEmitter<LibraryEvent> for Library {}
 
 impl Library {
     pub fn new(
-        subsonic: Subsonic,
+        backend: Backend,
         player: Player,
         account: Account,
         saved: Option<SavedCatalog>,
@@ -90,10 +90,10 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> Self {
         let folder = account.cache_folder();
-        let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), saved, cx));
+        let catalog = cx.new(|cx| Catalog::new(backend.clone(), folder.clone(), saved, cx));
         let kept = account.downloads_folder().map(|folder| covers_in(&folder));
         let limit = config.settings.cover_limit.bytes();
-        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, kept, limit, cx));
+        let covers = cx.new(|cx| Covers::new(backend.clone(), folder, kept, limit, cx));
         let playback = cx.new(|cx| {
             Playback::new(
                 catalog.clone(),
@@ -187,7 +187,7 @@ impl Library {
         );
 
         let mut this = Self {
-            subsonic,
+            backend,
             account,
             accounts: config.accounts.clone(),
             hidden: false,
@@ -463,7 +463,7 @@ impl Library {
         let page = cx.new(|cx| {
             AlbumPage::new(
                 album,
-                self.subsonic.clone(),
+                self.backend.clone(),
                 self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.clone(),
@@ -634,7 +634,7 @@ fn album_grid(
     let page = cx.new(|cx| {
         AlbumGrid::new(
             source,
-            catalog.read(cx).subsonic().clone(),
+            catalog.read(cx).backend().clone(),
             catalog,
             covers.clone(),
             playback.clone(),

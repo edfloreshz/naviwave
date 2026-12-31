@@ -4,12 +4,12 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <name>Naviwave</name>
-  <summary>Play music from your Navidrome server</summary>
+  <summary>Play music from your Navidrome or Jellyfin server</summary>
   <developer id="dev.edfloreshz">
     <name>Eduardo Flores</name>
   </developer>
   <description>
-    <p>Naviwave is a music player for Navidrome servers.</p>
+    <p>Naviwave is a music player for Navidrome, Subsonic and Jellyfin servers.</p>
     <ul>
       <li>Browse albums, artists, genres and playlists</li>
       <li>Keep favorites and download music for later</li>

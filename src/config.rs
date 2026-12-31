@@ -8,16 +8,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     features::{settings::Settings, sorting::Orders},
-    subsonic::Server,
+    server::host_of,
 };
 
 const NAME: &str = "naviwave";
 const FORMER_NAME: &str = "naviui";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Kind {
+    #[default]
+    Subsonic,
+    Jellyfin,
+}
+
+impl Kind {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Account {
     pub url: String,
     pub username: String,
+    #[serde(default, skip_serializing_if = "Kind::is_default")]
+    pub kind: Kind,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -70,7 +85,7 @@ impl Config {
 
 impl Account {
     pub fn host(&self) -> String {
-        Server::from_url(&self.url).host()
+        host_of(&self.url)
     }
 
     pub fn password(&self) -> Result<Option<String>> {
@@ -126,6 +141,24 @@ impl Account {
         let user = format!("{}@{}", self.username, self.url);
         keyring::Entry::new(name, &user).context("couldn't open the keychain")
     }
+}
+
+pub fn device_id() -> String {
+    let saved = path().map(|path| path.with_file_name("device-id"));
+    if let Ok(path) = &saved
+        && let Ok(id) = fs::read_to_string(path)
+        && !id.trim().is_empty()
+    {
+        return id.trim().to_owned();
+    }
+    let id = format!("naviwave-{:032x}", fastrand::u128(..));
+    if let Ok(path) = saved {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).ok();
+        }
+        fs::write(path, &id).ok();
+    }
+    id
 }
 
 fn read(entry: &keyring::Entry) -> Result<Option<String>> {

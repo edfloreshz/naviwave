@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use super::Favorites;
-use crate::subsonic::Favorite;
+use crate::server::Favorite;
 
 pub fn star_button(item: Favorite, favorites: &Entity<Favorites>, cx: &App) -> Button {
     let (icon, label) = if favorites.read(cx).contains(&item) {

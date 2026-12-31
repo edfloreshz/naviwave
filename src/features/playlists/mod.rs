@@ -8,8 +8,8 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Duration};
 use gpui_kit::*;
 
 use crate::{
+    server::{Backend, Playlist, PlaylistChange, Problem, Song},
     store,
-    subsonic::{Playlist, PlaylistChange, Problem, Song, Subsonic},
 };
 
 pub use dialogs::{confirm_delete, name_new, rename};
@@ -32,7 +32,7 @@ struct Change {
 }
 
 pub struct Playlists {
-    subsonic: Subsonic,
+    backend: Backend,
     folder: Option<PathBuf>,
     playlists: Vec<Playlist>,
     waiting: VecDeque<Change>,
@@ -46,9 +46,9 @@ pub struct Playlists {
 impl EventEmitter<PlaylistsEvent> for Playlists {}
 
 impl Playlists {
-    pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(backend: Backend, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
-            subsonic,
+            backend,
             playlists: folder
                 .as_deref()
                 .and_then(|folder| store::load(folder, store::PLAYLISTS))
@@ -91,7 +91,7 @@ impl Playlists {
         open: bool,
         cx: &mut Context<Self>,
     ) {
-        let created = self.subsonic.create_playlist(&name, &songs);
+        let created = self.backend.create_playlist(&name, &songs);
         cx.spawn(async move |this, cx| {
             let created = created.await;
             this.update(cx, |this, cx| {
@@ -136,13 +136,13 @@ impl Playlists {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.error = None;
         cx.notify();
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         self._refreshing = cx.spawn(async move |this, cx| {
             loop {
                 let Ok(changes) = this.read_with(cx, |this, _| this.changes) else {
                     return;
                 };
-                let result = subsonic.playlists().await;
+                let result = backend.playlists().await;
                 if result.as_ref().is_err_and(Problem::is_rejected) {
                     return;
                 }
@@ -170,7 +170,7 @@ impl Playlists {
                 };
                 let mut missed = failed;
                 for id in outdated {
-                    let playlist = subsonic.playlist(&id).await;
+                    let playlist = backend.playlist(&id).await;
                     let updated = this.update(cx, |this, cx| {
                         if !this.is_settled(changes) {
                             return false;
@@ -252,13 +252,13 @@ impl Playlists {
         if self.sending.is_some() || self.waiting.is_empty() {
             return;
         }
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         self.sending = Some(cx.spawn(async move |this, cx| {
             loop {
                 let request = this.read_with(cx, |this, _| {
                     let next = this.waiting.front()?;
                     let songs = next.before.songs.as_deref();
-                    Some(subsonic.change_playlist(&next.before.id, songs, &next.change))
+                    Some(backend.change_playlist(&next.before.id, songs, &next.change))
                 });
                 let Ok(Some(request)) = request else { return };
                 let result = request.await;

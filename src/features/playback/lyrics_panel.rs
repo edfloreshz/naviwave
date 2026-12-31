@@ -8,7 +8,7 @@ use gpui_kit::{
 
 use super::{PANEL_WIDTH, Panel, Playback};
 use crate::{
-    subsonic::Lyrics,
+    server::Lyrics,
     titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
 };
 
@@ -71,7 +71,7 @@ impl Playback {
             self.lyrics.state = saved.map_or(State::Missing, State::Found);
             return;
         }
-        let lyrics = self.subsonic.lyrics(&song);
+        let lyrics = self.backend.lyrics(&song);
         self.lyrics.loading = Some(cx.spawn(async move |this, cx| {
             let lyrics = lyrics.await;
             this.update(cx, |this, cx| {

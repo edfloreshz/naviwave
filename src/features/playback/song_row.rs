@@ -13,7 +13,7 @@ use gpui_kit::{
 use super::{Playback, UNAVAILABLE};
 use crate::features::{favorites::star_button, playlists::add_button};
 use crate::{
-    subsonic::{Favorite, Song},
+    server::{Favorite, Song},
     ui::{MARGIN, SMALL_COVER, clock},
 };
 

@@ -11,12 +11,12 @@ use gpui_kit::{
 
 use crate::{
     config::Account,
-    subsonic::{Server, Subsonic, find_server},
+    server::{Backend, Server, find_server},
     ui::app_icon,
 };
 
 pub struct Connected {
-    pub subsonic: Subsonic,
+    pub backend: Backend,
     pub account: Account,
     pub password: String,
 }
@@ -56,10 +56,10 @@ impl Welcome {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (url, name) = account
-            .map(|account| (account.url, account.username))
+        let (url, name, kind) = account
+            .map(|account| (account.url, account.username, account.kind))
             .unwrap_or_default();
-        let server = (!url.is_empty()).then(|| Server::from_url(&url));
+        let server = (!url.is_empty()).then(|| Server::from_url(&url, kind));
         let address = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("music.example.com")
@@ -157,6 +157,7 @@ impl Welcome {
         };
         let account = Account {
             url: server.url.clone(),
+            kind: server.kind,
             username: self.username.read(cx).value().trim().into(),
         };
         let password = self.password.read(cx).value().to_string();
@@ -164,10 +165,10 @@ impl Welcome {
             self.error = Some("Enter your username and password.".into());
             return cx.notify();
         }
-        let subsonic = Subsonic::connect(&account, &password);
-        self.run(subsonic, window, cx, |_, subsonic, _, cx| {
+        let backend = Backend::connect(&account, &password);
+        self.run(backend, window, cx, |_, backend, _, cx| {
             cx.emit(WelcomeEvent::Connected(Box::new(Connected {
-                subsonic,
+                backend,
                 account,
                 password,
             })));
@@ -244,7 +245,7 @@ impl Render for Welcome {
             Step::Welcome => (
                 None,
                 "Welcome to Naviwave".into(),
-                "Play the music on your own Navidrome or Subsonic server. \
+                "Play the music on your own Navidrome, Subsonic or Jellyfin server. \
                  Setting it up takes a minute."
                     .into(),
                 "Get started",

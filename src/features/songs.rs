@@ -23,7 +23,7 @@ use super::{
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
 };
 use crate::{
-    subsonic::Song,
+    server::Song,
     ui::{SMALL_COVER, count, day, grouped, message},
 };
 

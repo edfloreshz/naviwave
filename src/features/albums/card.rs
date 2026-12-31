@@ -16,7 +16,7 @@ use crate::{
         favorites::star_button,
         playback::Playback,
     },
-    subsonic::{Album, Favorite},
+    server::{Album, Favorite},
     ui::MARGIN,
 };
 

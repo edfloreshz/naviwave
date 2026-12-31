@@ -13,7 +13,7 @@ use super::{
     selection::Picked,
 };
 use crate::{
-    subsonic::{Album, Artist, Song},
+    server::{Album, Artist, Song},
     ui::SMALL_COVER,
 };
 

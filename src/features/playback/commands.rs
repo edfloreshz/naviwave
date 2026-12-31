@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::{component::slider::SliderValue, *};
 
 use super::{Panel, Playback, SILENT, VolumeChanged, queue::Repeat};
-use crate::subsonic::Favorite;
+use crate::server::Favorite;
 
 const SKIP: Duration = Duration::from_secs(10);
 

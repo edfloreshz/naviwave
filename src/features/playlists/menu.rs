@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::{Playlists, name_new};
-use crate::subsonic::{PlaylistChange, Song};
+use crate::server::{PlaylistChange, Song};
 
 pub fn add_button(
     button: Button,

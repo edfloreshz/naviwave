@@ -16,7 +16,7 @@ use super::{
     playlists::{add_items, confirm_delete, rename},
     selection::SongList,
 };
-use crate::subsonic::{Album, Artist, Favorite, Song};
+use crate::server::{Album, Artist, Favorite, Song};
 
 pub type Removal = (&'static str, Rc<dyn Fn(&mut App)>);
 

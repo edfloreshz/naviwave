@@ -17,7 +17,7 @@ use crate::{
         playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    subsonic::Favorite,
+    server::Favorite,
     ui::{MARGIN, count, message},
 };
 

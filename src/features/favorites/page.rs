@@ -23,7 +23,7 @@ use crate::{
         selection::{Selection, SongList},
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    subsonic::{Song, Starred},
+    server::{Song, Starred},
     ui::{MARGIN, SMALL_COVER, count, message, section},
 };
 

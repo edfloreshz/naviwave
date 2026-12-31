@@ -22,7 +22,7 @@ use crate::{
         menus::{Removal, song_menu},
         selection::{Picked, Selection, SongList},
     },
-    subsonic::Song,
+    server::Song,
     titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
     ui::{SMALL_COVER, clock},
 };

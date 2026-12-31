@@ -17,7 +17,7 @@ use crate::features::{
     selection::{Command, SongList as _},
     songs::SongsPage,
 };
-use crate::subsonic::AlbumOrder;
+use crate::server::AlbumOrder;
 
 #[derive(Clone)]
 pub enum Page {

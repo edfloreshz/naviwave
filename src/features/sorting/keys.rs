@@ -3,7 +3,7 @@ use std::cmp::Ordering;
 use super::SortBy;
 use crate::{
     features::catalog::normalize,
-    subsonic::{Album, Song},
+    server::{Album, Song},
 };
 
 const DAY: usize = "2026-01-31".len();

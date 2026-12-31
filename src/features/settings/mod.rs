@@ -9,7 +9,7 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 use super::library::Section;
-use crate::{accent, audio::Levelling, subsonic::Quality};
+use crate::{accent, audio::Levelling, server::Quality};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Limit {

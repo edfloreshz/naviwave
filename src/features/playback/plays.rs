@@ -7,8 +7,8 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    server::{Backend, Problem, Song},
     store,
-    subsonic::{Problem, Song, Subsonic},
 };
 
 const RETRY_AFTER: Duration = Duration::from_secs(30);
@@ -23,7 +23,7 @@ struct Play {
 }
 
 pub struct Plays {
-    subsonic: Subsonic,
+    backend: Backend,
     folder: Option<PathBuf>,
     waiting: Vec<Play>,
     sending: Option<Task<()>>,
@@ -33,13 +33,13 @@ pub struct Plays {
 impl EventEmitter<PlaysReported> for Plays {}
 
 impl Plays {
-    pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(backend: Backend, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let waiting = folder
             .as_deref()
             .and_then(|folder| store::load(folder, store::UNSENT))
             .unwrap_or_default();
         let mut this = Self {
-            subsonic,
+            backend,
             folder,
             waiting,
             sending: None,
@@ -61,7 +61,7 @@ impl Plays {
         if !self.enabled {
             return;
         }
-        let announced = self.subsonic.now_playing(&song.id);
+        let announced = self.backend.now_playing(&song.id);
         cx.background_spawn(async move { announced.await.ok() })
             .detach();
     }
@@ -92,7 +92,7 @@ impl Plays {
         if self.sending.is_some() || self.waiting.is_empty() {
             return;
         }
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         self.sending = Some(cx.spawn(async move |this, cx| {
             let mut reported = false;
             loop {
@@ -109,7 +109,7 @@ impl Plays {
                 let Ok(Some(play)) = next else {
                     return;
                 };
-                match subsonic.report_play(&play.song, play.time).await {
+                match backend.report_play(&play.song, play.time).await {
                     Ok(()) => {
                         reported = true;
                         let removed = this.update(cx, |this, _| {

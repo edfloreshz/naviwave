@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::Playlists;
-use crate::subsonic::{Playlist, PlaylistChange, Song};
+use crate::server::{Playlist, PlaylistChange, Song};
 
 pub fn name_new(
     playlists: &Entity<Playlists>,

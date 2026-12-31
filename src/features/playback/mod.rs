@@ -33,7 +33,7 @@ use super::{
 use crate::{
     audio::{AudioFile, Player, Snapshot, Source},
     config::Account,
-    subsonic::{Problem, Quality, Song, Subsonic},
+    server::{Backend, Problem, Quality, Song},
 };
 use controls::Controls;
 use lyrics_panel::ShownLyrics;
@@ -74,7 +74,7 @@ struct Next {
 }
 
 pub struct Playback {
-    subsonic: Subsonic,
+    backend: Backend,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     favorites: Entity<Favorites>,
@@ -134,7 +134,7 @@ impl Playback {
         let folder = account.cache_folder();
         player.set_volume(volume);
         let audible = if volume > SILENT { volume } else { 1. };
-        let subsonic = catalog.read(cx).subsonic().clone();
+        let backend = catalog.read(cx).backend().clone();
         let slider = |value: f32| {
             SliderState::new()
                 .min(0.)
@@ -144,12 +144,12 @@ impl Playback {
         };
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
-        let favorites = cx.new(|cx| Favorites::new(subsonic.clone(), folder.clone(), cx));
-        let playlists = cx.new(|cx| Playlists::new(subsonic.clone(), folder.clone(), cx));
-        let plays = cx.new(|cx| Plays::new(subsonic.clone(), folder.clone(), cx));
+        let favorites = cx.new(|cx| Favorites::new(backend.clone(), folder.clone(), cx));
+        let playlists = cx.new(|cx| Playlists::new(backend.clone(), folder.clone(), cx));
+        let plays = cx.new(|cx| Plays::new(backend.clone(), folder.clone(), cx));
         let downloads = cx.new(|cx| {
             Downloads::new(
-                subsonic.clone(),
+                backend.clone(),
                 catalog.clone(),
                 playlists.clone(),
                 account.downloads_folder(),
@@ -224,7 +224,7 @@ impl Playback {
 
         Self {
             snapshot: player.snapshot(),
-            subsonic,
+            backend,
             catalog,
             covers,
             favorites,
@@ -332,7 +332,7 @@ impl Playback {
             return;
         }
         let request = self.request;
-        let songs = self.subsonic.songs(album);
+        let songs = self.backend.songs(album);
         cx.spawn(async move |this, cx| {
             let songs = songs.await;
             this.update(cx, |this, cx| match songs {
@@ -474,7 +474,7 @@ impl Playback {
         then: impl FnOnce(&mut Self, Option<Source>) + 'static,
     ) {
         let (request, quality) = (self.request, self.quality);
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         let song = self
             .catalog
             .read(cx)
@@ -496,7 +496,7 @@ impl Playback {
                     loudness: song.loudness,
                     file,
                 }),
-                None => subsonic.open(track, &song, quality).await,
+                None => backend.open(track, &song, quality).await,
             };
             this.update(cx, |this, cx| {
                 if this.request != request {

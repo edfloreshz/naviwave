@@ -276,7 +276,7 @@ impl Lyrics {
         Self::new(synced, lines.collect())
     }
 
-    fn new(synced: bool, mut lines: Vec<LyricLine>) -> Option<Self> {
+    pub(super) fn new(synced: bool, mut lines: Vec<LyricLine>) -> Option<Self> {
         lines.sort_by_key(|line| line.start);
         let written = lines.iter().any(|line| !line.text.is_empty());
         written.then_some(Self { synced, lines })
@@ -335,11 +335,11 @@ fn genres(genres: Option<Vec<ItemGenre>>, genre: Option<String>) -> Vec<String> 
     names
 }
 
-fn date(created: Option<String>) -> String {
+pub(super) fn date(created: Option<String>) -> String {
     created.unwrap_or_default().trim_end_matches('Z').to_owned()
 }
 
-fn milliseconds(date: &str) -> Option<i64> {
+pub(super) fn milliseconds(date: &str) -> Option<i64> {
     let date: Timestamp = date.parse().ok()?;
     Some(date.as_millisecond())
 }

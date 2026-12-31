@@ -25,7 +25,7 @@ use crate::{
         selection::{Picked, Selection, SongList},
         sorting::{Order, SortBy, SortOption, sort_button},
     },
-    subsonic::{PlaylistChange, Song},
+    server::{PlaylistChange, Song},
     ui::{SMALL_COVER, clock, count, message},
 };
 

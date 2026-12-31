@@ -18,8 +18,9 @@ use crate::{
         servers::server_items,
         welcome::{Connected, Welcome, WelcomeEvent},
     },
-    menu, store,
-    subsonic::Subsonic,
+    menu,
+    server::Backend,
+    store,
     titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
     ui::MARGIN,
 };
@@ -174,8 +175,8 @@ impl Shell {
                     });
                 }
             };
-            let subsonic = if saved.is_some() {
-                Subsonic::new(&account, &password)
+            let backend = if saved.is_some() {
+                Backend::new(&account, &password)
             } else {
                 this.update(cx, |this, cx| {
                     if this.attempt == attempt {
@@ -183,11 +184,11 @@ impl Shell {
                         cx.notify();
                     }
                 })?;
-                Subsonic::connect(&account, &password).await
+                Backend::connect(&account, &password).await
             };
-            this.update_in(cx, |this, window, cx| match subsonic {
+            this.update_in(cx, |this, window, cx| match backend {
                 _ if this.attempt != attempt => {}
-                Ok(subsonic) => this.open(account, subsonic, saved, window, cx),
+                Ok(backend) => this.open(account, backend, saved, window, cx),
                 Err(error) => {
                     this.screen = Screen::Failed(error.to_string().into());
                     cx.notify();
@@ -199,7 +200,7 @@ impl Shell {
 
     fn connected(&mut self, connected: &Connected, window: &mut Window, cx: &mut Context<Self>) {
         let Connected {
-            subsonic,
+            backend,
             account,
             password,
         } = connected;
@@ -221,10 +222,10 @@ impl Shell {
         } else {
             self.screen = Screen::Starting;
             self.attempt += 1;
-            let (attempt, subsonic, account) = (self.attempt, subsonic.clone(), account.clone());
+            let (attempt, backend, account) = (self.attempt, backend.clone(), account.clone());
             cx.defer_in(window, move |this, window, cx| {
                 if this.attempt == attempt {
-                    this.open(account, subsonic, None, window, cx);
+                    this.open(account, backend, None, window, cx);
                 }
             });
         }
@@ -272,7 +273,7 @@ impl Shell {
     fn open(
         &mut self,
         account: Account,
-        subsonic: Subsonic,
+        backend: Backend,
         saved: Option<SavedCatalog>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -281,7 +282,7 @@ impl Shell {
             Ok(player) => {
                 let view = cx.new(|cx| {
                     let account = account.clone();
-                    Library::new(subsonic, player, account, saved, &self.config, window, cx)
+                    Library::new(backend, player, account, saved, &self.config, window, cx)
                 });
                 let subscription =
                     cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {

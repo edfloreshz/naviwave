@@ -1,65 +1,31 @@
-mod models;
 mod playlists;
-mod problem;
-mod quality;
-mod server;
 
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, LazyLock, atomic::AtomicU32},
+    sync::{Arc, atomic::AtomicU32},
     time::Duration,
 };
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use opensubsonic::{
     AlbumListOptions, AlbumListType, Auth, Client, Error, Search3Options, SubsonicErrorCode,
     data::ArtistId3,
 };
-use tokio::{
-    runtime::{Builder, Runtime},
-    sync::Semaphore,
-    task::JoinSet,
-    time::{error::Elapsed, timeout},
-};
+use tokio::time::timeout;
 
+use super::{
+    ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, CONTENTS_VERSION,
+    COVER_REQUESTS, Contents, Favorite, HTTP, Lyrics, Pending, Problem, Quality, Song, Starred,
+    TIMEOUT, lost_connection, spawn,
+};
 use crate::{
     audio::{self, AudioFile, Source},
     config::Account,
 };
 
-pub use models::{
-    Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Favorite, Lyrics, Playlist,
-    PlaylistChange, Song, Starred, relocate,
-};
-pub use problem::Problem;
-pub use quality::Quality;
-pub use server::{Server, find_server};
-
-pub const ALBUM_PAGE: usize = 200;
-pub const CONTENTS_VERSION: u32 = 3;
 const CONTENTS_PAGE: usize = 500;
 const PLAYS_PAGE: usize = 100;
-pub const COVER_SIZE: i32 = 400;
-pub const LARGE_COVER_SIZE: i32 = 1400;
-const TIMEOUT: Duration = Duration::from_secs(15);
-
-static COVER_REQUESTS: Semaphore = Semaphore::const_new(6);
-
-static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
-    Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("failed to start the network runtime")
-});
-
-static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(8))
-        .build()
-        .expect("failed to start the network client")
-});
 
 #[derive(Clone)]
 pub struct Subsonic {
@@ -80,23 +46,11 @@ impl Subsonic {
         })
     }
 
-    pub fn connect(
-        account: &Account,
-        password: &str,
-    ) -> impl Future<Output = Result<Self>> + use<> {
-        let subsonic = Self::new(account, password);
-        spawn(async move {
-            let subsonic = subsonic?;
-            request(subsonic.client.ping()).await?;
-            Ok(subsonic)
-        })
+    pub async fn ping(&self) -> Result<()> {
+        request(self.client.ping()).await
     }
 
-    pub fn albums(
-        &self,
-        source: &AlbumSource,
-        offset: usize,
-    ) -> impl Future<Output = Result<Vec<Album>>> + use<> {
+    pub fn albums(&self, source: &AlbumSource, offset: usize) -> Pending<Vec<Album>> {
         let client = self.client.clone();
         let source = source.clone();
         spawn(async move {
@@ -126,7 +80,7 @@ impl Subsonic {
         })
     }
 
-    pub fn songs(&self, album: &str) -> impl Future<Output = Result<Vec<Arc<Song>>>> + use<> {
+    pub fn songs(&self, album: &str) -> Pending<Vec<Arc<Song>>> {
         let client = self.client.clone();
         let album = album.to_owned();
         spawn(async move {
@@ -140,10 +94,7 @@ impl Subsonic {
         })
     }
 
-    pub fn contents(
-        &self,
-        known: Option<i64>,
-    ) -> impl Future<Output = Result<Option<Contents>>> + use<> {
+    pub fn contents(&self, known: Option<i64>) -> Pending<Option<Contents>> {
         let client = self.client.clone();
         spawn(async move {
             let modified = request(client.get_indexes(None, known))
@@ -162,10 +113,7 @@ impl Subsonic {
         })
     }
 
-    pub fn new_plays(
-        &self,
-        known: HashMap<String, i64>,
-    ) -> impl Future<Output = Result<Vec<AlbumPlays>>> + use<> {
+    pub fn new_plays(&self, known: HashMap<String, i64>) -> Pending<Vec<AlbumPlays>> {
         let client = self.client.clone();
         spawn(async move {
             let mut changed = Vec::new();
@@ -201,7 +149,7 @@ impl Subsonic {
         })
     }
 
-    pub fn cover(&self, id: &str, size: i32) -> impl Future<Output = Result<Vec<u8>>> + use<> {
+    pub fn cover(&self, id: &str, size: i32) -> Pending<Vec<u8>> {
         let client = self.client.clone();
         let id = id.to_owned();
         spawn(async move {
@@ -211,7 +159,7 @@ impl Subsonic {
         })
     }
 
-    pub fn lyrics(&self, song: &Song) -> impl Future<Output = Result<Option<Lyrics>>> + use<> {
+    pub fn lyrics(&self, song: &Song) -> Pending<Option<Lyrics>> {
         let client = self.client.clone();
         let (id, artist, title) = (song.id.clone(), song.artist.clone(), song.title.clone());
         spawn(async move {
@@ -223,13 +171,13 @@ impl Subsonic {
         })
     }
 
-    pub fn now_playing(&self, song: &str) -> impl Future<Output = Result<()>> + use<> {
+    pub fn now_playing(&self, song: &str) -> Pending<()> {
         let client = self.client.clone();
         let song = song.to_owned();
         spawn(async move { request(client.scrobble(&song, None, Some(false))).await })
     }
 
-    pub fn report_play(&self, song: &str, time: i64) -> impl Future<Output = Result<()>> + use<> {
+    pub fn report_play(&self, song: &str, time: i64) -> Pending<()> {
         let client = self.client.clone();
         let song = song.to_owned();
         spawn(async move {
@@ -239,7 +187,7 @@ impl Subsonic {
         })
     }
 
-    pub fn starred(&self) -> impl Future<Output = Result<Starred>> + use<> {
+    pub fn starred(&self) -> Pending<Starred> {
         let client = self.client.clone();
         spawn(async move {
             let mut found = request(client.get_starred2(None)).await?;
@@ -259,11 +207,7 @@ impl Subsonic {
         })
     }
 
-    pub fn set_starred(
-        &self,
-        item: &Favorite,
-        starred: bool,
-    ) -> impl Future<Output = Result<()>> + use<> {
+    pub fn set_starred(&self, item: &Favorite, starred: bool) -> Pending<()> {
         let client = self.client.clone();
         let item = item.clone();
         spawn(async move {
@@ -299,7 +243,7 @@ impl Subsonic {
         quality: Quality,
         file: &Path,
         percent: Arc<AtomicU32>,
-    ) -> impl Future<Output = Result<u64>> + use<> {
+    ) -> Pending<u64> {
         let url = self.client.stream_url(&song.id, &quality.options(song));
         let file = file.to_owned();
         let estimate = quality.estimate(song);
@@ -311,12 +255,7 @@ impl Subsonic {
         })
     }
 
-    pub fn open(
-        &self,
-        track: u64,
-        song: &Song,
-        quality: Quality,
-    ) -> impl Future<Output = Result<Source>> + use<> {
+    pub fn open(&self, track: u64, song: &Song, quality: Quality) -> Pending<Source> {
         let loudness = song.loudness;
         let url = self.client.stream_url(&song.id, &quality.options(song));
         spawn(async move {
@@ -330,20 +269,6 @@ impl Subsonic {
                 file,
             })
         })
-    }
-}
-
-fn lost_connection(error: anyhow::Error) -> anyhow::Error {
-    let lost = match error.downcast_ref::<reqwest::Error>() {
-        Some(error) => error
-            .status()
-            .is_none_or(|status| matches!(status.as_u16(), 429 | 502..=504)),
-        None => error.is::<Elapsed>(),
-    };
-    if lost {
-        Problem::Unreachable("Couldn't reach the server.").into()
-    } else {
-        error
     }
 }
 
@@ -419,17 +344,6 @@ async fn walk_albums(client: &Client) -> Result<Contents> {
             .extend(songs.into_iter().map(Song::from).map(Arc::new));
     }
     Ok(contents)
-}
-
-fn spawn<T: Send + 'static>(
-    future: impl Future<Output = Result<T>> + Send + 'static,
-) -> impl Future<Output = Result<T>> {
-    let mut tasks = JoinSet::new();
-    tasks.spawn_on(future, RUNTIME.handle());
-    async move {
-        let result = tasks.join_next().await;
-        result.context("the request was cancelled")??
-    }
 }
 
 async fn request<T>(call: impl Future<Output = Result<T, Error>>) -> Result<T> {

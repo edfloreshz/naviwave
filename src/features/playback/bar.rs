@@ -19,7 +19,7 @@ use crate::{
         favorites::star_button,
         playlists::add_button,
     },
-    subsonic::Favorite,
+    server::Favorite,
     ui::clock,
 };
 

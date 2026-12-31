@@ -20,7 +20,7 @@ use crate::{
         dragging::DropTarget, menus::playlist_menu, playlists::name_new, servers::server_items,
     },
     glass,
-    subsonic::AlbumOrder,
+    server::AlbumOrder,
     titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
 };
 

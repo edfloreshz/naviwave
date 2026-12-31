@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 use super::OpenArtist;
-use crate::subsonic::{Artist, Song};
+use crate::server::{Artist, Song};
 
 const LATER_SHRINKS_FIRST: f32 = 1e5;
 

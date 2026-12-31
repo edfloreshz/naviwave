@@ -2,7 +2,7 @@ use gpui_kit::{component::ActiveTheme as _, *};
 
 use super::normalize;
 use crate::{
-    subsonic::{Album, Artist, Song},
+    server::{Album, Artist, Song},
     ui::message,
 };
 

@@ -2,7 +2,7 @@ use std::{cell::OnceCell, collections::HashSet, rc::Rc, sync::Arc};
 
 use gpui_kit::*;
 
-use crate::subsonic::Song;
+use crate::server::Song;
 
 type Key = (String, usize);
 type FindSongs = dyn Fn(&App) -> Vec<Arc<Song>>;

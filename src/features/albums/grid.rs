@@ -21,7 +21,7 @@ use crate::{
         playback::Playback,
         sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
     },
-    subsonic::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Favorite, Subsonic},
+    server::{ALBUM_PAGE, Album, AlbumOrder, AlbumSource, Artist, Backend, Favorite},
     ui::{MARGIN, count_so_far, message},
 };
 
@@ -45,7 +45,7 @@ enum State {
 }
 
 pub struct AlbumGrid {
-    subsonic: Subsonic,
+    backend: Backend,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
@@ -72,7 +72,7 @@ impl EventEmitter<OrderChanged> for AlbumGrid {}
 impl AlbumGrid {
     pub fn new(
         source: AlbumSource,
-        subsonic: Subsonic,
+        backend: Backend,
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
@@ -90,7 +90,7 @@ impl AlbumGrid {
             cx.subscribe(&catalog, |this, _, _: &PlaysChanged, cx| this.refresh(cx)),
         ];
         let mut this = Self {
-            subsonic,
+            backend,
             catalog,
             covers,
             playback,
@@ -257,7 +257,7 @@ impl AlbumGrid {
             _ => 0,
         };
         let request = self.request;
-        let albums = self.subsonic.albums(&self.source, offset);
+        let albums = self.backend.albums(&self.source, offset);
         cx.spawn(async move |this, cx| {
             let albums = albums.await;
             this.update(cx, |this, cx| {

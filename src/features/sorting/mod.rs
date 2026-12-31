@@ -3,7 +3,7 @@ mod keys;
 
 use serde::{Deserialize, Serialize};
 
-use crate::subsonic::{Album, Song};
+use crate::server::{Album, Song};
 use keys::Key;
 
 pub use button::{SortOption, sort_button};

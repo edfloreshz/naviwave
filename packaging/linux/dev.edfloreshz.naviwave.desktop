@@ -2,11 +2,11 @@
 Type=Application
 Name=Naviwave
 GenericName=Music Player
-Comment=Play music from your Navidrome server
+Comment=Play music from your Navidrome or Jellyfin server
 Exec=Naviwave
 Icon=dev.edfloreshz.naviwave
 Terminal=false
 Categories=AudioVideo;Audio;Player;
-Keywords=music;navidrome;subsonic;streaming;
+Keywords=music;navidrome;subsonic;jellyfin;streaming;
 StartupWMClass=dev.edfloreshz.naviwave
 StartupNotify=true

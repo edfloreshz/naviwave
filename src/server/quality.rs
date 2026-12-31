@@ -35,7 +35,7 @@ impl Quality {
         }
     }
 
-    fn limit(self) -> Option<i32> {
+    pub(super) fn limit(self) -> Option<i32> {
         match self {
             Self::Original | Self::Lossless => None,
             Self::High => Some(256),

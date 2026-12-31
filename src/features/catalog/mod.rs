@@ -12,10 +12,10 @@ use std::{
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
-use crate::store;
-use crate::subsonic::{
-    Album, AlbumOrder, AlbumSource, Artist, CONTENTS_VERSION, Contents, Problem, Song, Subsonic,
+use crate::server::{
+    Album, AlbumOrder, AlbumSource, Artist, Backend, CONTENTS_VERSION, Contents, Problem, Song,
 };
+use crate::store;
 use index::Index;
 
 pub use filter::Filter;
@@ -62,7 +62,7 @@ pub struct PlaysChanged;
 pub struct Synced;
 
 pub struct Catalog {
-    subsonic: Subsonic,
+    backend: Backend,
     folder: Option<PathBuf>,
     index: Option<Index>,
     plays: Plays,
@@ -79,14 +79,14 @@ impl EventEmitter<Synced> for Catalog {}
 
 impl Catalog {
     pub fn new(
-        subsonic: Subsonic,
+        backend: Backend,
         folder: Option<PathBuf>,
         saved: Option<SavedCatalog>,
         cx: &mut Context<Self>,
     ) -> Self {
         let (index, plays) = saved.map(|saved| (saved.index, saved.plays)).unzip();
         let mut this = Self {
-            subsonic,
+            backend,
             folder,
             index,
             plays: plays.unwrap_or_default(),
@@ -100,8 +100,8 @@ impl Catalog {
         this
     }
 
-    pub fn subsonic(&self) -> &Subsonic {
-        &self.subsonic
+    pub fn backend(&self) -> &Backend {
+        &self.backend
     }
 
     pub fn is_offline(&self) -> bool {
@@ -182,7 +182,7 @@ impl Catalog {
         let Some(index) = &self.index else {
             return;
         };
-        let updates = self.subsonic.new_plays(index.album_plays());
+        let updates = self.backend.new_plays(index.album_plays());
         self._counting = cx.spawn(async move |this, cx| {
             let Ok(updates) = updates.await else {
                 return;
@@ -290,14 +290,14 @@ impl Catalog {
         self.error = None;
         self.syncing = true;
         cx.notify();
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         let folder = self.folder.clone();
         self._sync = cx.spawn(async move |this, cx| {
             let mut synced = false;
             let mut offline = false;
             loop {
                 if !synced || modified.is_some() {
-                    let result = match subsonic.contents(modified).await {
+                    let result = match backend.contents(modified).await {
                         Ok(Some(contents)) => {
                             modified = contents.modified;
                             let folder = folder.clone();

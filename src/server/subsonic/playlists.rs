@@ -6,13 +6,14 @@ use opensubsonic::{
     data::{Playlist as Listed, PlaylistWithSongs},
 };
 
-use super::{Playlist, PlaylistChange, Song, Subsonic, relocate, request, spawn};
+use super::{Subsonic, request};
+use crate::server::{Pending, Playlist, PlaylistChange, Song, relocate, spawn};
 use opensubsonic::UpdatePlaylistOptions;
 
 const SONGS_PER_REQUEST: usize = 100;
 
 impl Subsonic {
-    pub fn playlists(&self) -> impl Future<Output = Result<Vec<Playlist>>> + use<> {
+    pub fn playlists(&self) -> Pending<Vec<Playlist>> {
         let client = self.client.clone();
         let user = self.username.clone();
         spawn(async move {
@@ -24,18 +25,14 @@ impl Subsonic {
         })
     }
 
-    pub fn playlist(&self, id: &str) -> impl Future<Output = Result<Playlist>> + use<> {
+    pub fn playlist(&self, id: &str) -> Pending<Playlist> {
         let client = self.client.clone();
         let user = self.username.clone();
         let id = id.to_owned();
         spawn(async move { fetch(&client, &id, &user).await })
     }
 
-    pub fn create_playlist(
-        &self,
-        name: &str,
-        songs: &[Arc<Song>],
-    ) -> impl Future<Output = Result<Playlist>> + use<> {
+    pub fn create_playlist(&self, name: &str, songs: &[Arc<Song>]) -> Pending<Playlist> {
         let client = self.client.clone();
         let user = self.username.clone();
         let name = name.to_owned();
@@ -58,7 +55,7 @@ impl Subsonic {
         id: &str,
         known: Option<&[Arc<Song>]>,
         change: &PlaylistChange,
-    ) -> impl Future<Output = Result<Option<Playlist>>> + use<> {
+    ) -> Pending<Option<Playlist>> {
         let client = self.client.clone();
         let user = self.username.clone();
         let id = id.to_owned();

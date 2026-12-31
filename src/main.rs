@@ -6,8 +6,8 @@ mod dock;
 mod features;
 mod glass;
 mod menu;
+mod server;
 mod store;
-mod subsonic;
 mod titlebar;
 mod ui;
 

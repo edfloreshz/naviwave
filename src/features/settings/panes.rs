@@ -19,7 +19,7 @@ use crate::{
         downloads::confirm_remove_all,
         library::{SECTIONS, Section},
     },
-    subsonic::Quality,
+    server::Quality,
     ui::{app_icon, count},
 };
 
@@ -108,7 +108,7 @@ impl Setting {
                 "saved cover limit cap maximum size cache artwork storage disk space"
             }
             Self::Covers => "saved covers clear cache artwork images storage disk space",
-            Self::Version => "about naviwave version independent navidrome",
+            Self::Version => "about naviwave version independent navidrome jellyfin",
         }
     }
 }
@@ -428,7 +428,7 @@ impl SettingsView {
                     .child(
                         div()
                             .text_color(muted)
-                            .child("A music player for Navidrome and Subsonic servers"),
+                            .child("A music player for Navidrome, Subsonic and Jellyfin servers"),
                     )
                     .child(
                         div()
@@ -436,7 +436,7 @@ impl SettingsView {
                             .text_xs()
                             .text_center()
                             .text_color(muted)
-                            .child("An independent app, not affiliated with or endorsed by the Navidrome project."),
+                            .child("An independent app, not affiliated with or endorsed by the Navidrome or Jellyfin projects."),
                     ),
             )
             .child(group(None, [version], cx))

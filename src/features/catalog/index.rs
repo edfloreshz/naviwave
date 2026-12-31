@@ -7,7 +7,7 @@ use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
 use super::Filter;
 use crate::{
-    subsonic::{Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Song},
+    server::{Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, Contents, Song},
     ui::count,
 };
 

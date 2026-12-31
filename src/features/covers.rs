@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::tint::tint_of;
-use crate::subsonic::{COVER_SIZE, LARGE_COVER_SIZE, Problem, Subsonic};
+use crate::server::{Backend, COVER_SIZE, LARGE_COVER_SIZE, Problem};
 
 pub const RADIUS: Pixels = px(6.);
 
@@ -34,7 +34,7 @@ struct Cover {
 }
 
 pub struct Covers {
-    subsonic: Subsonic,
+    backend: Backend,
     folder: Option<PathBuf>,
     kept: Option<PathBuf>,
     limit: Option<u64>,
@@ -45,7 +45,7 @@ pub struct Covers {
 
 impl Covers {
     pub fn new(
-        subsonic: Subsonic,
+        backend: Backend,
         folder: Option<PathBuf>,
         kept: Option<PathBuf>,
         limit: Option<u64>,
@@ -57,7 +57,7 @@ impl Covers {
                 .detach();
         }
         Self {
-            subsonic,
+            backend,
             folder,
             kept,
             limit,
@@ -85,7 +85,7 @@ impl Covers {
         };
         let kept = self.kept.clone();
         let limit = self.limit;
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         self.prefetch = cx.spawn(async move |this, cx| {
             let (missing, mut size) = cx
                 .background_spawn({
@@ -116,7 +116,7 @@ impl Covers {
                     if file.exists() {
                         break;
                     }
-                    let bytes = subsonic.cover(&id, COVER_SIZE);
+                    let bytes = backend.cover(&id, COVER_SIZE);
                     let saved = cx.background_spawn(async move {
                         let bytes = bytes.await?;
                         save(&file, &bytes)?;
@@ -152,7 +152,7 @@ impl Covers {
     }
 
     pub fn large(&self, id: &str, cx: &App) -> Task<Result<Arc<RenderImage>>> {
-        let bytes = self.subsonic.cover(id, LARGE_COVER_SIZE);
+        let bytes = self.backend.cover(id, LARGE_COVER_SIZE);
         let renderer = cx.svg_renderer();
         cx.background_spawn(async move {
             let bytes = bytes.await?;
@@ -178,7 +178,7 @@ impl Covers {
             },
         );
         let id = id.to_owned();
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         let file = self.folder.as_ref().map(|folder| file_for(folder, &id));
         let files = self.files(&id);
         let renderer = cx.svg_renderer();
@@ -193,7 +193,7 @@ impl Covers {
                     let tint = tint_of(&image);
                     return Ok((image, tint));
                 }
-                let bytes = subsonic.cover(&id, COVER_SIZE).await?;
+                let bytes = backend.cover(&id, COVER_SIZE).await?;
                 let image = decode(bytes.clone())?;
                 if let Some(file) = file {
                     save(&file, &bytes).ok();

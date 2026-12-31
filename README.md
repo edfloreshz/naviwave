@@ -4,7 +4,7 @@
 
 <h1 align="center">Naviwave</h1>
 
-<p align="center">A <a href="https://www.navidrome.org">Navidrome</a> client for Linux and macOS, written in Rust with GPUI.</p>
+<p align="center">A <a href="https://www.navidrome.org">Navidrome</a>, Subsonic and <a href="https://jellyfin.org">Jellyfin</a> client for Linux and macOS, written in Rust with GPUI.</p>
 
 <p align="center">
   <picture>
@@ -26,7 +26,7 @@
 
 ## Install
 
-Download the latest build from the [releases page](https://github.com/edfloreshz/naviwave/releases/latest). You also need a Navidrome server to connect to.
+Download the latest build from the [releases page](https://github.com/edfloreshz/naviwave/releases/latest). You also need a Navidrome, Subsonic or Jellyfin server to connect to.
 
 ### Flatpak
 

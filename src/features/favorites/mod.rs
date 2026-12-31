@@ -7,8 +7,8 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    server::{Backend, Favorite, Problem, Starred},
     store,
-    subsonic::{Favorite, Problem, Starred, Subsonic},
 };
 
 pub use button::star_button;
@@ -24,7 +24,7 @@ struct Change {
 }
 
 pub struct Favorites {
-    subsonic: Subsonic,
+    backend: Backend,
     folder: Option<PathBuf>,
     starred: Option<Starred>,
     waiting: Vec<Change>,
@@ -35,13 +35,13 @@ pub struct Favorites {
 }
 
 impl Favorites {
-    pub fn new(subsonic: Subsonic, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(backend: Backend, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let (starred, waiting) = folder
             .as_deref()
             .and_then(|folder| store::load(folder, store::FAVORITES))
             .unwrap_or_default();
         let mut this = Self {
-            subsonic,
+            backend,
             folder,
             starred,
             waiting,
@@ -101,7 +101,7 @@ impl Favorites {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.error = None;
         cx.notify();
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         self._refreshing = cx.spawn(async move |this, cx| {
             loop {
                 let Ok(changes) = this.read_with(cx, |this, _| {
@@ -113,7 +113,7 @@ impl Favorites {
                     cx.background_executor().timer(RETRY_AFTER).await;
                     continue;
                 };
-                let result = subsonic.starred().await;
+                let result = backend.starred().await;
                 if result.as_ref().is_err_and(Problem::is_rejected) {
                     return;
                 }
@@ -147,7 +147,7 @@ impl Favorites {
         if self.sending.is_some() || self.waiting.is_empty() {
             return;
         }
-        let subsonic = self.subsonic.clone();
+        let backend = self.backend.clone();
         self.sending = Some(cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, cx| {
@@ -161,7 +161,7 @@ impl Favorites {
                 let Ok(Some(change)) = next else {
                     return;
                 };
-                match subsonic.set_starred(&change.item, change.starred).await {
+                match backend.set_starred(&change.item, change.starred).await {
                     Ok(()) => {
                         let removed = this.update(cx, |this, _| {
                             this.waiting.remove(0);

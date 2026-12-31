@@ -26,12 +26,12 @@ use crate::{
         playlists::add_button,
         selection::{Selection, SongList},
     },
-    subsonic::{Album, Favorite, Song, Subsonic},
+    server::{Album, Backend, Favorite, Song},
     ui::{clock, count, message},
 };
 
 pub struct AlbumPage {
-    subsonic: Subsonic,
+    backend: Backend,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     playback: Entity<Playback>,
@@ -49,14 +49,14 @@ impl EventEmitter<OpenArtist> for AlbumPage {}
 impl AlbumPage {
     pub fn new(
         album: Album,
-        subsonic: Subsonic,
+        backend: Backend,
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         playback: Entity<Playback>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self {
-            subsonic,
+            backend,
             catalog,
             covers,
             playback,
@@ -103,7 +103,7 @@ impl AlbumPage {
         if self.songs.is_some() {
             return;
         }
-        let songs = self.subsonic.songs(&self.album.id);
+        let songs = self.backend.songs(&self.album.id);
         cx.spawn(async move |this, cx| {
             let songs = songs.await;
             this.update(cx, |this, cx| {

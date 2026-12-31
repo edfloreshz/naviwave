@@ -21,7 +21,7 @@ use super::{
     selection::{Selection, SongList},
 };
 use crate::{
-    subsonic::{Album, Artist, Playlist, Song},
+    server::{Album, Artist, Playlist, Song},
     ui::{MARGIN, SMALL_COVER, count_so_far, message, section},
 };
 

@@ -94,6 +94,7 @@ pub struct Playback {
     snapshot: Snapshot,
     scrubbing: bool,
     loading: bool,
+    starting: bool,
     request: usize,
     track: u64,
     last_track: u64,
@@ -242,6 +243,7 @@ impl Playback {
             player,
             scrubbing: false,
             loading: false,
+            starting: false,
             request: 0,
             track: 0,
             last_track: 0,
@@ -421,6 +423,7 @@ impl Playback {
         self.next = None;
         self.dropped = None;
         self.loading = true;
+        self.starting = false;
         self.error = None;
         self.resume = start;
         self.heard = Duration::ZERO;
@@ -429,6 +432,7 @@ impl Playback {
         self.fetch(self.track, &entry, cx, move |this, source| {
             this.loading = false;
             if let Some(source) = source {
+                this.starting = true;
                 this.player.load(Source { start, ..source });
             }
         });
@@ -487,6 +491,10 @@ impl Playback {
         .detach_and_log_err(cx);
     }
 
+    fn is_opening(&self) -> bool {
+        self.loading || self.starting
+    }
+
     fn is_loaded(&self) -> bool {
         !self.loading && self.snapshot.track == Some(self.track)
     }
@@ -496,7 +504,8 @@ impl Playback {
     }
 
     fn is_playing(&self) -> bool {
-        self.loading || (self.is_loaded() && !self.snapshot.finished && !self.player.is_paused())
+        self.is_opening()
+            || (self.is_loaded() && !self.snapshot.finished && !self.player.is_paused())
     }
 
     fn position(&self) -> Duration {
@@ -508,7 +517,7 @@ impl Playback {
     }
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
-        if self.loading {
+        if self.is_opening() {
             return;
         }
         if self.is_loaded() && !self.snapshot.finished {
@@ -545,7 +554,7 @@ impl Playback {
     }
 
     fn seek(&mut self, position: Duration, cx: &mut Context<Self>) {
-        if self.loading {
+        if self.is_opening() {
             return;
         }
         let Some(entry) = self.queue.current() else {
@@ -585,7 +594,7 @@ impl Playback {
     }
 
     fn update_controls(&mut self, cx: &mut Context<Self>) {
-        let (playing, position) = (self.is_playing(), self.position());
+        let (playing, position) = (self.is_playing() && !self.starting, self.position());
         let Some(controls) = &mut self.controls else {
             return;
         };
@@ -671,6 +680,10 @@ impl Playback {
             cx.notify();
         }
         let snapshot = self.player.snapshot();
+        if self.starting && (snapshot.track == Some(self.track) || snapshot.finished) {
+            self.starting = false;
+            cx.notify();
+        }
         let elapsed = std::mem::replace(&mut self.ticked, Instant::now()).elapsed();
         self.listen(&snapshot, elapsed, cx);
         if snapshot != self.snapshot {
@@ -731,7 +744,7 @@ impl Playback {
 
     fn advance(&mut self, cx: &mut Context<Self>) {
         let playing = self.snapshot.track;
-        if self.loading || playing.is_none() {
+        if self.is_opening() || playing.is_none() {
             return;
         }
         if let Some(next) = self.next.take_if(|next| Some(next.track) == playing) {

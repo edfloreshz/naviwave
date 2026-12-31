@@ -13,6 +13,7 @@ pub const QUEUE: &str = "queue";
 pub const PLACE: &str = "place";
 pub const SYNC: &str = "sync";
 pub const FAVORITES: &str = "favorites";
+pub const RATINGS: &str = "ratings";
 pub const PLAYLISTS: &str = "playlists";
 pub const UNSENT: &str = "unsent";
 pub const SMART_PLAYLISTS: &str = "smart-playlists";

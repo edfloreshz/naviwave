@@ -34,6 +34,7 @@ impl Key {
             SortBy::Year => Self::number(song.year.map(i64::from)),
             SortBy::Added => Self::text(song.added.chars().take(DAY).collect()),
             SortBy::Plays => Self::number(Some(song.plays)),
+            SortBy::Rating => Self::number(rated(song.rating)),
             SortBy::Albums | SortBy::Original => Self::default(),
         };
         let grouped = matches!(
@@ -58,6 +59,7 @@ impl Key {
             SortBy::Year => Self::number(album.year.map(i64::from)),
             SortBy::Added => Self::text(album.added.clone()),
             SortBy::Plays => Self::number(Some(album.plays)),
+            SortBy::Rating => Self::number(rated(album.rating)),
             SortBy::Time | SortBy::Albums | SortBy::Original => Self::default(),
         }
     }
@@ -85,6 +87,10 @@ impl Key {
             ..Self::default()
         }
     }
+}
+
+fn rated(rating: u8) -> Option<i64> {
+    (rating > 0).then_some(rating.into())
 }
 
 fn name(text: &str) -> String {

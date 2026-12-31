@@ -1,12 +1,13 @@
 mod filter;
 mod index;
+mod ratings;
 
 use std::{
     cmp::Reverse,
     collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use gpui_kit::*;
@@ -17,6 +18,7 @@ use crate::server::{
 };
 use crate::{features::artists::forget_saved, store};
 use index::Index;
+use ratings::Ratings;
 
 pub use filter::Filter;
 pub use index::{ArtistAlbums, ArtistSummary, GenreSummary, SearchResults, best_named, normalize};
@@ -42,6 +44,7 @@ struct Started {
 pub struct SavedCatalog {
     index: Index,
     plays: Plays,
+    ratings: Ratings,
 }
 
 impl SavedCatalog {
@@ -50,8 +53,14 @@ impl SavedCatalog {
         if contents.version < CONTENTS_VERSION {
             contents.modified = None;
         }
+        let mut index = Index::new(contents);
+        let ratings: Ratings = store::load(folder, store::RATINGS).unwrap_or_default();
+        for (id, rating) in ratings.all() {
+            index.rate(id, rating);
+        }
         Some(Self {
-            index: Index::new(contents),
+            index,
+            ratings,
             plays: store::load(folder, store::PLAYS).unwrap_or_default(),
         })
     }
@@ -66,6 +75,7 @@ pub struct Catalog {
     folder: Option<PathBuf>,
     index: Option<Index>,
     plays: Plays,
+    ratings: Ratings,
     error: Option<SharedString>,
     offline: bool,
     syncing: bool,
@@ -84,12 +94,16 @@ impl Catalog {
         saved: Option<SavedCatalog>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (index, plays) = saved.map(|saved| (saved.index, saved.plays)).unzip();
+        let (index, plays, ratings) = match saved {
+            Some(saved) => (Some(saved.index), saved.plays, saved.ratings),
+            None => Default::default(),
+        };
         let mut this = Self {
             backend,
             folder,
             index,
-            plays: plays.unwrap_or_default(),
+            plays,
+            ratings,
             error: None,
             offline: false,
             syncing: false,
@@ -97,6 +111,7 @@ impl Catalog {
             _counting: Task::ready(()),
         };
         this.sync(cx);
+        this.send_ratings(cx);
         this
     }
 
@@ -319,6 +334,7 @@ impl Catalog {
             let mut offline = false;
             loop {
                 if !synced || modified.is_some() {
+                    let started = Instant::now();
                     let result = match backend.contents(modified).await {
                         Ok(Some(contents)) => {
                             modified = contents.modified;
@@ -350,7 +366,12 @@ impl Catalog {
                         this.offline = offline;
                         this.error = None;
                         match result {
-                            Ok(Some(index)) => {
+                            Ok(Some(mut index)) => {
+                                this.ratings.forget_before(started);
+                                this.save_ratings();
+                                for (id, rating) in this.ratings.all() {
+                                    index.rate(id, rating);
+                                }
                                 this.index = Some(index);
                                 cx.emit(Synced);
                             }

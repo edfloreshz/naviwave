@@ -14,6 +14,7 @@ use crate::{
         sorting::{Order, SortBy},
     },
     server::{Playlist, Song},
+    ui::count,
 };
 
 const DATE_LENGTH: usize = 10;
@@ -37,6 +38,14 @@ pub enum Plays {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Stars {
+    #[default]
+    Any,
+    AtLeast(u8),
+    Unrated,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Pick {
     #[default]
     Newest,
@@ -52,6 +61,7 @@ pub enum Pick {
 pub struct Rules {
     pub added: Added,
     pub plays: Plays,
+    pub stars: Stars,
     pub genre: Option<String>,
     pub decade: Option<i32>,
     pub favorites: bool,
@@ -126,6 +136,35 @@ impl Plays {
     }
 }
 
+impl Stars {
+    pub const ALL: [Self; 7] = [
+        Self::Any,
+        Self::AtLeast(5),
+        Self::AtLeast(4),
+        Self::AtLeast(3),
+        Self::AtLeast(2),
+        Self::AtLeast(1),
+        Self::Unrated,
+    ];
+
+    pub fn name(self) -> String {
+        match self {
+            Self::Any => "Any rating".to_owned(),
+            Self::AtLeast(5) => "5 stars".to_owned(),
+            Self::AtLeast(stars) => format!("At least {}", count(stars.into(), "star")),
+            Self::Unrated => "Not rated".to_owned(),
+        }
+    }
+
+    fn matches(self, rating: u8) -> bool {
+        match self {
+            Self::Any => true,
+            Self::AtLeast(least) => rating >= least,
+            Self::Unrated => rating == 0,
+        }
+    }
+}
+
 impl Pick {
     pub const ALL: [Self; 6] = [
         Self::Newest,
@@ -189,6 +228,7 @@ impl Rules {
                 .as_deref()
                 .is_none_or(|since| added.is_some_and(|added| added >= since))
                 && self.plays.matches(song.plays)
+                && self.stars.matches(song.rating)
                 && genre
                     .as_ref()
                     .is_none_or(|genre| song.genres.iter().any(|it| normalize(it) == *genre))
@@ -213,10 +253,17 @@ impl Rules {
         };
         let added = (self.added != Added::Anytime)
             .then(|| format!("added {}", self.added.name().to_lowercase()));
+        let stars = match self.stars {
+            Stars::Any => None,
+            Stars::AtLeast(5) => Some("5 stars".to_owned()),
+            Stars::AtLeast(stars) => Some(format!("{stars}+ stars")),
+            Stars::Unrated => Some("not rated".to_owned()),
+        };
         let parts = [
             self.genre.clone(),
             self.decade.map(|decade| format!("{decade}s")),
             self.favorites.then(|| "favorites".to_owned()),
+            stars,
             plays,
             added,
         ];

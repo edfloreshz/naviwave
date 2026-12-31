@@ -164,6 +164,13 @@ impl Page {
         }
     }
 
+    pub fn rating(&self, cx: &App) -> Option<Div> {
+        match self {
+            Self::Album(page) => page.read(cx).rating(cx),
+            _ => None,
+        }
+    }
+
     pub fn details(&self, cx: &App) -> Option<SharedString> {
         match self {
             Self::Artists(page) => page.read(cx).details(),

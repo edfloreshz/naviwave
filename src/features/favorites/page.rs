@@ -29,7 +29,7 @@ use crate::{
 
 const OVERDRAW: Pixels = px(200.);
 const SORTS: &[SortOption] = &[
-    (SortBy::Original, "Date starred"),
+    (SortBy::Original, "Date favorited"),
     (SortBy::Title, "Name"),
     (SortBy::Artist, "Artist"),
     (SortBy::Year, "Year"),

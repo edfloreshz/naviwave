@@ -31,6 +31,7 @@ pub const SORTS: &[SortOption] = &[
     (SortBy::Year, "Year"),
     (SortBy::Added, "Date added"),
     (SortBy::Plays, "Play count"),
+    (SortBy::Rating, "Rating"),
 ];
 
 pub struct OpenAlbum(pub Album);

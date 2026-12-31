@@ -135,6 +135,7 @@ impl From<Item> for Album {
             year: album.production_year.filter(|year| *year > 0),
             added: date(album.date_created),
             plays: album.user_data.play_count,
+            rating: 0,
             played,
             genres: album.genres,
         }
@@ -196,6 +197,7 @@ impl From<Item> for Song {
             year: song.production_year.filter(|year| *year > 0),
             added: date(song.date_created),
             plays: song.user_data.play_count,
+            rating: 0,
             genres: song.genres,
         }
     }

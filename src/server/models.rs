@@ -112,6 +112,12 @@ pub enum Favorite {
     Song(Arc<Song>),
 }
 
+#[derive(Clone)]
+pub enum Rated {
+    Album(Album),
+    Song(Arc<Song>),
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Playlist {
     pub id: String,
@@ -129,6 +135,15 @@ pub enum PlaylistChange {
     Remove(Vec<usize>),
     Move { from: Vec<usize>, to: usize },
     Delete,
+}
+
+impl Rated {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Album(album) => &album.id,
+            Self::Song(song) => &song.id,
+        }
+    }
 }
 
 impl PlaylistChange {
@@ -279,6 +294,8 @@ pub struct Album {
     #[serde(default)]
     pub plays: i64,
     #[serde(default)]
+    pub rating: u8,
+    #[serde(default)]
     pub played: Option<i64>,
     pub cover: Option<String>,
     #[serde(default)]
@@ -309,6 +326,8 @@ pub struct Song {
     pub added: String,
     #[serde(default)]
     pub plays: i64,
+    #[serde(default)]
+    pub rating: u8,
     #[serde(default)]
     pub genres: Vec<String>,
 }
@@ -439,6 +458,7 @@ impl From<AlbumId3> for Album {
             added: date(album.created),
             genres: genres(album.genres, album.genre),
             plays: album.play_count.unwrap_or_default(),
+            rating: stars(album.user_rating),
             played: album.played.as_deref().and_then(milliseconds),
             id: album.id,
             name: album.name,
@@ -447,6 +467,10 @@ impl From<AlbumId3> for Album {
             cover: album.cover_art,
         }
     }
+}
+
+fn stars(rating: Option<i32>) -> u8 {
+    rating.unwrap_or_default().clamp(0, 5) as u8
 }
 
 fn loudness(gain: ReplayGain) -> Loudness {
@@ -496,6 +520,7 @@ impl From<Child> for Song {
             added: date(song.created),
             genres: genres(song.genres, song.genre),
             plays: song.play_count.unwrap_or_default(),
+            rating: stars(song.user_rating),
         }
     }
 }

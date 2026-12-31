@@ -11,17 +11,24 @@ use gpui_kit::{
 };
 
 use super::{Playback, UNAVAILABLE};
-use crate::features::{favorites::star_button, playlists::add_button};
+use crate::features::{favorites::star_button, playlists::add_button, rating::rating_stars};
 use crate::{
-    server::{Favorite, Song},
+    server::{Favorite, Rated, Song},
     ui::{MARGIN, SMALL_COVER, clock},
 };
 
 const STAR_WIDTH: Pixels = px(24.);
+const RATING_STAR: Pixels = px(12.);
+const RATING_WIDTH: Pixels = px(70.);
 const ADD_WIDTH: Pixels = px(52.);
 const TIME_WIDTH: Pixels = px(48.);
 
-pub fn song_heading(title: impl IntoElement, detail: Div, time: impl IntoElement) -> Div {
+pub fn song_heading(
+    title: impl IntoElement,
+    detail: Div,
+    rating: Option<impl IntoElement>,
+    time: impl IntoElement,
+) -> Div {
     div()
         .flex()
         .flex_none()
@@ -33,6 +40,7 @@ pub fn song_heading(title: impl IntoElement, detail: Div, time: impl IntoElement
         .child(div().flex_none().w(SMALL_COVER))
         .child(div().flex().flex_1().min_w_0().child(title))
         .child(detail.flex_1())
+        .children(rating.map(|rating| div().flex().flex_none().w(RATING_WIDTH).child(rating)))
         .child(div().flex_none().w(STAR_WIDTH))
         .child(div().flex_none().w(ADD_WIDTH))
         .child(
@@ -64,6 +72,10 @@ pub fn song_row(
     let favorites = playback.read(cx).favorites().clone();
     let favorite = Favorite::Song(song.clone());
     let starred = favorites.read(cx).contains(&favorite);
+    let catalog = playback.read(cx).catalog().clone();
+    let rated = Rated::Song(song.clone());
+    let unrated = catalog.read(cx).rating(&rated) == 0;
+    let rating = rating_stars(rated, RATING_STAR, &catalog, cx);
     let add = add_button(
         Button::new("add-to-playlist").ghost().small(),
         Anchor::TopRight,
@@ -111,6 +123,13 @@ pub fn song_row(
         .when_some(detail, |row, detail| {
             row.child(detail.flex_1().text_color(muted))
         })
+        .children(rating.map(|rating| {
+            rating.w(RATING_WIDTH).when(unrated, |rating| {
+                rating
+                    .opacity(0.)
+                    .group_hover(group.clone(), |rating| rating.opacity(1.))
+            })
+        }))
         .child(
             div()
                 .flex_none()

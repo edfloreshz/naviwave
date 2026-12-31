@@ -34,6 +34,7 @@ const SORTS: &[SortOption] = &[
     (SortBy::Year, "Year"),
     (SortBy::Added, "Date added"),
     (SortBy::Plays, "Play count"),
+    (SortBy::Rating, "Rating"),
     (SortBy::Time, "Length"),
 ];
 const EXTRA_WIDTH: Pixels = px(92.);
@@ -215,6 +216,10 @@ impl SongsPage {
         song_heading(
             self.column(SortBy::Title, cx),
             detail,
+            self.catalog
+                .read(cx)
+                .rates()
+                .then(|| self.column(SortBy::Rating, cx)),
             self.column(SortBy::Time, cx),
         )
         .text_xs()

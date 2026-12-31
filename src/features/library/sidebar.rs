@@ -283,7 +283,7 @@ fn icon(section: Section) -> IconName {
         Section::Artists => IconName::MicVocal,
         Section::Songs => IconName::Music,
         Section::Genres => IconName::Guitar,
-        Section::Favorites => IconName::Star,
+        Section::Favorites => IconName::Heart,
         Section::Downloads => IconName::Download,
         Section::Albums(AlbumOrder::Name) => IconName::DiscAlbum,
         Section::Albums(AlbumOrder::Added) => IconName::CalendarPlus,

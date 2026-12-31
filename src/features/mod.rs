@@ -11,6 +11,7 @@ pub mod library;
 pub mod menus;
 pub mod playback;
 pub mod playlists;
+pub mod rating;
 pub mod search;
 pub mod selection;
 pub mod servers;

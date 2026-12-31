@@ -335,6 +335,10 @@ impl Jellyfin {
         })
     }
 
+    pub fn set_rating(&self, _: &str, _: u8) -> Pending<()> {
+        spawn(async { Ok(()) })
+    }
+
     pub fn set_starred(&self, item: &Favorite, starred: bool) -> Pending<()> {
         let server = self.clone();
         let id = match item {

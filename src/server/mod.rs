@@ -33,14 +33,14 @@ use subsonic::Subsonic;
 pub use discover::{Server, find_server, host_of};
 pub use models::{
     Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, Contents, Favorite, Lyrics,
-    PlayQueue, Playlist, PlaylistChange, Song, SongFile, Starred, relocate,
+    PlayQueue, Playlist, PlaylistChange, Rated, Song, SongFile, Starred, relocate,
 };
 pub use problem::Problem;
 pub use quality::Quality;
 pub use release::{latest_version, numbers};
 
 pub const ALBUM_PAGE: usize = 200;
-pub const CONTENTS_VERSION: u32 = 4;
+pub const CONTENTS_VERSION: u32 = 5;
 pub const COVER_SIZE: i32 = 400;
 pub const LARGE_COVER_SIZE: i32 = 1400;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -100,6 +100,7 @@ forward! {
     now_playing(song: &str) -> ();
     report_play(song: &str, time: i64) -> ();
     starred() -> Starred;
+    set_rating(id: &str, rating: u8) -> ();
     set_starred(item: &Favorite, starred: bool) -> ();
     download(song: &Song, quality: Quality, file: &Path, percent: Arc<AtomicU32>) -> u64;
     open(track: u64, song: &Song, quality: Quality) -> Source;
@@ -120,6 +121,10 @@ impl Backend {
     }
 
     pub fn syncs_queue(&self) -> bool {
+        matches!(self, Self::Subsonic(_))
+    }
+
+    pub fn rates(&self) -> bool {
         matches!(self, Self::Subsonic(_))
     }
 

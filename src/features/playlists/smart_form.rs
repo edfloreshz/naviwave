@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use super::{
     Playlists,
-    smart::{Added, Pick, Plays, Rules, SmartPlaylist, decade_of},
+    smart::{Added, Pick, Plays, Rules, SmartPlaylist, Stars, decade_of},
 };
 use crate::{
     features::catalog::Filter,
@@ -223,6 +223,17 @@ impl Render for SmartForm {
             |rules, plays| rules.plays = plays,
             cx,
         );
+        let rates = self.playlists.read(cx).catalog().read(cx).rates();
+        let stars = rates.then(|| {
+            self.choice(
+                "Rated",
+                &rules.stars,
+                &Stars::ALL,
+                |stars| stars.name().into(),
+                |rules, stars| rules.stars = stars,
+                cx,
+            )
+        });
         let genre = self.choice(
             "Genre",
             &rules.genre,
@@ -274,6 +285,7 @@ impl Render for SmartForm {
             .child(Input::new(&self.name).aria_label("Name"))
             .child(added)
             .child(plays)
+            .children(stars)
             .child(genre)
             .child(decade)
             .child(row("Only favorites", favorites))

@@ -166,4 +166,5 @@ fn caption(page: &Page, cx: &mut App) -> Div {
         .children(credits)
         .children(separator)
         .children(details)
+        .children(page.rating(cx).map(|rating| rating.pl_3()))
 }

@@ -24,11 +24,14 @@ use crate::{
         menus::song_menu,
         playback::{Playback, song_row},
         playlists::add_button,
+        rating::rating_stars,
         selection::{Selection, SongList},
     },
-    server::{Album, Backend, Favorite, Song},
+    server::{Album, Backend, Favorite, Rated, Song},
     ui::{clock, count, message},
 };
+
+const RATING_STAR: Pixels = px(14.);
 
 pub struct AlbumPage {
     backend: Backend,
@@ -133,6 +136,11 @@ impl AlbumPage {
             RADIUS,
             cx,
         )
+    }
+
+    pub fn rating(&self, cx: &App) -> Option<Div> {
+        let catalog = self.playback.read(cx).catalog();
+        rating_stars(Rated::Album(self.album.clone()), RATING_STAR, catalog, cx)
     }
 
     pub fn credits(&self, cx: &mut Context<Self>) -> Div {

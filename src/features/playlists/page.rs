@@ -37,6 +37,7 @@ const SORTS: &[SortOption] = &[
     (SortBy::Year, "Year"),
     (SortBy::Added, "Date added"),
     (SortBy::Plays, "Play count"),
+    (SortBy::Rating, "Rating"),
     (SortBy::Time, "Length"),
 ];
 

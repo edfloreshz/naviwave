@@ -14,10 +14,11 @@ use super::{
     downloads::{Target, download_item},
     playback::{GoToAlbum, Playback},
     playlists::{add_items, confirm_delete, edit_smart, rename},
+    rating::rate_submenu,
     selection::SongList,
     song_info,
 };
-use crate::server::{Album, Artist, Favorite, Song};
+use crate::server::{Album, Artist, Favorite, Rated, Song};
 
 pub type Removal = (&'static str, Rc<dyn Fn(&mut App)>);
 
@@ -32,6 +33,7 @@ pub fn song_menu<L: SongList>(
             list.select_for_menu(row, cx);
             list.target_songs(row, cx)
         });
+        let rated = songs.iter().cloned().map(Rated::Song).collect();
         let stars = songs.iter().cloned().map(Favorite::Song).collect();
         let single = match songs.as_slice() {
             [song] => Some(song.clone()),
@@ -58,6 +60,8 @@ pub fn song_menu<L: SongList>(
             None => menu,
         };
         let menu = star_item(menu, stars, &playback, cx);
+        let catalog = playback.read(cx).catalog().clone();
+        let menu = rate_submenu(menu, rated, &catalog, window, cx);
         let menu = match single {
             Some(song) => {
                 let playback = playback.clone();
@@ -94,7 +98,15 @@ pub fn album_menu(
         let menu = download_songs(menu, &songs, &playback, cx);
         let menu = add_submenu(menu, songs, &playback, window, cx).separator();
         let menu = artist_items(menu, &album.artists, &playback).separator();
-        star_item(menu, vec![Favorite::Album(album.clone())], &playback, cx)
+        let menu = star_item(menu, vec![Favorite::Album(album.clone())], &playback, cx);
+        let catalog = playback.read(cx).catalog().clone();
+        rate_submenu(
+            menu,
+            vec![Rated::Album(album.clone())],
+            &catalog,
+            window,
+            cx,
+        )
     }
 }
 
@@ -248,9 +260,9 @@ fn star_item(
     let favorites = playback.read(cx).favorites().clone();
     let starred = items.iter().all(|item| favorites.read(cx).contains(item));
     let (icon, label) = if starred {
-        (IconName::StarOff, "Remove from favorites")
+        (IconName::HeartOff, "Remove from favorites")
     } else {
-        (IconName::Star, "Add to favorites")
+        (IconName::Heart, "Add to favorites")
     };
     menu.item(
         PopupMenuItem::new(label)

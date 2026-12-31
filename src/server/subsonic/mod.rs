@@ -295,6 +295,15 @@ impl Subsonic {
         })
     }
 
+    pub fn set_rating(&self, id: &str, rating: u8) -> Pending<()> {
+        let client = self.client.clone();
+        let id = id.to_owned();
+        spawn(async move {
+            let change = async { skip_refusal(client.set_rating(&id, rating.into()).await) };
+            request(change).await
+        })
+    }
+
     pub fn set_starred(&self, item: &Favorite, starred: bool) -> Pending<()> {
         let client = self.client.clone();
         let item = item.clone();

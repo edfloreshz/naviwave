@@ -20,6 +20,7 @@ pub enum SortBy {
     Year,
     Added,
     Plays,
+    Rating,
     Albums,
     Original,
 }
@@ -77,6 +78,7 @@ impl SortBy {
             Self::Year => "Year",
             Self::Added => "Added",
             Self::Plays => "Plays",
+            Self::Rating => "Rating",
             Self::Albums => "Albums",
             Self::Original => "Original",
         }
@@ -87,7 +89,10 @@ impl Order {
     pub fn by(by: SortBy) -> Self {
         Self {
             by,
-            descending: matches!(by, SortBy::Added | SortBy::Plays | SortBy::Albums),
+            descending: matches!(
+                by,
+                SortBy::Added | SortBy::Plays | SortBy::Rating | SortBy::Albums
+            ),
         }
     }
 

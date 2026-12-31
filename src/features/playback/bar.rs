@@ -18,8 +18,9 @@ use crate::{
         covers::{RADIUS, tile},
         favorites::star_button,
         playlists::add_button,
+        rating::rating_stars,
     },
-    server::Favorite,
+    server::{Favorite, Rated},
     ui::clock,
 };
 
@@ -28,6 +29,8 @@ pub const ARTWORK_MAX: Pixels = px(200.);
 const BAR_PADDING: Pixels = px(12.);
 const PROGRESS_MAX: Pixels = px(720.);
 const INFO_WIDTH: Pixels = px(212.);
+const RATING_STAR: Pixels = px(10.);
+const RATING_STAR_LARGE: Pixels = px(16.);
 const HOUR: Duration = Duration::from_secs(3600);
 
 impl Playback {
@@ -97,9 +100,24 @@ impl Playback {
                 });
             (title, artist)
         });
-        let actions = song
-            .is_some()
-            .then(|| div().flex().gap_3().children(star).children(add));
+        let rating = song.clone().and_then(|song| {
+            let size = if expanded {
+                RATING_STAR_LARGE
+            } else {
+                RATING_STAR
+            };
+            rating_stars(Rated::Song(song), size, &self.catalog, cx)
+        });
+        let actions = song.is_some().then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .child(div().flex().gap_3().children(star).children(add))
+                .children(rating)
+        });
         let transport = div()
             .flex()
             .items_center()

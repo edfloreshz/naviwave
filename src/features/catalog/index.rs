@@ -103,6 +103,17 @@ impl Index {
         self.contents.songs.get(*self.places.get(id)?)
     }
 
+    pub fn rate(&mut self, id: &str, rating: u8) {
+        if let Some(place) = self.places.get(id) {
+            Arc::make_mut(&mut self.contents.songs[*place]).rating = rating;
+            return;
+        }
+        let mut albums = self.contents.albums.iter_mut();
+        if let Some(album) = albums.find(|album| album.id == id) {
+            album.rating = rating;
+        }
+    }
+
     pub fn album_plays(&self) -> HashMap<String, i64> {
         let albums = self.contents.albums.iter();
         albums

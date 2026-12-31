@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use super::{
-    Appearance, Layout, Settings, SettingsEvent, SettingsView,
+    Appearance, Layout, Limit, Settings, SettingsEvent, SettingsView,
     style::{button, group, palette, row},
     window::Pane,
 };
@@ -35,12 +35,14 @@ pub enum Setting {
     Music,
     DownloadQuality,
     Downloads,
+    DownloadLimit,
     Covers,
+    CoverLimit,
     Version,
 }
 
 impl Setting {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Servers,
         Self::StartPage,
         Self::Appearance,
@@ -51,7 +53,9 @@ impl Setting {
         Self::Music,
         Self::DownloadQuality,
         Self::Downloads,
+        Self::DownloadLimit,
         Self::Covers,
+        Self::CoverLimit,
         Self::Version,
     ];
 
@@ -60,7 +64,12 @@ impl Setting {
             Self::Servers | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout => Pane::Appearance,
             Self::StreamingQuality | Self::Levelling | Self::ReportPlays => Pane::Playback,
-            Self::Music | Self::DownloadQuality | Self::Downloads | Self::Covers => Pane::Library,
+            Self::Music
+            | Self::DownloadQuality
+            | Self::Downloads
+            | Self::DownloadLimit
+            | Self::Covers
+            | Self::CoverLimit => Pane::Library,
             Self::Version => Pane::About,
         }
     }
@@ -88,6 +97,10 @@ impl Setting {
             Self::Music => "music library refresh sync update songs albums",
             Self::Downloads => {
                 "downloads downloaded music offline storage disk space remove delete"
+            }
+            Self::DownloadLimit => "download limit cap maximum size storage disk space",
+            Self::CoverLimit => {
+                "saved cover limit cap maximum size cache artwork storage disk space"
             }
             Self::Covers => "saved covers clear cache artwork images storage disk space",
             Self::Version => "about naviwave version independent navidrome",
@@ -188,6 +201,30 @@ impl SettingsView {
             Setting::Music => self.music(cx),
             Setting::Downloads => self.downloads(cx),
             Setting::Covers => self.saved_covers(cx),
+            Setting::DownloadLimit => {
+                let limit = self.choice(
+                    "download-limit",
+                    self.settings.download_limit,
+                    &Limit::DOWNLOADS,
+                    Limit::name,
+                    |settings, limit| settings.download_limit = limit,
+                    cx,
+                );
+                let detail = "Downloads stop when it's full. Nothing is removed.";
+                row("Download limit", detail, limit, cx)
+            }
+            Setting::CoverLimit => {
+                let limit = self.choice(
+                    "cover-limit",
+                    self.settings.cover_limit,
+                    &Limit::COVERS,
+                    Limit::name,
+                    |settings, limit| settings.cover_limit = limit,
+                    cx,
+                );
+                let detail = "The oldest covers are removed to make room.";
+                row("Saved cover limit", detail, limit, cx)
+            }
             Setting::Version => {
                 let version = div()
                     .text_color(palette(cx).muted)

@@ -3,6 +3,7 @@ mod index;
 
 use std::{
     cmp::Reverse,
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -58,6 +59,7 @@ impl SavedCatalog {
 
 pub struct Rejected(pub SharedString);
 pub struct PlaysChanged;
+pub struct Synced;
 
 pub struct Catalog {
     subsonic: Subsonic,
@@ -73,6 +75,7 @@ pub struct Catalog {
 
 impl EventEmitter<Rejected> for Catalog {}
 impl EventEmitter<PlaysChanged> for Catalog {}
+impl EventEmitter<Synced> for Catalog {}
 
 impl Catalog {
     pub fn new(
@@ -112,6 +115,20 @@ impl Catalog {
     pub fn counts(&self) -> Option<(usize, usize)> {
         let contents = self.index.as_ref()?.contents();
         Some((contents.songs.len(), contents.albums.len()))
+    }
+
+    pub fn cover_ids(&self) -> Vec<String> {
+        let Some(contents) = self.index.as_ref().map(Index::contents) else {
+            return Vec::new();
+        };
+        let albums = contents
+            .albums
+            .iter()
+            .filter_map(|album| album.cover.as_ref());
+        let songs = contents.songs.iter().filter_map(|song| song.cover.as_ref());
+        let mut seen = HashSet::new();
+        let ids = albums.chain(songs).filter(|id| seen.insert(*id));
+        ids.cloned().collect()
     }
 
     pub fn error(&self) -> Option<SharedString> {
@@ -311,7 +328,10 @@ impl Catalog {
                         this.offline = offline;
                         this.error = None;
                         match result {
-                            Ok(Some(index)) => this.index = Some(index),
+                            Ok(Some(index)) => {
+                                this.index = Some(index);
+                                cx.emit(Synced);
+                            }
                             Ok(None) => this.count_plays(cx),
                             Err(error) => this.error = Some(error.to_string().into()),
                         }

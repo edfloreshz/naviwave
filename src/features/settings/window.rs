@@ -283,7 +283,16 @@ impl SettingsView {
     }
 
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        let cover_limit = self.settings.cover_limit;
         change(&mut self.settings);
+        if self.settings.cover_limit != cover_limit {
+            let limit = self.settings.cover_limit.bytes();
+            self.covers_size = None;
+            let size = self
+                .covers
+                .update(cx, |covers, cx| covers.set_limit(limit, cx));
+            self.show_size(size, cx);
+        }
         cx.emit(SettingsEvent::Changed(self.settings));
         cx.notify();
     }

@@ -691,6 +691,7 @@ impl Playback {
         self.plays
             .update(cx, |plays, _| plays.set_enabled(settings.report_plays));
         self.downloads.update(cx, |downloads, cx| {
+            downloads.set_limit(settings.download_limit.bytes(), cx);
             downloads.set_quality(settings.download_quality, cx);
         });
     }

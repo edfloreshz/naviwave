@@ -69,6 +69,7 @@ pub struct Downloads {
     playlists: Entity<Playlists>,
     folder: Option<PathBuf>,
     quality: Option<Quality>,
+    limit: Option<u64>,
     kept: Kept,
     wanted: HashSet<String>,
     saved: HashMap<String, u64>,
@@ -120,6 +121,7 @@ impl Downloads {
             playlists,
             folder,
             quality: None,
+            limit: None,
             kept,
             wanted,
             saved,
@@ -140,6 +142,33 @@ impl Downloads {
     pub fn set_quality(&mut self, quality: Quality, cx: &mut Context<Self>) {
         if self.quality.replace(quality).is_none() {
             self.start(cx);
+        }
+    }
+
+    pub fn set_limit(&mut self, limit: Option<u64>, cx: &mut Context<Self>) {
+        if self.limit != limit {
+            self.limit = limit;
+            self.start(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.limit.is_some_and(|limit| self.totals().1 >= limit)
+    }
+
+    fn next(&self) -> Option<&Arc<Song>> {
+        self.kept.all().find(|song| {
+            !self.has(&song.id)
+                && !self.failed.contains(&song.id)
+                && !self.running.contains_key(&song.id)
+        })
+    }
+
+    fn report_full(&self, cx: &mut Context<Self>) {
+        if self.is_full() && self.next().is_some() {
+            let text = "The download limit is reached. Raise it in Settings or remove downloads.";
+            cx.emit(DownloadFailed(text.into()));
         }
     }
 
@@ -210,7 +239,10 @@ impl Downloads {
         let running = |song: &Arc<Song>| !self.has(&song.id) && !self.failed.contains(&song.id);
         if done == songs.len() {
             Progress::Saved
-        } else if !self.stopped && songs.iter().any(running) {
+        } else if !self.stopped
+            && songs.iter().any(running)
+            && (!self.is_full() || songs.iter().any(|song| self.running.contains_key(&song.id)))
+        {
             Progress::Running {
                 done,
                 total: songs.len(),
@@ -270,6 +302,7 @@ impl Downloads {
         }
         self.stopped = false;
         self.changed(cx);
+        self.report_full(cx);
     }
 
     pub fn remove(&mut self, target: &Target, cx: &mut Context<Self>) {
@@ -378,13 +411,12 @@ impl Downloads {
             return;
         };
         self.fetch_lyrics(cx);
-        while !self.stopped && self.waiting.is_none() && self.running.len() < AT_ONCE {
-            let next = self.kept.all().find(|song| {
-                !self.has(&song.id)
-                    && !self.failed.contains(&song.id)
-                    && !self.running.contains_key(&song.id)
-            });
-            let Some(song) = next.cloned() else {
+        while !self.stopped
+            && !self.is_full()
+            && self.waiting.is_none()
+            && self.running.len() < AT_ONCE
+        {
+            let Some(song) = self.next().cloned() else {
                 return;
             };
             self.attempts += 1;
@@ -515,6 +547,9 @@ impl Downloads {
             }
         }
         self.start(cx);
+        if self.running.is_empty() {
+            self.report_full(cx);
+        }
         cx.notify();
     }
 

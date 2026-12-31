@@ -16,7 +16,7 @@ use gpui_kit::{
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
     artists::{ArtistsPage, OpenArtist},
-    catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog},
+    catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog, Synced},
     covers::Covers,
     downloads::covers_in,
     favourites::{Favourites, FavouritesPage},
@@ -73,7 +73,7 @@ pub struct Library {
     tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 10],
+    _subscriptions: [Subscription; 11],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -91,7 +91,8 @@ impl Library {
         let folder = account.cache_folder();
         let catalog = cx.new(|cx| Catalog::new(subsonic.clone(), folder.clone(), saved, cx));
         let kept = account.downloads_folder().map(|folder| covers_in(&folder));
-        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, kept, cx));
+        let limit = config.settings.cover_limit.bytes();
+        let covers = cx.new(|cx| Covers::new(subsonic.clone(), folder, kept, limit, cx));
         let playback = cx.new(|cx| {
             Playback::new(
                 catalog.clone(),
@@ -136,6 +137,7 @@ impl Library {
                 this.covers.update(cx, |covers, cx| covers.clear(cx));
                 cx.emit(LibraryEvent::Rejected(error.clone()));
             }),
+            cx.subscribe(&catalog, |this, _, _: &Synced, cx| this.prefetch_covers(cx)),
             cx.subscribe(&playback, |this, _, _: &PlaysReported, cx| {
                 this.catalog.update(cx, |catalog, cx| {
                     catalog.count_plays(cx);
@@ -202,10 +204,17 @@ impl Library {
             menu: None,
             _subscriptions: subscriptions,
         };
+        this.prefetch_covers(cx);
         if this.section != Some(settings.start_page) {
             this.show(settings.start_page, window, cx);
         }
         this
+    }
+
+    fn prefetch_covers(&mut self, cx: &mut Context<Self>) {
+        let ids = self.catalog.read(cx).cover_ids();
+        self.covers
+            .update(cx, |covers, cx| covers.prefetch(ids, cx));
     }
 
     pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -409,7 +418,11 @@ impl Library {
         }
         cx.subscribe(&view, |this, _, event, cx| match event {
             SettingsEvent::Changed(settings) => {
+                let resized = this.settings.cover_limit != settings.cover_limit;
                 this.settings = *settings;
+                if resized {
+                    this.prefetch_covers(cx);
+                }
                 this.playback.update(cx, |playback, cx| {
                     playback.configure(settings, cx);
                 });

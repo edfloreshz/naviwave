@@ -20,7 +20,7 @@ pub const RADIUS: Pixels = px(6.);
 
 const LIMIT: usize = 160;
 const RETRY_AFTER: Duration = Duration::from_secs(15);
-const DISK_LIMIT: u64 = 500 * 1024 * 1024;
+const YIELD_FOR: Duration = Duration::from_millis(200);
 
 enum State {
     Loading,
@@ -37,8 +37,10 @@ pub struct Covers {
     subsonic: Subsonic,
     folder: Option<PathBuf>,
     kept: Option<PathBuf>,
+    limit: Option<u64>,
     covers: HashMap<String, Cover>,
     clock: u64,
+    prefetch: Task<()>,
 }
 
 impl Covers {
@@ -46,19 +48,97 @@ impl Covers {
         subsonic: Subsonic,
         folder: Option<PathBuf>,
         kept: Option<PathBuf>,
+        limit: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Self {
         let folder = folder.map(|folder| folder.join("covers"));
         if let Some(folder) = folder.clone() {
-            cx.background_spawn(async move { prune(&folder) }).detach();
+            cx.background_spawn(async move { prune(&folder, limit) })
+                .detach();
         }
         Self {
             subsonic,
             folder,
             kept,
+            limit,
             covers: HashMap::new(),
             clock: 0,
+            prefetch: Task::ready(()),
         }
+    }
+
+    pub fn set_limit(&mut self, limit: Option<u64>, cx: &mut Context<Self>) -> Task<u64> {
+        self.prefetch = Task::ready(());
+        self.limit = limit;
+        let folder = self.folder.clone();
+        cx.background_spawn(async move {
+            folder.map_or(0, |folder| {
+                prune(&folder, limit).ok();
+                size_of(&folder)
+            })
+        })
+    }
+
+    pub fn prefetch(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone() else {
+            return;
+        };
+        let kept = self.kept.clone();
+        let limit = self.limit;
+        let subsonic = self.subsonic.clone();
+        self.prefetch = cx.spawn(async move |this, cx| {
+            let (missing, mut size) = cx
+                .background_spawn({
+                    let folder = folder.clone();
+                    async move {
+                        let mut missing = ids;
+                        missing.retain(|id| {
+                            let mut folders = [&folder].into_iter().chain(&kept);
+                            !folders.any(|folder| file_for(folder, id).exists())
+                        });
+                        (missing, size_of(&folder))
+                    }
+                })
+                .await;
+            for id in missing {
+                loop {
+                    if limit.is_some_and(|limit| size >= limit) {
+                        return;
+                    }
+                    let Ok(busy) = this.read_with(cx, |this, _| this.is_loading()) else {
+                        return;
+                    };
+                    if busy {
+                        cx.background_executor().timer(YIELD_FOR).await;
+                        continue;
+                    }
+                    let file = file_for(&folder, &id);
+                    if file.exists() {
+                        break;
+                    }
+                    let bytes = subsonic.cover(&id, COVER_SIZE);
+                    let saved = cx.background_spawn(async move {
+                        let bytes = bytes.await?;
+                        save(&file, &bytes)?;
+                        anyhow::Ok(bytes.len() as u64)
+                    });
+                    match saved.await {
+                        Ok(length) => size += length,
+                        Err(error) if Problem::is_unreachable(&error) => {
+                            cx.background_executor().timer(RETRY_AFTER).await;
+                            continue;
+                        }
+                        Err(_) => {}
+                    }
+                    break;
+                }
+            }
+        });
+    }
+
+    fn is_loading(&self) -> bool {
+        let mut covers = self.covers.values();
+        covers.any(|cover| matches!(cover.state, State::Loading))
     }
 
     pub fn file(&mut self, id: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
@@ -163,6 +243,7 @@ impl Covers {
     }
 
     pub fn clear(&mut self, cx: &mut App) {
+        self.prefetch = Task::ready(());
         for cover in self.covers.drain().map(|(_, cover)| cover) {
             if let State::Ready(image, _) = cover.state {
                 cx.drop_image(image, None);
@@ -226,7 +307,10 @@ fn size_of(folder: &Path) -> u64 {
         .sum()
 }
 
-fn prune(folder: &Path) -> io::Result<()> {
+fn prune(folder: &Path, limit: Option<u64>) -> io::Result<()> {
+    let Some(limit) = limit else {
+        return Ok(());
+    };
     let mut files = Vec::new();
     for file in fs::read_dir(folder)? {
         let file = file?;
@@ -236,7 +320,7 @@ fn prune(folder: &Path) -> io::Result<()> {
     files.sort();
     let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
     for (_, size, path) in files {
-        if total <= DISK_LIMIT {
+        if total <= limit {
             break;
         }
         fs::remove_file(path)?;

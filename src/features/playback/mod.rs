@@ -299,7 +299,7 @@ impl Playback {
 
     pub fn side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         Some(match self.panel? {
-            Panel::Queue => self.queue_panel(cx),
+            Panel::Queue => self.queue_panel(window, cx),
             Panel::Lyrics => self.lyrics_panel(window, cx),
         })
     }

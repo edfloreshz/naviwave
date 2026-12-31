@@ -9,7 +9,7 @@ use gpui_kit::{
 use super::{PANEL_WIDTH, Panel, Playback};
 use crate::{
     subsonic::Lyrics,
-    titlebar::{HEADER_HEIGHT, window_handle},
+    titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
 };
 
 const LEAD: Duration = Duration::from_millis(200);
@@ -125,10 +125,15 @@ impl Playback {
                     .flex()
                     .flex_none()
                     .items_center()
+                    .justify_between()
                     .px_4()
                     .h(HEADER_HEIGHT)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Lyrics"),
+                    .child("Lyrics")
+                    .children(
+                        window_controls(Side::Right, window, cx)
+                            .map(|controls| controls.mr_neg_2()),
+                    ),
             ))
             .child(content)
     }

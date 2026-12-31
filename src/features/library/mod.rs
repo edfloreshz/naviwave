@@ -8,6 +8,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _,
         input::{InputEvent, InputState},
+        window_paddings,
     },
     *,
 };
@@ -549,7 +550,8 @@ impl Library {
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_menu(cx);
-        let mut width = window.viewport_size().width - SIDEBAR_WIDTH;
+        let frame = window_paddings(window);
+        let mut width = window.viewport_size().width - frame.left - frame.right - SIDEBAR_WIDTH;
         if self.playback.read(cx).shows_panel() {
             width -= PANEL_WIDTH;
         }
@@ -584,7 +586,7 @@ impl Render for Library {
                             .relative()
                             .bg(background)
                             .children(glow)
-                            .child(self.header(width, cx))
+                            .child(self.header(width, window, cx))
                             .children(self.banner(cx))
                             .child(div().flex_1().min_h_0().child(page)),
                     )

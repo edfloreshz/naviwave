@@ -29,6 +29,7 @@ fn main() {
                 window_min_size: Some(size(px(960.), px(520.))),
                 titlebar: Some(titlebar::options()),
                 app_owns_titlebar_drag: titlebar::REPLACES_TITLEBAR,
+                window_decorations: titlebar::DECORATIONS,
                 window_background: glass::background(),
                 ..Default::default()
             };

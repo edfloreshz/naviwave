@@ -21,7 +21,7 @@ use crate::{
     },
     glass,
     subsonic::AlbumOrder,
-    titlebar::{HEADER_HEIGHT, window_handle},
+    titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
 };
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
@@ -128,7 +128,16 @@ impl Library {
                     .items_center()
                     .h(HEADER_HEIGHT)
                     .child(settings),
-            );
+            )
+            .children(window_controls(Side::Left, window, cx).map(|controls| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(CONTROLS_INSET)
+                    .flex()
+                    .h(HEADER_HEIGHT)
+                    .child(controls)
+            }));
         let sidebar = Sidebar::new("sidebar")
             .collapsible(SidebarCollapsible::None)
             .w(SIDEBAR_WIDTH)

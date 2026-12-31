@@ -23,7 +23,7 @@ use crate::{
         selection::{Picked, Selection, SongList},
     },
     subsonic::Song,
-    titlebar::{HEADER_HEIGHT, window_handle},
+    titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
     ui::{SMALL_COVER, clock},
 };
 
@@ -40,7 +40,7 @@ impl Dragged for DraggedEntry {
 }
 
 impl Playback {
-    pub fn queue_panel(&mut self, cx: &mut Context<Self>) -> Div {
+    pub fn queue_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let count = self.queue.entries().len();
         div()
             .track_focus(&self.queue_focus)
@@ -62,15 +62,25 @@ impl Playback {
                     .h(HEADER_HEIGHT)
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Queue"))
                     .child(
-                        Button::new("clear-queue")
-                            .label("Clear")
-                            .ghost()
-                            .small()
-                            .tooltip("Remove everything after the current song")
-                            .disabled(!self.queue.has_upcoming())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.edit_queue(cx, |queue| queue.clear_upcoming());
-                            })),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("clear-queue")
+                                    .label("Clear")
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Remove everything after the current song")
+                                    .disabled(!self.queue.has_upcoming())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.edit_queue(cx, |queue| queue.clear_upcoming());
+                                    })),
+                            )
+                            .children(
+                                window_controls(Side::Right, window, cx)
+                                    .map(|controls| controls.mr_neg_2()),
+                            ),
                     ),
             ))
             .child(if count == 0 {

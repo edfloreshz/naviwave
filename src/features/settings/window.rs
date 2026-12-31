@@ -23,7 +23,10 @@ use crate::{
     },
     glass,
     menu::{self, Search},
-    titlebar::{self, HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
+    titlebar::{
+        self, CONTROLS_INSET, HEADER_HEIGHT, REPLACES_TITLEBAR, Side, window_controls,
+        window_handle,
+    },
 };
 
 const SIZE: Size<Pixels> = size(px(700.), px(500.));
@@ -121,6 +124,7 @@ impl SettingsWindow {
             window_bounds: Some(WindowBounds::centered(None, SIZE, cx)),
             titlebar: Some(titlebar::options()),
             app_owns_titlebar_drag: REPLACES_TITLEBAR,
+            window_decorations: titlebar::DECORATIONS,
             is_resizable: false,
             is_minimizable: false,
             window_background: glass::background(),
@@ -285,11 +289,18 @@ impl SettingsView {
     }
 
     fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let top = div().flex_none().h(if REPLACES_TITLEBAR {
-            HEADER_HEIGHT
-        } else {
-            px(12.)
-        });
+        let controls = window_controls(Side::Left, window, cx);
+        let top = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .px(px(10.))
+            .h(if REPLACES_TITLEBAR || controls.is_some() {
+                HEADER_HEIGHT
+            } else {
+                px(12.)
+            })
+            .children(controls);
         let main = Pane::MAIN.map(|pane| self.item(pane, cx));
         div()
             .flex()
@@ -366,10 +377,13 @@ impl Render for SettingsView {
             .flex_none()
             .items_center()
             .h(HEADER_HEIGHT)
-            .px_5()
+            .justify_between()
+            .pl_5()
+            .pr(CONTROLS_INSET)
             .text_base()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(title);
+            .child(title)
+            .children(window_controls(Side::Right, window, cx));
         div()
             .key_context(menu::SETTINGS)
             .track_focus(&self.focus)

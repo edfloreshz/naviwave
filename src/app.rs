@@ -20,7 +20,7 @@ use crate::{
     },
     menu, store,
     subsonic::Subsonic,
-    titlebar::{HEADER_HEIGHT, window_handle},
+    titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
     ui::MARGIN,
 };
 
@@ -395,7 +395,7 @@ impl Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = match &self.screen {
             Screen::Starting => div().into_any_element(),
             Screen::Connecting => div()
@@ -414,6 +414,23 @@ impl Render for Shell {
             let strip = div().absolute().top_0().left_0().w_full().h(HEADER_HEIGHT);
             window_handle("window-top", strip)
         });
+        let controls = (!matches!(self.screen, Screen::Library(..))).then(|| {
+            [Side::Left, Side::Right].map(|side| {
+                window_controls(side, window, cx).map(|controls| {
+                    let corner = div()
+                        .absolute()
+                        .top_0()
+                        .h(HEADER_HEIGHT)
+                        .flex()
+                        .px(CONTROLS_INSET);
+                    match side {
+                        Side::Left => corner.left_0(),
+                        Side::Right => corner.right_0(),
+                    }
+                    .child(controls)
+                })
+            })
+        });
         div()
             .relative()
             .size_full()
@@ -424,6 +441,7 @@ impl Render for Shell {
             .text_sm()
             .children(handle)
             .child(screen)
+            .children(controls.into_iter().flatten().flatten())
             .children(self.other_servers(cx))
     }
 }

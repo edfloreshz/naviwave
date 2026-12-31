@@ -12,7 +12,10 @@ use gpui_kit::{
 use super::{Library, pages::Page};
 use crate::{
     features::settings::Layout,
-    titlebar::{HEADER_HEIGHT, WindowHandle, window_handle},
+    titlebar::{
+        CONTROLS_INSET, HEADER_HEIGHT, Side, WindowHandle, controls_width, window_controls,
+        window_handle,
+    },
     ui::MARGIN,
 };
 
@@ -24,7 +27,14 @@ const ONE_LINE: Pixels = px(720.);
 const ONE_LINE_WITH_COVER: Pixels = px(860.);
 
 impl Library {
-    pub fn header(&self, width: Pixels, cx: &mut Context<Self>) -> WindowHandle {
+    pub fn header(&self, width: Pixels, window: &Window, cx: &mut Context<Self>) -> WindowHandle {
+        let controls = (!self.playback.read(cx).shows_panel())
+            .then(|| window_controls(Side::Right, window, cx))
+            .flatten();
+        let width = match controls {
+            Some(_) => width - controls_width(Side::Right, window, cx),
+            None => width,
+        };
         let muted = cx.theme().muted_foreground;
         let open = self.current();
         let actions = open.page.actions(cx);
@@ -63,7 +73,8 @@ impl Library {
             .children(cover)
             .child(div().flex_1().min_w_0().children(heading))
             .children(actions)
-            .children(beside);
+            .children(beside)
+            .children(controls.map(|controls| controls.mr(CONTROLS_INSET - MARGIN)));
         let header = div()
             .flex_none()
             .px(MARGIN)

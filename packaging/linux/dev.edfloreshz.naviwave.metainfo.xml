@@ -30,7 +30,42 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.0" date="2026-12-31"/>
-    <release version="0.1.0" date="2026-12-30"/>
+    <release version="0.3.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Autoplay keeps similar music playing when the queue ends</li>
+          <li>The queue is split into History, Now playing and Up next</li>
+          <li>History keeps its order, and its songs can be added to the queue again</li>
+          <li>The player clears after the last song, and Play on an empty player starts random songs</li>
+          <li>Songs can be skipped even when nothing is up next</li>
+          <li>The queue can be cleared, and its up next songs reordered by dragging</li>
+          <li>A button jumps back to the current song in a long queue</li>
+          <li>Songs, albums, artists, playlists and genres can be dragged into the queue</li>
+          <li>Errors appear as notifications instead of a bar above the player</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Jellyfin servers are now supported, alongside Navidrome and Subsonic</li>
+          <li>The kind of server is detected from its address when you sign in</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-30">
+      <description>
+        <ul>
+          <li>First release, for Navidrome and Subsonic servers</li>
+          <li>Browse albums, artists, songs and genres, with search, filtering and sorting</li>
+          <li>Create and edit playlists, and mark favorites</li>
+          <li>Queue, shuffle, repeat and lyrics</li>
+          <li>Download music to listen offline</li>
+          <li>Choose streaming and download quality, and even out volume with ReplayGain</li>
+          <li>Control playback with your desktop's media controls</li>
+          <li>Switch between several servers</li>
+        </ul>
+      </description>
+    </release>
   </releases>
 </component>

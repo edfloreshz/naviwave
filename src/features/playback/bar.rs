@@ -30,7 +30,8 @@ impl Playback {
         let song = self.queue.current().map(|entry| entry.song.clone());
         let duration = song.as_ref().map_or(Duration::ZERO, |song| song.duration);
         let idle = song.is_none();
-        let last = self.following(cx).is_none();
+        let unplayed = self.queue.history_len() == 0;
+        let last = idle && self.queue.next_up().is_none();
         let shuffled = self.queue.is_shuffled();
         let (repeat_icon, repeat_label) = match self.repeat {
             Repeat::Off => (IconName::Repeat, "Repeat: off"),
@@ -71,29 +72,6 @@ impl Playback {
             .flex_none()
             .border_t_1()
             .border_color(cx.theme().border)
-            .when_some(self.error.clone(), |bar, error| {
-                bar.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .pt_2()
-                        .text_color(cx.theme().danger)
-                        .child(div().truncate().child(error))
-                        .child(
-                            Button::new("dismiss")
-                                .icon(IconName::X)
-                                .accessibility_label("Dismiss")
-                                .ghost()
-                                .xsmall()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.error = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
             .child(
                 div()
                     .flex()
@@ -178,7 +156,7 @@ impl Playback {
                                             .accessibility_label("Previous")
                                             .ghost()
                                             .small()
-                                            .disabled(idle)
+                                            .disabled(idle && unplayed)
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.previous(cx)),
                                             ),
@@ -188,7 +166,6 @@ impl Playback {
                                             .icon(icon)
                                             .accessibility_label(label)
                                             .primary()
-                                            .disabled(idle)
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.toggle(cx)),
                                             ),

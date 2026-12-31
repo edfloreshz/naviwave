@@ -1,3 +1,4 @@
+mod autoplay;
 mod bar;
 mod commands;
 mod controls;
@@ -15,14 +16,18 @@ use std::{
 };
 
 use gpui_kit::{
-    component::slider::{SliderEvent, SliderState},
+    component::{
+        WindowExt as _,
+        notification::Notification,
+        slider::{SliderEvent, SliderState},
+    },
     *,
 };
 use souvlaki::{MediaControlEvent, SeekDirection};
 
 use super::{
     artists::OpenArtist,
-    catalog::Catalog,
+    catalog::{Catalog, Filter},
     covers::Covers,
     downloads::{DownloadFailed, Downloads},
     favorites::Favorites,
@@ -35,12 +40,15 @@ use crate::{
     config::Account,
     server::{Backend, Problem, Quality, Song},
 };
+use autoplay::Autoplay;
 use controls::Controls;
 use lyrics_panel::ShownLyrics;
 use plays::{Plays, counts_after};
 use queue::{Entry, Queue};
+use queue_panel::Reorder;
 use saved::Place;
 
+pub use autoplay::AutoplayChanged;
 pub use commands::Status;
 pub use plays::PlaysReported;
 pub use queue::Repeat;
@@ -52,6 +60,7 @@ const PREFETCH: Duration = Duration::from_secs(20);
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const SILENT: f32 = 0.0005;
 const RESTART_AFTER: Duration = Duration::from_secs(3);
+const RANDOM: usize = 50;
 
 const UNAVAILABLE: f32 = 0.4;
 
@@ -85,11 +94,12 @@ pub struct Playback {
     lyrics: ShownLyrics,
     queue_scroll: UniformListScrollHandle,
     queue_focus: FocusHandle,
+    reorder: Option<Reorder>,
     selection: Selection,
     progress: Entity<SliderState>,
     volume: Entity<SliderState>,
     audible: f32,
-    error: Option<SharedString>,
+    window: AnyWindowHandle,
     player: Player,
     snapshot: Snapshot,
     scrubbing: bool,
@@ -106,6 +116,7 @@ pub struct Playback {
     next: Option<Next>,
     dropped: Option<u64>,
     repeat: Repeat,
+    autoplay: Autoplay,
     quality: Quality,
     folder: Option<PathBuf>,
     unsaved: bool,
@@ -120,6 +131,7 @@ impl EventEmitter<PlaysReported> for Playback {}
 impl EventEmitter<OpenArtist> for Playback {}
 impl EventEmitter<GoToAlbum> for Playback {}
 impl EventEmitter<AlbumStarted> for Playback {}
+impl EventEmitter<AutoplayChanged> for Playback {}
 
 impl Playback {
     pub fn new(
@@ -235,11 +247,12 @@ impl Playback {
             lyrics: ShownLyrics::default(),
             queue_scroll: UniformListScrollHandle::new(),
             queue_focus: cx.focus_handle(),
+            reorder: None,
             selection: Selection::default(),
             progress,
             volume,
             audible,
-            error: None,
+            window: window.window_handle(),
             player,
             scrubbing: false,
             loading: false,
@@ -255,6 +268,7 @@ impl Playback {
             next: None,
             dropped: None,
             repeat,
+            autoplay: Autoplay::default(),
             quality: Quality::default(),
             folder,
             unsaved: false,
@@ -305,8 +319,16 @@ impl Playback {
     }
 
     pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.error = Some(error.into());
-        cx.notify();
+        let window = self.window;
+        let error = error.into();
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| {
+                    let notification = Notification::error(error.clone()).id1::<Self>(error);
+                    window.push_notification(notification, cx);
+                })
+                .ok();
+        });
     }
 
     fn is_current(&self, song: &Song) -> bool {
@@ -317,13 +339,15 @@ impl Playback {
 
     pub fn play_all(&mut self, songs: &[Arc<Song>], start: Option<usize>, cx: &mut Context<Self>) {
         self.unsaved = true;
-        let Some(first) = self.queue.replace(songs, start) else {
+        self.autoplay.reset();
+        let Some(first) = self.queue.replace(songs, start, self.wraps()) else {
             return;
         };
         let missing = |entry: &&Entry| start.is_none() && !self.is_available(&entry.song, cx);
         let skipped = self.queue.current().filter(missing);
         let next = skipped.and_then(|_| self.following(cx));
         self.play(next.map_or(first, |entry| entry.id), cx);
+        self.scroll_to_current();
     }
 
     pub fn play_album(&mut self, album: &str, cx: &mut Context<Self>) {
@@ -368,8 +392,13 @@ impl Playback {
 
     fn add(&mut self, cx: &mut Context<Self>, add: impl FnOnce(&mut Queue)) {
         let idle = self.queue.current().is_none();
-        self.edit_queue(cx, add);
-        if idle && let Some(id) = self.queue.entries().first().map(|entry| entry.id) {
+        self.edit_queue(cx, |queue| {
+            if idle {
+                queue.clear_autoplayed();
+            }
+            add(queue);
+        });
+        if idle && let Some(id) = self.queue.next_up().map(|entry| entry.id) {
             self.play(id, cx);
         }
     }
@@ -410,9 +439,7 @@ impl Playback {
 
     fn set_shuffled(&mut self, shuffled: bool, cx: &mut Context<Self>) {
         self.edit_queue(cx, |queue| queue.set_shuffled(shuffled));
-        if let Some(index) = self.queue.position() {
-            self.queue_scroll.scroll_to_item(index, ScrollStrategy::Top);
-        }
+        self.scroll_to_current();
     }
 
     fn cycle_repeat(&mut self, cx: &mut Context<Self>) {
@@ -446,12 +473,12 @@ impl Playback {
             return;
         };
         self.queue.select(id);
+        self.autoplay.cancel_start();
         self.request += 1;
         self.next = None;
         self.dropped = None;
         self.loading = true;
         self.starting = false;
-        self.error = None;
         self.resume = start;
         self.heard = Duration::ZERO;
         self.track = self.new_track();
@@ -508,7 +535,7 @@ impl Playback {
                     this.catalog.update(cx, |catalog, cx| catalog.sync(cx));
                 }
                 let source = source
-                    .map_err(|error| this.error = Some(error.to_string().into()))
+                    .map_err(|error| this.show_error(error.to_string(), cx))
                     .ok();
                 then(this, source);
                 this.check_next(cx);
@@ -558,7 +585,34 @@ impl Playback {
                 self.play_from(id, self.resume, cx);
                 self.heard = heard;
             }
+        } else if let Some(id) = self.queue.next_up().map(|entry| entry.id) {
+            self.play(id, cx);
+        } else {
+            self.play_random(cx);
         }
+    }
+
+    fn play_random(&mut self, cx: &mut Context<Self>) {
+        let catalog = self.catalog.read(cx);
+        let mut songs = catalog.songs(&Filter::default()).unwrap_or_default();
+        songs.retain(|song| self.is_available(song, cx));
+        fastrand::shuffle(&mut songs);
+        songs.truncate(RANDOM);
+        self.add(cx, |queue| queue.append(&songs));
+    }
+
+    fn finish_queue(&mut self, cx: &mut Context<Self>) {
+        self.request += 1;
+        self.next = None;
+        self.dropped = None;
+        self.loading = false;
+        self.starting = false;
+        self.resume = Duration::ZERO;
+        self.heard = Duration::ZERO;
+        self.track = self.new_track();
+        self.player.set_paused(true);
+        self.player.clear_queue();
+        self.edit_queue(cx, Queue::finish);
     }
 
     pub fn previous(&mut self, cx: &mut Context<Self>) {
@@ -575,8 +629,18 @@ impl Playback {
     }
 
     pub fn skip(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.following(cx).map(|entry| entry.id) {
+        let idle = self.queue.current().is_none();
+        let next = match idle {
+            true => self.queue.next_up(),
+            false => self.following(cx),
+        };
+        if let Some(id) = next.map(|entry| entry.id) {
             self.play(id, cx);
+        } else if !idle {
+            self.finish_queue(cx);
+            if self.repeat == Repeat::Off {
+                self.autoplay.start_when_filled();
+            }
         }
     }
 
@@ -627,6 +691,7 @@ impl Playback {
         };
         controls.show_shuffle(self.queue.is_shuffled());
         let Some(entry) = self.queue.current() else {
+            controls.clear();
             return;
         };
         let cover = entry
@@ -688,6 +753,7 @@ impl Playback {
     pub fn configure(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         self.quality = settings.streaming_quality;
         self.player.set_levelling(settings.levelling);
+        self.set_autoplay(settings.autoplay, cx);
         self.plays
             .update(cx, |plays, _| plays.set_enabled(settings.report_plays));
         self.downloads.update(cx, |downloads, cx| {
@@ -704,8 +770,7 @@ impl Playback {
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(error) = self.player.take_error() {
-            self.error = Some(error.into());
-            cx.notify();
+            self.show_error(error, cx);
         }
         let snapshot = self.player.snapshot();
         if self.starting && (snapshot.track == Some(self.track) || snapshot.finished) {
@@ -719,6 +784,7 @@ impl Playback {
             cx.notify();
         }
         self.advance(cx);
+        self.fill_queue(cx);
         self.follow_lyrics(cx);
         self.update_controls(cx);
         self.save(cx);
@@ -749,6 +815,7 @@ impl Playback {
         };
         if self.announced != Some(self.track) && self.is_playing() {
             self.announced = Some(self.track);
+            self.autoplay.remember(&song.id);
             self.plays.update(cx, |plays, cx| plays.announce(&song, cx));
             if self.plays.read(cx).is_enabled()
                 && let Some(album) = song.album_id.clone()
@@ -795,6 +862,9 @@ impl Playback {
         }
 
         let Some(upcoming) = self.upcoming(cx).cloned() else {
+            if self.snapshot.finished && !self.autoplay.is_filling() {
+                self.finish_queue(cx);
+            }
             return;
         };
         if let Some(next) = self.next.as_ref().filter(|next| next.entry == upcoming.id) {

@@ -19,6 +19,8 @@ pub enum Repeat {
 pub struct Entry {
     pub id: u64,
     pub song: Arc<Song>,
+    #[serde(default)]
+    pub autoplayed: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -27,6 +29,10 @@ pub struct Queue {
     current: Option<u64>,
     last_id: u64,
     unshuffled: Option<Vec<u64>>,
+    #[serde(default)]
+    played: usize,
+    #[serde(default)]
+    context: usize,
 }
 
 impl Queue {
@@ -44,19 +50,41 @@ impl Queue {
 
     pub fn following(&self, wrap: bool, available: impl Fn(&Entry) -> bool) -> Option<&Entry> {
         let (before, after) = self.entries.split_at(self.position()? + 1);
-        let wrapped = before.iter().filter(|_| wrap);
+        let looped = &before[self.context.min(before.len())..];
+        let wrapped = looped.iter().filter(|_| wrap);
         first_available(after.iter().chain(wrapped), available)
     }
 
     pub fn previous(&self, wrap: bool, available: impl Fn(&Entry) -> bool) -> Option<&Entry> {
-        let (before, after) = self.entries.split_at(self.position()?);
+        let (before, after) = self.entries.split_at(self.history_len());
         let wrapped = after.iter().rev().filter(|_| wrap);
         first_available(before.iter().rev().chain(wrapped), available)
     }
 
     pub fn has_upcoming(&self) -> bool {
-        self.position()
-            .is_some_and(|index| index + 1 < self.entries.len())
+        self.upcoming_start() < self.entries.len()
+    }
+
+    pub fn upcoming(&self) -> &[Entry] {
+        &self.entries[self.upcoming_start()..]
+    }
+
+    pub fn next_up(&self) -> Option<&Entry> {
+        self.upcoming().first()
+    }
+
+    pub fn last_played(&self) -> Option<&Entry> {
+        self.entries[..self.history_len()].last()
+    }
+
+    pub fn history_len(&self) -> usize {
+        let played = || self.played.min(self.entries.len());
+        self.position().unwrap_or_else(played)
+    }
+
+    pub fn finish(&mut self) {
+        self.played = self.entries.len();
+        self.current = None;
     }
 
     pub fn is_shuffled(&self) -> bool {
@@ -67,21 +95,15 @@ impl Queue {
         if shuffled == self.is_shuffled() {
             return;
         }
+        let start = self.upcoming_start();
         if let Some(order) = self.unshuffled.take() {
             let places: HashMap<_, _> = order.into_iter().zip(0..).collect();
-            self.entries
+            self.entries[start..]
                 .sort_by_key(|entry| places.get(&entry.id).copied().unwrap_or(usize::MAX));
             return;
         }
         self.unshuffled = Some(self.entries.iter().map(|entry| entry.id).collect());
-        let rest = match self.position() {
-            Some(index) => {
-                self.entries.swap(0, index);
-                &mut self.entries[1..]
-            }
-            None => &mut self.entries[..],
-        };
-        fastrand::shuffle(rest);
+        fastrand::shuffle(&mut self.entries[start..]);
     }
 
     pub fn get(&self, id: u64) -> Option<&Entry> {
@@ -92,30 +114,64 @@ impl Queue {
         self.current = Some(id);
     }
 
-    pub fn replace(&mut self, songs: &[Arc<Song>], start: Option<usize>) -> Option<u64> {
+    pub fn replace(
+        &mut self,
+        songs: &[Arc<Song>],
+        start: Option<usize>,
+        looping: bool,
+    ) -> Option<u64> {
         let shuffled = self.unshuffled.take().is_some();
-        self.entries.clear();
-        self.append(songs);
+        let kept = self.upcoming_start();
+        self.entries.truncate(kept);
+        (self.context, self.played) = (kept, kept);
         let start = start.unwrap_or_else(|| match shuffled {
             true => fastrand::usize(..songs.len().max(1)),
             false => 0,
         });
-        self.current = self.entries.get(start).map(|entry| entry.id);
-        self.set_shuffled(shuffled);
+        let start = start.min(songs.len());
+        if shuffled {
+            self.append(songs);
+            let order = self.entries.iter().map(|entry| entry.id).collect();
+            let chosen = kept + start;
+            self.current = self.entries.get(chosen).map(|entry| entry.id);
+            if self.current.is_some() {
+                self.entries.swap(kept, chosen);
+                fastrand::shuffle(&mut self.entries[kept + 1..]);
+            }
+            self.unshuffled = Some(order);
+        } else {
+            let (before, after) = songs.split_at(start);
+            self.append(after);
+            self.current = self.entries.get(kept).map(|entry| entry.id);
+            if looping {
+                self.append(before);
+            }
+        }
         self.current
     }
 
     pub fn insert_next(&mut self, songs: &[Arc<Song>]) {
+        self.insert(songs, self.upcoming_start());
+    }
+
+    pub fn insert(&mut self, songs: &[Arc<Song>], index: usize) {
         let start = self.entries.len();
         self.append(songs);
         let mut added = self.entries.split_off(start);
-        let after = self.position().map_or(0, |index| index + 1);
+        let index = index.clamp(self.upcoming_start(), self.entries.len());
+        let before = index.checked_sub(1).map(|before| self.entries[before].id);
         if let Some(order) = &mut self.unshuffled {
-            let place = order.iter().position(|id| Some(*id) == self.current);
+            let place = order.iter().position(|id| Some(*id) == before);
             let place = place.map_or(order.len(), |index| index + 1);
             order.splice(place..place, added.iter().map(|entry| entry.id));
         }
-        self.entries.splice(after..after, added.drain(..));
+        self.entries.splice(index..index, added.drain(..));
+    }
+
+    pub fn replay(&mut self, id: u64) -> Option<u64> {
+        let song = self.get(id)?.song.clone();
+        self.insert_next(&[song]);
+        Some(self.next_up()?.id)
     }
 
     pub fn append(&mut self, songs: &[Arc<Song>]) {
@@ -124,20 +180,48 @@ impl Queue {
             self.entries.push(Entry {
                 id: self.last_id,
                 song: song.clone(),
+                autoplayed: false,
             });
         }
     }
 
+    pub fn autoplay(&mut self, songs: &[Arc<Song>]) {
+        let start = self.entries.len();
+        self.append(songs);
+        for entry in &mut self.entries[start..] {
+            entry.autoplayed = true;
+        }
+    }
+
+    pub fn has_autoplayed_upcoming(&self) -> bool {
+        let start = self.upcoming_start();
+        self.entries[start..].iter().any(|entry| entry.autoplayed)
+    }
+
+    pub fn clear_autoplayed(&mut self) {
+        let start = self.upcoming_start();
+        let upcoming = self.entries.split_off(start);
+        let kept = upcoming.into_iter().filter(|entry| !entry.autoplayed);
+        self.entries.extend(kept);
+    }
+
     pub fn remove(&mut self, ids: &[u64]) {
         let ids: HashSet<u64> = ids.iter().copied().collect();
-        let current = self.current;
-        self.entries
-            .retain(|entry| current == Some(entry.id) || !ids.contains(&entry.id));
+        let start = self.upcoming_start();
+        let upcoming = self.entries.split_off(start);
+        let kept = upcoming
+            .into_iter()
+            .filter(|entry| !ids.contains(&entry.id));
+        self.entries.extend(kept);
     }
 
     pub fn move_to(&mut self, ids: &[u64], index: usize) {
         let ids: HashSet<u64> = ids.iter().copied().collect();
-        let entries = self.entries.iter().enumerate();
+        let start = self.upcoming_start();
+        if index < start {
+            return;
+        }
+        let entries = self.entries.iter().enumerate().skip(start);
         let from: Vec<usize> = entries
             .filter(|(_, entry)| ids.contains(&entry.id))
             .map(|(index, _)| index)
@@ -146,8 +230,11 @@ impl Queue {
     }
 
     pub fn clear_upcoming(&mut self) {
-        self.entries
-            .truncate(self.position().map_or(0, |index| index + 1));
+        self.entries.truncate(self.upcoming_start());
+    }
+
+    fn upcoming_start(&self) -> usize {
+        self.history_len() + usize::from(self.position().is_some())
     }
 
     fn index_of(&self, id: u64) -> Option<usize> {

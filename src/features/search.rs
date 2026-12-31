@@ -244,8 +244,9 @@ impl SearchPage {
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SearchEvent::Playlist(id.clone()));
                         }));
-                    div()
-                        .id(("playlist-holder", index))
+                    let dragged = Music::Playlist(playlist.id.clone());
+                    let holder = div().id(("playlist-holder", index));
+                    draggable(holder, dragged, &self.playback)
                         .group(group)
                         .child(button)
                         .context_menu(move |popup, window, cx| menu(popup, window, cx))

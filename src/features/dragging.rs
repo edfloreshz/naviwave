@@ -1,20 +1,20 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    component::{ActiveTheme as _, WindowExt as _},
+    component::{ActiveTheme as _, WindowExt as _, notification::Notification},
     *,
 };
 
 use super::{
-    catalog::ArtistSummary,
+    catalog::{ArtistSummary, Catalog, GenreSummary},
     covers::{Covers, cover},
     playback::Playback,
-    playlists::{add_missing, name_new},
+    playlists::{Playlists, add_missing, name_new},
     selection::Picked,
 };
 use crate::{
     server::{Album, Artist, Song},
-    ui::SMALL_COVER,
+    ui::{SMALL_COVER, count},
 };
 
 const ALBUM_COVER: Pixels = px(88.);
@@ -27,6 +27,8 @@ pub enum Music {
     Songs(Picked),
     Album(Album),
     Artist(Artist),
+    Playlist(String),
+    Genre(String),
 }
 
 pub trait Dragged: 'static {
@@ -56,7 +58,7 @@ impl Preview {
             Music::Songs(picked) => match picked.songs(cx) {
                 [song] => (song.cover.clone(), song.title.clone(), song.artist.clone()),
                 songs => {
-                    let cover = songs.iter().find_map(|song| song.cover.clone());
+                    let cover = first_cover(songs);
                     let titles = songs.iter().take(NAMED).map(|song| song.title.as_str());
                     let titles = titles.collect::<Vec<_>>().join(", ");
                     (cover, format!("{} songs", songs.len()), titles)
@@ -68,6 +70,22 @@ impl Preview {
                 let detail = summary.as_ref().map(ArtistSummary::detail);
                 let cover = summary.and_then(|summary| summary.cover);
                 (cover, artist.name, detail.unwrap_or_default())
+            }
+            Music::Playlist(id) => {
+                let playlist = playback.playlists().read(cx).get(&id);
+                let songs = playlist.and_then(|playlist| playlist.songs.as_deref());
+                let cover = songs.and_then(first_cover);
+                let detail = playlist.map(|playlist| count(playlist.count, "song"));
+                let name = playlist.map(|playlist| playlist.name.clone());
+                (cover, name.unwrap_or_default(), detail.unwrap_or_default())
+            }
+            Music::Genre(genre) => {
+                let genres = playback.catalog().read(cx).genres();
+                let mut genres = genres.into_iter().flatten();
+                let summary = genres.find(|summary| summary.name == genre);
+                let detail = summary.as_ref().map(GenreSummary::detail);
+                let cover = summary.and_then(|summary| summary.cover);
+                (cover, genre, detail.unwrap_or_default())
             }
         };
         Self {
@@ -129,12 +147,37 @@ impl Render for Preview {
 }
 
 impl Music {
-    fn songs(&self, playback: &Entity<Playback>, cx: &App) -> Vec<Arc<Song>> {
-        let catalog = playback.read(cx).catalog().read(cx);
+    pub fn unavailable(&self, playlists: &Entity<Playlists>, cx: &App) -> SharedString {
+        if let Self::Playlist(id) = self
+            && let Some(playlist) = playlists.read(cx).get(id)
+            && playlist
+                .songs
+                .as_ref()
+                .map_or(playlist.count, |songs| songs.len())
+                == 0
+        {
+            return format!("“{}” is empty", playlist.name).into();
+        }
+        "Those songs haven't loaded yet".into()
+    }
+
+    pub fn songs(
+        &self,
+        catalog: &Entity<Catalog>,
+        playlists: &Entity<Playlists>,
+        cx: &App,
+    ) -> Vec<Arc<Song>> {
+        let catalog = catalog.read(cx);
         match self {
             Self::Songs(picked) => picked.songs(cx).to_vec(),
             Self::Album(album) => catalog.album_songs(&album.id).unwrap_or_default(),
             Self::Artist(artist) => catalog.artist_songs(artist),
+            Self::Playlist(id) => {
+                let playlist = playlists.read(cx).get(id);
+                let songs = playlist.and_then(|playlist| playlist.songs.clone());
+                songs.unwrap_or_default()
+            }
+            Self::Genre(genre) => catalog.genre_songs(genre),
         }
     }
 }
@@ -153,9 +196,16 @@ impl DropTarget {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let songs = music.songs(playback, cx);
+        if let (Self::Playlist(target), Music::Playlist(dragged)) = (self, &music)
+            && target == dragged
+        {
+            return;
+        }
+        let state = playback.read(cx);
+        let songs = music.songs(state.catalog(), state.playlists(), cx);
         if songs.is_empty() {
-            window.push_notification("Those songs haven't loaded yet", cx);
+            let reason = music.unavailable(state.playlists(), cx);
+            window.push_notification(Notification::warning(reason), cx);
             return;
         }
         let playlists = playback.read(cx).playlists().clone();
@@ -166,6 +216,10 @@ impl DropTarget {
     }
 }
 
+fn first_cover(songs: &[Arc<Song>]) -> Option<String> {
+    songs.iter().find_map(|song| song.cover.clone())
+}
+
 pub fn draggable<T: Dragged>(
     element: Stateful<Div>,
     dragged: T,
@@ -173,8 +227,17 @@ pub fn draggable<T: Dragged>(
 ) -> Stateful<Div> {
     let playback = playback.clone();
     element.on_drag(dragged, move |dragged, grabbed, _, cx| {
-        cx.new(|cx| Preview::new(dragged.music(), grabbed, &playback, cx))
+        card(dragged.music(), grabbed, &playback, cx)
     })
+}
+
+pub fn card(
+    music: Music,
+    grabbed: Point<Pixels>,
+    playback: &Entity<Playback>,
+    cx: &mut App,
+) -> Entity<impl Render + use<>> {
+    cx.new(|cx| Preview::new(music, grabbed, playback, cx))
 }
 
 pub fn accepts<T: Dragged>(

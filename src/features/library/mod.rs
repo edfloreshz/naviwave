@@ -22,7 +22,8 @@ use super::{
     favorites::{Favorites, FavoritesPage},
     genres::{GenresPage, OpenGenre},
     playback::{
-        AlbumStarted, GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status, VolumeChanged,
+        AlbumStarted, AutoplayChanged, GoToAlbum, PANEL_WIDTH, Playback, PlaysReported, Status,
+        VolumeChanged,
     },
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
@@ -68,13 +69,14 @@ pub struct Library {
     orders: Orders,
     settings: Settings,
     settings_window: SettingsWindow,
+    settings_view: Option<WeakEntity<SettingsView>>,
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
     tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 11],
+    _subscriptions: [Subscription; 12],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -169,6 +171,13 @@ impl Library {
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
+            cx.subscribe(&playback, |this, _, AutoplayChanged(autoplay), cx| {
+                this.settings.autoplay = *autoplay;
+                if let Some(view) = this.settings_view.as_ref().and_then(WeakEntity::upgrade) {
+                    view.update(cx, |view, cx| view.show_autoplay(*autoplay, cx));
+                }
+                cx.emit(LibraryEvent::Settings(this.settings));
+            }),
             cx.on_release(|this, cx| {
                 this.settings_window.close(cx);
                 accent::follow(None, cx);
@@ -200,6 +209,7 @@ impl Library {
             orders: config.orders,
             settings,
             settings_window: SettingsWindow::default(),
+            settings_view: None,
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
@@ -420,6 +430,7 @@ impl Library {
         {
             return;
         }
+        self.settings_view = Some(view.downgrade());
         cx.subscribe(&view, |this, _, event, cx| match event {
             SettingsEvent::Changed(settings) => {
                 let resized = this.settings.cover_limit != settings.cover_limit;

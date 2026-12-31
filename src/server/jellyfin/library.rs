@@ -91,6 +91,27 @@ impl Jellyfin {
         spawn(async move { server.album_songs(&album).await })
     }
 
+    pub fn similar(&self, song: &str, count: usize) -> Pending<Vec<Arc<Song>>> {
+        let server = self.clone();
+        let path = format!("Items/{song}/InstantMix");
+        spawn(async move {
+            let user = server.session().await?.user.clone();
+            let limit = count.to_string();
+            let query = [
+                ("userId", user.as_str()),
+                ("limit", &limit),
+                ("fields", SONG_FIELDS),
+            ];
+            let found: Page<Item> = server.get(&path, &query).await?;
+            Ok(found
+                .items
+                .into_iter()
+                .map(Song::from)
+                .map(Arc::new)
+                .collect())
+        })
+    }
+
     pub fn contents(&self, known: Option<i64>) -> Pending<Option<Contents>> {
         let server = self.clone();
         spawn(async move {

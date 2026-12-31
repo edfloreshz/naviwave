@@ -94,6 +94,15 @@ impl Subsonic {
         })
     }
 
+    pub fn similar(&self, song: &str, count: usize) -> Pending<Vec<Arc<Song>>> {
+        let client = self.client.clone();
+        let song = song.to_owned();
+        spawn(async move {
+            let found = request(client.get_similar_songs(&song, Some(count as i32))).await?;
+            Ok(found.into_iter().map(Song::from).map(Arc::new).collect())
+        })
+    }
+
     pub fn contents(&self, known: Option<i64>) -> Pending<Option<Contents>> {
         let client = self.client.clone();
         spawn(async move {

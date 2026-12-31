@@ -282,6 +282,11 @@ impl SettingsView {
         cx.notify();
     }
 
+    pub fn show_autoplay(&mut self, autoplay: bool, cx: &mut Context<Self>) {
+        self.settings.autoplay = autoplay;
+        cx.notify();
+    }
+
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
         let cover_limit = self.settings.cover_limit;
         change(&mut self.settings);

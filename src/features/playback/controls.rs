@@ -70,6 +70,13 @@ impl Controls {
             .is_none_or(|shown| shown.entry != entry || shown.cover.is_none())
     }
 
+    pub fn clear(&mut self) {
+        if self.shown.take().is_some() {
+            self.media.set_metadata(MediaMetadata::default()).ok();
+            self.media.set_playback(MediaPlayback::Stopped).ok();
+        }
+    }
+
     pub fn show(
         &mut self,
         entry: &Entry,

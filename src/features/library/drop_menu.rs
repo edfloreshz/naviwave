@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use crate::features::{
-    dragging::{DropTarget, Music, accepts},
+    dragging::{DropTarget, Music, accepts, draggable},
     playback::{DraggedEntry, Playback},
     playlists::{DraggedSong, playlist_icon},
 };
@@ -64,7 +64,7 @@ impl SidebarItem for DropMenu {
         let color = cx.theme().primary;
         let text = cx.theme().sidebar_foreground;
         let active_text = cx.theme().sidebar_accent_foreground;
-        let areas = self.playlists.iter().map(|playlist| {
+        let areas = self.playlists.iter().enumerate().map(|(index, playlist)| {
             let group = SharedString::from(format!("playlist-{}", playlist.id));
             let icon = playlist_icon(&playlist.id, group.clone(), &self.playback, cx);
             let icon = div()
@@ -81,13 +81,15 @@ impl SidebarItem for DropMenu {
                 .border_1()
                 .border_color(transparent_black())
                 .child(icon);
-            match playlist.editable {
+            let area = match playlist.editable {
                 true => {
                     let target = DropTarget::Playlist(playlist.id.clone());
                     drop_area(area, &target, &self.playback, color)
                 }
                 false => area,
-            }
+            };
+            let dragged = Music::Playlist(playlist.id.clone());
+            draggable(area.id(("drag-playlist", index)), dragged, &self.playback)
         });
         let areas = div()
             .absolute()

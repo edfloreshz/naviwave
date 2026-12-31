@@ -35,11 +35,7 @@ impl Playback {
     pub fn toggle_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
         self.panel = (self.panel != Some(panel)).then_some(panel);
         match self.panel {
-            Some(Panel::Queue) => {
-                if let Some(index) = self.queue.position() {
-                    self.queue_scroll.scroll_to_item(index, ScrollStrategy::Top);
-                }
-            }
+            Some(Panel::Queue) => self.scroll_to_current(),
             Some(Panel::Lyrics) => self.follow_lyrics(cx),
             None => {}
         }

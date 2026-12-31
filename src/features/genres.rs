@@ -11,6 +11,7 @@ use super::{
     artwork::play_cover,
     catalog::{Catalog, Filter, GenreSummary},
     covers::{Covers, cover},
+    dragging::{Music, draggable},
     menus::genre_menu,
     playback::Playback,
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
@@ -169,8 +170,9 @@ impl GenresPage {
                         }
                     }),
                 );
-                div()
-                    .id(("genre", index))
+                let dragged = Music::Genre(genre.clone());
+                let row = div().id(("genre", index));
+                draggable(row, dragged, &self.playback)
                     .flex()
                     .items_center()
                     .gap_4()

@@ -32,6 +32,7 @@ pub enum Setting {
     AdaptiveAccent,
     StreamingQuality,
     Levelling,
+    Autoplay,
     ReportPlays,
     Music,
     DownloadQuality,
@@ -43,7 +44,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Servers,
         Self::StartPage,
         Self::Appearance,
@@ -51,6 +52,7 @@ impl Setting {
         Self::AdaptiveAccent,
         Self::StreamingQuality,
         Self::Levelling,
+        Self::Autoplay,
         Self::ReportPlays,
         Self::Music,
         Self::DownloadQuality,
@@ -65,7 +67,9 @@ impl Setting {
         match self {
             Self::Servers | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout | Self::AdaptiveAccent => Pane::Appearance,
-            Self::StreamingQuality | Self::Levelling | Self::ReportPlays => Pane::Playback,
+            Self::StreamingQuality | Self::Levelling | Self::Autoplay | Self::ReportPlays => {
+                Pane::Playback
+            }
             Self::Music
             | Self::DownloadQuality
             | Self::Downloads
@@ -92,6 +96,9 @@ impl Setting {
             }
             Self::Levelling => {
                 "even out volume levelling leveling normalize normalise loudness replaygain replay gain song album"
+            }
+            Self::Autoplay => {
+                "autoplay similar songs radio instant mix keep playing when the queue ends"
             }
             Self::DownloadQuality => {
                 "download quality bitrate original lossless flac high medium low offline convert"
@@ -203,6 +210,7 @@ impl SettingsView {
                 );
                 row("Download quality", detail, quality, cx)
             }
+            Setting::Autoplay => self.autoplay(cx),
             Setting::ReportPlays => self.report_plays(cx),
             Setting::Music => self.music(cx),
             Setting::Downloads => self.downloads(cx),
@@ -342,6 +350,18 @@ impl SettingsView {
             }));
         let detail = "Takes the color of the gradient at the top of the page.";
         row("Match accent to artwork", detail, adapt, cx)
+    }
+
+    fn autoplay(&self, cx: &mut Context<Self>) -> Div {
+        let autoplay = Switch::new("autoplay")
+            .checked(self.settings.autoplay)
+            .color(palette(cx).accent)
+            .accessibility_label("Autoplay")
+            .on_click(cx.listener(|this, checked, _, cx| {
+                this.change(|settings| settings.autoplay = *checked, cx);
+            }));
+        let detail = "Keeps playing similar songs when the queue ends.";
+        row("Autoplay", detail, autoplay, cx)
     }
 
     fn report_plays(&self, cx: &mut Context<Self>) -> Div {

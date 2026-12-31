@@ -86,6 +86,7 @@ macro_rules! forward {
 forward! {
     albums(source: &AlbumSource, offset: usize) -> Vec<Album>;
     songs(album: &str) -> Vec<Arc<Song>>;
+    similar(song: &str, count: usize) -> Vec<Arc<Song>>;
     contents(known: Option<i64>) -> Option<Contents>;
     new_plays(known: HashMap<String, i64>) -> Vec<AlbumPlays>;
     cover(id: &str, size: i32) -> Vec<u8>;

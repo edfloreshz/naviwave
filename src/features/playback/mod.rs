@@ -10,6 +10,7 @@ mod queue_panel;
 mod saved;
 mod shortcuts;
 mod song_row;
+mod sync;
 
 use std::{
     path::PathBuf,
@@ -49,6 +50,7 @@ use plays::{Plays, counts_after};
 use queue::{Entry, Queue};
 use queue_panel::Reorder;
 use saved::Place;
+use sync::QueueSync;
 
 pub use autoplay::AutoplayChanged;
 pub use bar::{ARTWORK_MAX, ARTWORK_MIN};
@@ -120,6 +122,7 @@ pub struct Playback {
     dropped: Option<u64>,
     repeat: Repeat,
     autoplay: Autoplay,
+    sync: QueueSync,
     quality: Quality,
     folder: Option<PathBuf>,
     unsaved: bool,
@@ -127,7 +130,7 @@ pub struct Playback {
     saved_place: Option<Place>,
     controls: Option<Controls>,
     mini: bool,
-    _subscriptions: [Subscription; 9],
+    _subscriptions: [Subscription; 10],
 }
 
 impl EventEmitter<VolumeChanged> for Playback {}
@@ -204,6 +207,11 @@ impl Playback {
                     this.keep_volume(value.end(), cx);
                 }
             }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.check_queue(cx);
+                }
+            }),
             cx.on_release(|this, _| this.save_now()),
             cx.on_app_quit(|this, _| {
                 this.save_now();
@@ -274,6 +282,7 @@ impl Playback {
             dropped: None,
             repeat,
             autoplay: Autoplay::default(),
+            sync: QueueSync::default(),
             quality: Quality::default(),
             folder,
             unsaved: false,
@@ -766,6 +775,7 @@ impl Playback {
         self.quality = settings.streaming_quality;
         self.player.set_levelling(settings.levelling);
         self.set_autoplay(settings.autoplay, cx);
+        self.set_queue_sync(settings.sync_queue, cx);
         self.plays
             .update(cx, |plays, _| plays.set_enabled(settings.report_plays));
         self.downloads.update(cx, |downloads, cx| {
@@ -776,6 +786,7 @@ impl Playback {
 
     pub fn forget(&mut self, cx: &mut Context<Self>) {
         self.folder = None;
+        self.sync = QueueSync::default();
         self.plays.update(cx, |plays, _| plays.forget());
         self.downloads.update(cx, |downloads, _| downloads.forget());
     }
@@ -799,6 +810,7 @@ impl Playback {
         self.fill_queue(cx);
         self.follow_lyrics(cx);
         self.update_controls(cx);
+        self.send_queue(cx);
         self.save(cx);
 
         if !self.scrubbing {

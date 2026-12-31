@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     audio::Levelling,
-    config::Account,
+    config::{Account, Kind},
     features::{
         downloads::confirm_remove_all,
         library::{SECTIONS, Section},
@@ -35,6 +35,7 @@ pub enum Setting {
     Levelling,
     Autoplay,
     ReportPlays,
+    SyncQueue,
     Music,
     DownloadQuality,
     Downloads,
@@ -46,7 +47,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Servers,
         Self::StartPage,
         Self::Appearance,
@@ -56,6 +57,7 @@ impl Setting {
         Self::Levelling,
         Self::Autoplay,
         Self::ReportPlays,
+        Self::SyncQueue,
         Self::Music,
         Self::DownloadQuality,
         Self::Downloads,
@@ -70,9 +72,11 @@ impl Setting {
         match self {
             Self::Servers | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout | Self::AdaptiveAccent => Pane::Appearance,
-            Self::StreamingQuality | Self::Levelling | Self::Autoplay | Self::ReportPlays => {
-                Pane::Playback
-            }
+            Self::StreamingQuality
+            | Self::Levelling
+            | Self::Autoplay
+            | Self::ReportPlays
+            | Self::SyncQueue => Pane::Playback,
             Self::Music
             | Self::DownloadQuality
             | Self::Downloads
@@ -108,6 +112,9 @@ impl Setting {
             }
             Self::ReportPlays => {
                 "report plays to the server scrobble play counts recently played most played history"
+            }
+            Self::SyncQueue => {
+                "continue on other devices sync queue resume pick up position phone server"
             }
             Self::Music => "music library refresh sync update songs albums",
             Self::Downloads => {
@@ -216,6 +223,7 @@ impl SettingsView {
             }
             Setting::Autoplay => self.autoplay(cx),
             Setting::ReportPlays => self.report_plays(cx),
+            Setting::SyncQueue => self.sync_queue(cx),
             Setting::Music => self.music(cx),
             Setting::Downloads => self.downloads(cx),
             Setting::Covers => self.saved_covers(cx),
@@ -374,6 +382,25 @@ impl SettingsView {
             }));
         let detail = "Keeps play counts, Recently played and Most played up to date.";
         row("Report plays to the server", detail, report, cx)
+    }
+
+    fn sync_queue(&self, cx: &mut Context<Self>) -> Div {
+        let sync = Switch::new("sync-queue")
+            .checked(self.settings.sync_queue)
+            .color(palette(cx).accent)
+            .accessibility_label("Continue on other devices")
+            .on_click(cx.listener(|this, checked, _, cx| {
+                this.change(|settings| settings.sync_queue = *checked, cx);
+            }));
+        let detail = "Saves the queue and your place in it on the server.";
+        row("Continue on other devices", detail, sync, cx)
+    }
+
+    pub(super) fn settings_in(&self, pane: Pane) -> impl Iterator<Item = Setting> + use<> {
+        let syncs = self.account.kind == Kind::Subsonic;
+        Setting::ALL
+            .into_iter()
+            .filter(move |it| it.pane() == pane && (syncs || *it != Setting::SyncQueue))
     }
 
     fn music(&self, cx: &mut Context<Self>) -> Div {

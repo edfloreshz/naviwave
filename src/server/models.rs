@@ -482,3 +482,11 @@ impl From<Child> for Song {
         }
     }
 }
+
+#[derive(Clone)]
+pub struct PlayQueue {
+    pub songs: Vec<Arc<Song>>,
+    pub current: usize,
+    pub position: Duration,
+    pub app: String,
+}

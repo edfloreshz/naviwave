@@ -16,8 +16,8 @@ use tokio::time::timeout;
 
 use super::{
     ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, CONTENTS_VERSION,
-    COVER_REQUESTS, Contents, Favorite, HTTP, Lyrics, Pending, Problem, Quality, Song, SongFile,
-    Starred, TIMEOUT, lost_connection, spawn,
+    COVER_REQUESTS, Contents, Favorite, HTTP, Lyrics, Pending, PlayQueue, Problem, Quality, Song,
+    SongFile, Starred, TIMEOUT, lost_connection, spawn,
 };
 use crate::{
     audio::{self, AudioFile, Source},
@@ -131,6 +131,45 @@ impl Subsonic {
         spawn(async move {
             let found = request(client.get_top_songs(&name, Some(count as i32))).await?;
             Ok(found.into_iter().map(Song::from).map(Arc::new).collect())
+        })
+    }
+
+    pub fn play_queue(&self) -> Pending<Option<PlayQueue>> {
+        let client = self.client.clone();
+        spawn(async move {
+            let found = match request(client.get_play_queue()).await {
+                Ok(found) => found,
+                Err(error) if Problem::is_unreachable(&error) => return Err(error),
+                Err(_) => return Ok(None),
+            };
+            let current = found.current.and_then(|current| {
+                let mut songs = found.entry.iter();
+                songs.position(|song| song.id == current)
+            });
+            let position = found.position.unwrap_or_default().max(0) as u64;
+            Ok(current.map(|current| PlayQueue {
+                songs: found
+                    .entry
+                    .into_iter()
+                    .map(Song::from)
+                    .map(Arc::new)
+                    .collect(),
+                current,
+                position: Duration::from_millis(position),
+                app: found.changed_by,
+            }))
+        })
+    }
+
+    pub fn save_play_queue(&self, songs: &[Arc<Song>], position: Duration) -> Pending<()> {
+        let client = self.client.clone();
+        let songs: Vec<_> = songs.iter().map(|song| song.id.clone()).collect();
+        let position = position.as_millis() as i64;
+        spawn(async move {
+            let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+            let current = songs.first().copied();
+            let position = current.map(|_| position);
+            request(client.save_play_queue(&songs, current, position)).await
         })
     }
 

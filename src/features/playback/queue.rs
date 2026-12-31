@@ -150,6 +150,16 @@ impl Queue {
         self.current
     }
 
+    pub fn restore(&mut self, songs: &[Arc<Song>], current: usize) -> Option<u64> {
+        *self = Self {
+            last_id: self.last_id,
+            ..Self::default()
+        };
+        self.append(songs);
+        self.current = self.entries.get(current).map(|entry| entry.id);
+        self.current
+    }
+
     pub fn insert_next(&mut self, songs: &[Arc<Song>]) {
         self.insert(songs, self.upcoming_start());
     }

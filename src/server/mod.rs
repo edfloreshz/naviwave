@@ -33,7 +33,7 @@ use subsonic::Subsonic;
 pub use discover::{Server, find_server, host_of};
 pub use models::{
     Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, Contents, Favorite, Lyrics,
-    Playlist, PlaylistChange, Song, SongFile, Starred, relocate,
+    PlayQueue, Playlist, PlaylistChange, Song, SongFile, Starred, relocate,
 };
 pub use problem::Problem;
 pub use quality::Quality;
@@ -103,6 +103,8 @@ forward! {
     set_starred(item: &Favorite, starred: bool) -> ();
     download(song: &Song, quality: Quality, file: &Path, percent: Arc<AtomicU32>) -> u64;
     open(track: u64, song: &Song, quality: Quality) -> Source;
+    play_queue() -> Option<PlayQueue>;
+    save_play_queue(songs: &[Arc<Song>], position: Duration) -> ();
     playlists() -> Vec<Playlist>;
     playlist(id: &str) -> Playlist;
     create_playlist(name: &str, songs: &[Arc<Song>]) -> Playlist;
@@ -115,6 +117,10 @@ impl Backend {
             Kind::Subsonic => Self::Subsonic(Box::new(Subsonic::new(account, password)?)),
             Kind::Jellyfin => Self::Jellyfin(Jellyfin::new(account, password)?),
         })
+    }
+
+    pub fn syncs_queue(&self) -> bool {
+        matches!(self, Self::Subsonic(_))
     }
 
     pub fn connect(account: &Account, password: &str) -> Pending<Self> {

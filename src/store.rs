@@ -11,6 +11,7 @@ pub const LIBRARY: &str = "library";
 pub const PLAYS: &str = "plays";
 pub const QUEUE: &str = "queue";
 pub const PLACE: &str = "place";
+pub const SYNC: &str = "sync";
 pub const FAVORITES: &str = "favorites";
 pub const PLAYLISTS: &str = "playlists";
 pub const UNSENT: &str = "unsent";

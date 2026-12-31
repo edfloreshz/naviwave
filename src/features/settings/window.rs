@@ -11,7 +11,6 @@ use gpui_kit::{
 
 use super::{
     Settings,
-    panes::Setting,
     style::{group, palette},
 };
 use crate::{
@@ -244,9 +243,9 @@ impl SettingsView {
         let panes = Pane::MAIN.into_iter().chain([Pane::About]);
         let groups: Vec<_> = panes
             .filter_map(|pane| {
-                let settings = Setting::ALL.into_iter();
-                let rows: Vec<_> = settings
-                    .filter(|it| it.pane() == pane && self.filter.starts(it.words()))
+                let rows: Vec<_> = self
+                    .settings_in(pane)
+                    .filter(|it| self.filter.starts(it.words()))
                     .map(|it| self.setting(it, cx))
                     .collect();
                 (!rows.is_empty()).then(|| group(Some(pane.title()), rows, cx))
@@ -265,8 +264,10 @@ impl SettingsView {
         if pane == Pane::About {
             return self.about(cx);
         }
-        let settings = Setting::ALL.into_iter().filter(|it| it.pane() == pane);
-        let rows: Vec<_> = settings.map(|it| self.setting(it, cx)).collect();
+        let rows: Vec<_> = self
+            .settings_in(pane)
+            .map(|it| self.setting(it, cx))
+            .collect();
         div().child(group(None, rows, cx))
     }
 

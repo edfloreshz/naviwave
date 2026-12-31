@@ -17,7 +17,7 @@ use super::{
 };
 use crate::server::{
     ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, CONTENTS_VERSION,
-    COVER_REQUESTS, Contents, Favorite, Lyrics, Pending, Song, SongFile, Starred,
+    COVER_REQUESTS, Contents, Favorite, Lyrics, Pending, PlayQueue, Song, SongFile, Starred,
     models::LyricLine, spawn,
 };
 
@@ -111,6 +111,14 @@ impl Jellyfin {
                 .map(Arc::new)
                 .collect())
         })
+    }
+
+    pub fn play_queue(&self) -> Pending<Option<PlayQueue>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    pub fn save_play_queue(&self, _: &[Arc<Song>], _: Duration) -> Pending<()> {
+        Box::pin(async { Ok(()) })
     }
 
     pub fn artist_albums(&self, artist: &Artist) -> Pending<Vec<Album>> {

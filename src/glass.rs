@@ -6,8 +6,13 @@ use gpui_kit::{
 
 const TINT: f32 = 0.8;
 
+fn blurs() -> bool {
+    cfg!(target_os = "macos")
+        || cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
+
 pub fn background() -> WindowBackgroundAppearance {
-    if cfg!(target_os = "macos") {
+    if blurs() {
         WindowBackgroundAppearance::Blurred
     } else {
         WindowBackgroundAppearance::Opaque
@@ -15,7 +20,7 @@ pub fn background() -> WindowBackgroundAppearance {
 }
 
 pub fn reveal(window: &mut Window, cx: &mut App) {
-    if cfg!(target_os = "macos") {
+    if blurs() {
         window.defer(cx, |window, cx| {
             Root::update(window, cx, |root, _, cx| {
                 root.style().background = Some(transparent_black().into());
@@ -26,7 +31,7 @@ pub fn reveal(window: &mut Window, cx: &mut App) {
 }
 
 pub fn tint(color: Hsla, window: &Window) -> Hsla {
-    if !cfg!(target_os = "macos") || !window.is_window_active() || reduces_transparency() {
+    if !blurs() || !window.is_window_active() || reduces_transparency() {
         color
     } else {
         color.opacity(TINT)

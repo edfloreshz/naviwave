@@ -30,6 +30,28 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Smart playlists fill themselves by genre, decade, rating, plays and date added</li>
+          <li>Songs and albums can be rated from 1 to 5 stars on Navidrome and Subsonic servers</li>
+          <li>Artist pages show top songs, a biography, similar artists and albums they appear on</li>
+          <li>Albums can be browsed by year or decade, or in a random order</li>
+          <li>A mini player keeps the controls in a small window</li>
+          <li>A sleep timer stops the music after a while or at the end of the song</li>
+          <li>Songs can crossfade into each other</li>
+          <li>An equalizer has presets and bands you can adjust</li>
+          <li>Music can play on a chosen output device</li>
+          <li>The queue can continue on other devices on Navidrome and Subsonic servers</li>
+          <li>Song info shows a song's format, bitrate, location and other details</li>
+          <li>The app tells you when a new version is out</li>
+          <li>Favorites show artists with their pictures</li>
+          <li>Sidebar sections can be collapsed, and album lists have their own Discover section</li>
+          <li>The settings window can be resized</li>
+          <li>The window no longer goes blank when switching servers</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-31">
       <description>
         <ul>

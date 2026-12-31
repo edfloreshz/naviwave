@@ -33,8 +33,7 @@ use super::{
 use crate::{
     audio::Player,
     config::{Account, Config},
-    store,
-    subsonic::{Album, AlbumOrder, AlbumSource, Artist, Server, Subsonic},
+    subsonic::{Album, AlbumOrder, AlbumSource, Artist, Subsonic},
 };
 use pages::{OpenPage, Page};
 use sidebar::SIDEBAR_WIDTH;
@@ -43,7 +42,9 @@ pub use pages::Section;
 pub use sidebar::SECTIONS;
 
 pub enum LibraryEvent {
-    SignOut,
+    Switch(Account),
+    AddServer,
+    SignOut(Account),
     Rejected(SharedString),
     Volume(f32),
     Orders(Orders),
@@ -53,7 +54,8 @@ pub enum LibraryEvent {
 pub struct Library {
     subsonic: Subsonic,
     account: Account,
-    host: SharedString,
+    accounts: Vec<Account>,
+    hidden: bool,
     catalog: Entity<Catalog>,
     covers: Entity<Covers>,
     favourites: Entity<Favourites>,
@@ -123,7 +125,11 @@ impl Library {
                     _ => {}
                 },
             ),
-            cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
+            cx.on_focus_lost(window, |this, window, cx| {
+                if !this.hidden {
+                    this.focus.focus(window, cx);
+                }
+            }),
             cx.subscribe(&catalog, |this, _, Rejected(error), cx| {
                 this.covers.update(cx, |covers, cx| covers.clear(cx));
                 cx.emit(LibraryEvent::Rejected(error.clone()));
@@ -174,8 +180,9 @@ impl Library {
 
         let mut this = Self {
             subsonic,
-            host: Server::from_url(&account.url).host().into(),
             account,
+            accounts: config.accounts.clone(),
+            hidden: false,
             catalog,
             covers,
             favourites,
@@ -210,11 +217,28 @@ impl Library {
         self.favourites
             .update(cx, |favourites, _| favourites.forget());
         self.playlists.update(cx, |playlists, _| playlists.forget());
-        if let Some(folder) = self.account.cache_folder() {
-            cx.background_spawn(async move { store::remove(&folder) })
-                .detach();
+        cx.emit(LibraryEvent::SignOut(self.account.clone()));
+    }
+
+    fn sign_out_of(&mut self, account: &Account, cx: &mut Context<Self>) {
+        if *account == self.account {
+            return self.sign_out(cx);
         }
-        cx.emit(LibraryEvent::SignOut);
+        self.accounts.retain(|other| other != account);
+        cx.emit(LibraryEvent::SignOut(account.clone()));
+        cx.notify();
+    }
+
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        self.hidden = true;
+        self.settings_window.close(cx);
+    }
+
+    pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hidden = false;
+        self.menu = None;
+        self.focus.focus(window, cx);
+        cx.notify();
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,6 +392,7 @@ impl Library {
             SettingsView::new(
                 self.settings,
                 self.account.clone(),
+                self.accounts.clone(),
                 self.catalog.clone(),
                 self.covers.clone(),
                 self.playback.read(cx).downloads().clone(),
@@ -389,7 +414,9 @@ impl Library {
                 cx.emit(LibraryEvent::Settings(*settings));
                 cx.notify();
             }
-            SettingsEvent::SignOut => this.sign_out(cx),
+            SettingsEvent::Switch(account) => cx.emit(LibraryEvent::Switch(account.clone())),
+            SettingsEvent::AddServer => cx.emit(LibraryEvent::AddServer),
+            SettingsEvent::SignOut(account) => this.sign_out_of(account, cx),
         })
         .detach();
     }

@@ -6,12 +6,15 @@ use std::{
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::features::{settings::Settings, sorting::Orders};
+use crate::{
+    features::{settings::Settings, sorting::Orders},
+    subsonic::Server,
+};
 
 const NAME: &str = "naviwave";
 const FORMER_NAME: &str = "naviui";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Account {
     pub url: String,
     pub username: String,
@@ -21,6 +24,7 @@ pub struct Account {
 #[serde(default)]
 pub struct Config {
     pub account: Option<Account>,
+    pub accounts: Vec<Account>,
     pub volume: Option<f32>,
     #[serde(flatten)]
     pub settings: Settings,
@@ -30,10 +34,28 @@ pub struct Config {
 
 impl Config {
     pub fn load() -> Self {
-        path()
+        let mut config: Self = path()
             .and_then(|path| Ok(fs::read(path)?))
             .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(account) = config.account.clone() {
+            config.select(account);
+        }
+        config
+    }
+
+    pub fn select(&mut self, account: Account) {
+        if !self.accounts.contains(&account) {
+            self.accounts.push(account.clone());
+        }
+        self.account = Some(account);
+    }
+
+    pub fn remove(&mut self, account: &Account) {
+        self.accounts.retain(|other| other != account);
+        if self.account.as_ref() == Some(account) {
+            self.account = self.accounts.first().cloned();
+        }
     }
 
     pub fn save(&self) -> Result<()> {
@@ -47,6 +69,10 @@ impl Config {
 }
 
 impl Account {
+    pub fn host(&self) -> String {
+        Server::from_url(&self.url).host()
+    }
+
     pub fn password(&self) -> Result<Option<String>> {
         if let Some(password) = read(&self.entry(NAME)?)? {
             return Ok(Some(password));

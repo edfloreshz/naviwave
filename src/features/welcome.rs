@@ -21,6 +21,11 @@ pub struct Connected {
     pub password: String,
 }
 
+pub enum WelcomeEvent {
+    Connected(Box<Connected>),
+    Cancelled,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
     Welcome,
@@ -29,6 +34,7 @@ enum Step {
 }
 
 pub struct Welcome {
+    adding: bool,
     step: Step,
     server: Option<Server>,
     address: Entity<InputState>,
@@ -40,10 +46,11 @@ pub struct Welcome {
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<Connected> for Welcome {}
+impl EventEmitter<WelcomeEvent> for Welcome {}
 
 impl Welcome {
     pub fn new(
+        adding: bool,
         account: Option<Account>,
         error: Option<SharedString>,
         window: &mut Window,
@@ -79,6 +86,7 @@ impl Welcome {
             .into();
 
         let mut this = Self {
+            adding,
             step: Step::Welcome,
             server,
             address,
@@ -89,7 +97,9 @@ impl Welcome {
             attempt: 0,
             _subscriptions: subscriptions,
         };
-        if this.server.is_some() {
+        if adding {
+            this.show(Step::Server, window, cx);
+        } else if this.server.is_some() {
             this.show(Step::SignIn, window, cx);
         }
         this
@@ -115,6 +125,7 @@ impl Welcome {
         self.error = None;
         let step = match self.step {
             Step::SignIn => Step::Server,
+            _ if self.adding => return cx.emit(WelcomeEvent::Cancelled),
             _ => Step::Welcome,
         };
         self.show(step, window, cx);
@@ -155,11 +166,11 @@ impl Welcome {
         }
         let subsonic = Subsonic::connect(&account, &password);
         self.run(subsonic, window, cx, |_, subsonic, _, cx| {
-            cx.emit(Connected {
+            cx.emit(WelcomeEvent::Connected(Box::new(Connected {
                 subsonic,
                 account,
                 password,
-            });
+            })));
         });
     }
 
@@ -240,7 +251,11 @@ impl Render for Welcome {
             ),
             Step::Server => (
                 Some(IconName::Server),
-                "Where's your music?".into(),
+                if self.adding {
+                    "Add a server".into()
+                } else {
+                    "Where's your music?".into()
+                },
                 "Enter the address you use to open your server in a browser.".into(),
                 "Continue",
             ),
@@ -257,6 +272,16 @@ impl Render for Welcome {
                     "Sign in",
                 )
             }
+        };
+        let back = if self.adding && self.step == Step::Server {
+            "Cancel"
+        } else {
+            "Back"
+        };
+        let steps: &[_] = if self.adding {
+            &[Step::Server, Step::SignIn]
+        } else {
+            &[Step::Welcome, Step::Server, Step::SignIn]
         };
         let muted = cx.theme().muted_foreground;
         let badge = match icon {
@@ -314,7 +339,7 @@ impl Render for Welcome {
                             .w_full()
                             .gap_2()
                             .when(self.step != Step::Welcome, |row| {
-                                row.child(Button::new("back").label("Back").on_click(
+                                row.child(Button::new("back").label(back).on_click(
                                     cx.listener(|this, _, window, cx| this.back(window, cx)),
                                 ))
                             })
@@ -329,15 +354,13 @@ impl Render for Welcome {
                                     ),
                             ),
                     )
-                    .child(div().flex().gap_2().children(
-                        [Step::Welcome, Step::Server, Step::SignIn].map(|step| {
-                            div().size(px(6.)).rounded_full().bg(if step == self.step {
-                                cx.theme().primary
-                            } else {
-                                cx.theme().border
-                            })
-                        }),
-                    )),
+                    .child(div().flex().gap_2().children(steps.iter().map(|step| {
+                        div().size(px(6.)).rounded_full().bg(if *step == self.step {
+                            cx.theme().primary
+                        } else {
+                            cx.theme().border
+                        })
+                    }))),
             )
     }
 }

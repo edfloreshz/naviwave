@@ -40,12 +40,15 @@ pub enum Pane {
 
 pub enum SettingsEvent {
     Changed(Settings),
-    SignOut,
+    Switch(Account),
+    AddServer,
+    SignOut(Account),
 }
 
 pub struct SettingsView {
     pub(super) settings: Settings,
     pub(super) account: Account,
+    pub(super) accounts: Vec<Account>,
     pub(super) catalog: Entity<Catalog>,
     pub(super) covers: Entity<Covers>,
     pub(super) downloads: Entity<Downloads>,
@@ -166,6 +169,7 @@ impl SettingsView {
     pub fn new(
         settings: Settings,
         account: Account,
+        accounts: Vec<Account>,
         catalog: Entity<Catalog>,
         covers: Entity<Covers>,
         downloads: Entity<Downloads>,
@@ -174,6 +178,7 @@ impl SettingsView {
         Self {
             settings,
             account,
+            accounts,
             catalog,
             covers,
             downloads,

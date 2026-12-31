@@ -56,7 +56,7 @@ pub fn palette(cx: &App) -> Palette {
     }
 }
 
-pub fn button(id: &'static str, label: impl Into<SharedString>, cx: &App) -> Button {
+pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
     let palette = palette(cx);
     let style = ButtonCustomVariant::new(cx)
         .color(palette.button)

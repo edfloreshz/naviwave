@@ -4,25 +4,32 @@ use gpui_kit::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         input::Input,
+        menu::{DropdownMenu as _, PopupMenuItem},
         sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
     },
     *,
 };
 
 use super::{
-    Library,
+    Library, LibraryEvent,
     drop_menu::{DropMenu, drop_area},
     pages::Section,
 };
 use crate::{
-    features::{dragging::DropTarget, menus::playlist_menu, playlists::name_new},
+    features::{
+        dragging::DropTarget, menus::playlist_menu, playlists::name_new, servers::server_items,
+    },
     glass,
     subsonic::AlbumOrder,
-    titlebar::{HEADER_HEIGHT, REPLACES_TITLEBAR, window_handle},
+    titlebar::{HEADER_HEIGHT, window_handle},
 };
 
 pub const SIDEBAR_WIDTH: Pixels = px(210.);
 const SEARCH_GAP: Pixels = px(12.);
+const SIDEBAR_PADDING: Pixels = px(25.);
+const SETTINGS_RIGHT: Pixels = px(12.);
+const SELECTOR_WIDTH: Pixels = px(190.);
+const SELECTOR_MAX_WIDTH: Pixels = px(320.);
 
 pub const SECTIONS: [Section; 9] = [
     Section::Albums(AlbumOrder::Name),
@@ -85,51 +92,6 @@ impl Library {
                 drop_area(area, &DropTarget::NewPlaylist, &playback, color).child(button)
             })
             .child(playlists);
-        let status = if self.catalog.read(cx).is_offline() {
-            "Offline".into()
-        } else {
-            self.host.clone()
-        };
-        let account = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(self.account.username.clone()),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(status),
-                    ),
-            )
-            .child(
-                Button::new("settings")
-                    .icon(IconName::Settings)
-                    .ghost()
-                    .small()
-                    .tooltip("Settings")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
-            )
-            .child(
-                Button::new("sign-out")
-                    .icon(IconName::LogOut)
-                    .ghost()
-                    .small()
-                    .tooltip("Sign out")
-                    .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
-            );
-
         let search = Input::new(&self.search)
             .prefix(
                 Icon::new(IconName::Search)
@@ -138,15 +100,29 @@ impl Library {
             )
             .cleanable(true);
         let color = glass::tint(cx.theme().sidebar, window);
-        let buttons = (REPLACES_TITLEBAR && !window.is_fullscreen()).then(|| {
-            let space = div()
-                .flex_none()
-                .h(HEADER_HEIGHT - SEARCH_GAP)
-                .bg(color)
-                .border_r_1()
-                .border_color(cx.theme().sidebar_border);
-            window_handle("window-buttons", space)
-        });
+        let settings = Button::new("settings")
+            .icon(IconName::Settings)
+            .ghost()
+            .small()
+            .tooltip("Settings")
+            .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx)));
+        let top = div()
+            .relative()
+            .flex_none()
+            .h(HEADER_HEIGHT - SEARCH_GAP)
+            .bg(color)
+            .border_r_1()
+            .border_color(cx.theme().sidebar_border)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(SETTINGS_RIGHT)
+                    .flex()
+                    .items_center()
+                    .h(HEADER_HEIGHT)
+                    .child(settings),
+            );
         let sidebar = Sidebar::new("sidebar")
             .collapsible(SidebarCollapsible::None)
             .w(SIDEBAR_WIDTH)
@@ -154,15 +130,80 @@ impl Library {
             .header(glass::field(search, cx))
             .child(SidebarGroup::new("Library").child(items))
             .child(playlists)
-            .footer(account);
+            .footer(self.server_selector(cx));
         div()
             .flex()
             .flex_col()
             .flex_none()
             .w(SIDEBAR_WIDTH)
             .h_full()
-            .children(buttons)
+            .child(window_handle("window-buttons", top))
             .child(div().flex_1().min_h_0().child(sidebar))
+    }
+
+    fn server_selector(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let muted = cx.theme().muted_foreground;
+        let host = SharedString::from(self.account.host());
+        let detail = if self.catalog.read(cx).is_offline() {
+            format!("{} · Offline", self.account.username)
+        } else {
+            self.account.username.clone()
+        };
+        let label = format!("Server: {host}, {detail}");
+        let library = cx.entity();
+        let content = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .child(Icon::new(IconName::Server).flex_none().text_color(muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().font_weight(FontWeight::MEDIUM).child(host))
+                    .child(div().truncate().text_xs().text_color(muted).child(detail)),
+            )
+            .child(
+                Icon::new(IconName::ChevronsUpDown)
+                    .small()
+                    .flex_none()
+                    .text_color(muted),
+            );
+        Button::new("servers")
+            .ghost()
+            .w(SIDEBAR_WIDTH - SIDEBAR_PADDING)
+            .h_auto()
+            .p_2()
+            .accessibility_label(label)
+            .child(content)
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+                let (switch, add, leave) = (library.clone(), library.clone(), library.clone());
+                let this = library.read(cx);
+                let menu = menu.min_w(SELECTOR_WIDTH).max_w(SELECTOR_MAX_WIDTH);
+                server_items(
+                    menu,
+                    &this.accounts,
+                    Some(&this.account),
+                    move |account, _, cx| {
+                        switch.update(cx, |_, cx| cx.emit(LibraryEvent::Switch(account.clone())));
+                    },
+                )
+                .separator()
+                .item(
+                    PopupMenuItem::new("Add Server…")
+                        .icon(IconName::Plus)
+                        .on_click(move |_, _, cx| {
+                            add.update(cx, |_, cx| cx.emit(LibraryEvent::AddServer));
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(format!("Sign Out of {}", this.account.host()))
+                        .icon(IconName::LogOut)
+                        .on_click(move |_, _, cx| leave.update(cx, |this, cx| this.sign_out(cx))),
+                )
+            })
     }
 }
 

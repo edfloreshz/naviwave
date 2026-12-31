@@ -14,6 +14,7 @@ use super::{
 };
 use crate::{
     audio::Levelling,
+    config::Account,
     features::{
         downloads::confirm_remove_all,
         library::{SECTIONS, Section},
@@ -24,7 +25,7 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Setting {
-    Account,
+    Servers,
     StartPage,
     Appearance,
     Layout,
@@ -40,7 +41,7 @@ pub enum Setting {
 
 impl Setting {
     pub const ALL: [Self; 12] = [
-        Self::Account,
+        Self::Servers,
         Self::StartPage,
         Self::Appearance,
         Self::Layout,
@@ -56,7 +57,7 @@ impl Setting {
 
     pub fn pane(self) -> Pane {
         match self {
-            Self::Account | Self::StartPage => Pane::General,
+            Self::Servers | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout => Pane::Appearance,
             Self::StreamingQuality | Self::Levelling | Self::ReportPlays => Pane::Playback,
             Self::Music | Self::DownloadQuality | Self::Downloads | Self::Covers => Pane::Library,
@@ -66,7 +67,7 @@ impl Setting {
 
     pub fn words(self) -> &'static str {
         match self {
-            Self::Account => "account sign out log out user username server address",
+            Self::Servers => "servers account sign out log out user username address switch add",
             Self::StartPage => "open naviwave on startup start page launch home",
             Self::Appearance => "appearance theme system light dark mode colour color",
             Self::Layout => {
@@ -99,7 +100,7 @@ const PREVIEW: Size<Pixels> = size(px(104.), px(68.));
 impl SettingsView {
     pub(super) fn setting(&self, setting: Setting, cx: &mut Context<Self>) -> Div {
         match setting {
-            Setting::Account => self.account(cx),
+            Setting::Servers => self.servers(cx),
             Setting::StartPage => {
                 let page = self.choice(
                     "start-page",
@@ -197,20 +198,56 @@ impl SettingsView {
     }
 
     pub(super) fn general(&self, cx: &mut Context<Self>) -> Div {
-        let account = self.setting(Setting::Account, cx);
+        let servers = self.setting(Setting::Servers, cx);
         let start = self.setting(Setting::StartPage, cx);
         div()
-            .child(group(Some("Account"), [account], cx))
+            .child(group(Some("Servers"), [servers], cx))
             .child(group(Some("Startup"), [start], cx))
     }
 
-    fn account(&self, cx: &mut Context<Self>) -> Div {
-        let initial = self.account.username.chars().next().unwrap_or('?');
+    fn servers(&self, cx: &mut Context<Self>) -> Div {
+        let accounts = self
+            .accounts
+            .iter()
+            .enumerate()
+            .map(|(index, account)| self.server(index, account, cx))
+            .collect::<Vec<_>>();
+        let add = button("add-server", "Add Server…", cx)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::AddServer)));
+        div()
+            .children(accounts)
+            .child(div().flex().justify_end().py_2().child(add))
+    }
+
+    fn server(&self, index: usize, account: &Account, cx: &mut Context<Self>) -> Div {
+        let palette = palette(cx);
+        let current = *account == self.account;
+        let (color, text) = match current {
+            true => (palette.accent, palette.on_accent),
+            false => (palette.button, cx.theme().foreground),
+        };
+        let initial = account.username.chars().next().unwrap_or('?');
+        let switch = (!current).then(|| {
+            let account = account.clone();
+            button(("switch", index), "Switch", cx).on_click(
+                cx.listener(move |_, _, _, cx| cx.emit(SettingsEvent::Switch(account.clone()))),
+            )
+        });
+        let leaving = account.clone();
+        let leave = button(("sign-out", index), "Sign Out", cx).on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.accounts.retain(|account| *account != leaving);
+                cx.emit(SettingsEvent::SignOut(leaving.clone()));
+                cx.notify();
+            },
+        ));
         div()
             .flex()
             .items_center()
             .gap_3()
             .py_3()
+            .border_b_1()
+            .border_color(palette.line)
             .child(
                 div()
                     .flex()
@@ -219,8 +256,8 @@ impl SettingsView {
                     .justify_center()
                     .size(px(38.))
                     .rounded_full()
-                    .bg(palette(cx).accent)
-                    .text_color(palette(cx).on_accent)
+                    .bg(color)
+                    .text_color(text)
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(initial.to_uppercase().to_string()),
@@ -229,18 +266,21 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().truncate().child(self.account.username.clone()))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(palette(cx).muted)
-                            .child(self.account.url.clone()),
-                    ),
+                    .child(div().truncate().child(account.host()))
+                    .child(div().truncate().text_xs().text_color(palette.muted).child(
+                        match current {
+                            true => format!("{} · In use", account.username),
+                            false => account.username.clone(),
+                        },
+                    )),
             )
             .child(
-                button("sign-out", "Sign Out", cx)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::SignOut))),
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap_2()
+                    .children(switch)
+                    .child(leave),
             )
     }
 

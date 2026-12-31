@@ -13,6 +13,7 @@ pub mod playback;
 pub mod playlists;
 pub mod search;
 pub mod selection;
+pub mod servers;
 pub mod settings;
 pub mod songs;
 pub mod sorting;

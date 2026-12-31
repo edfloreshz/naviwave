@@ -2,6 +2,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _,
         button::{Button, ButtonVariants as _},
+        menu::DropdownMenu as _,
     },
     prelude::FluentBuilder as _,
     *,
@@ -14,24 +15,37 @@ use crate::{
     features::{
         catalog::SavedCatalog,
         library::{Library, LibraryEvent},
-        welcome::{Connected, Welcome},
+        servers::server_items,
+        welcome::{Connected, Welcome, WelcomeEvent},
     },
-    menu,
+    menu, store,
     subsonic::Subsonic,
     titlebar::{HEADER_HEIGHT, window_handle},
+    ui::MARGIN,
 };
 
 enum Screen {
     Starting,
     Connecting,
     Failed(SharedString),
-    Welcome(Entity<Welcome>, #[allow(dead_code)] Subscription),
-    Library(Entity<Library>, #[allow(dead_code)] Subscription),
+    Welcome {
+        view: Entity<Welcome>,
+        behind: Option<OpenLibrary>,
+        _subscription: Subscription,
+    },
+    Library(OpenLibrary),
+}
+
+struct OpenLibrary {
+    view: Entity<Library>,
+    account: Account,
+    _subscription: Subscription,
 }
 
 pub struct Shell {
     config: Config,
     screen: Screen,
+    attempt: usize,
 }
 
 impl Shell {
@@ -39,6 +53,7 @@ impl Shell {
         let mut this = Self {
             config: Config::load(),
             screen: Screen::Starting,
+            attempt: 0,
         };
         this.config.settings.appearance.apply(window, cx);
         cx.observe_window_appearance(window, |this, window, cx| {
@@ -59,29 +74,80 @@ impl Shell {
         .detach();
         match this.config.account.clone() {
             Some(account) => this.reconnect(account, window, cx),
-            None => this.welcome(None, window, cx),
+            None => this.welcome(None, None, window, cx),
         }
         this
     }
 
     fn welcome(
         &mut self,
+        account: Option<Account>,
         error: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let account = self.config.account.clone();
-        let view = cx.new(|cx| Welcome::new(account, error, window, cx));
-        let subscription = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
-            this.connected(event, window, cx)
-        });
-        self.screen = Screen::Welcome(view, subscription);
+        let view = cx.new(|cx| Welcome::new(false, account, error, window, cx));
+        self.show_welcome(view, None, window, cx);
+    }
+
+    fn add_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let library = match std::mem::replace(&mut self.screen, Screen::Starting) {
+            Screen::Library(library) => library,
+            other => {
+                self.screen = other;
+                return;
+            }
+        };
+        library.view.update(cx, |view, cx| view.hide(cx));
+        let view = cx.new(|cx| Welcome::new(true, None, None, window, cx));
+        self.show_welcome(view, Some(library), window, cx);
+    }
+
+    fn show_welcome(
+        &mut self,
+        view: Entity<Welcome>,
+        behind: Option<OpenLibrary>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                WelcomeEvent::Connected(connected) => this.connected(connected, window, cx),
+                WelcomeEvent::Cancelled => this.resume(window, cx),
+            });
+        self.attempt += 1;
+        self.screen = Screen::Welcome {
+            view,
+            behind,
+            _subscription: subscription,
+        };
         menu::show(Default::default(), cx);
         cx.notify();
     }
 
+    fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Screen::Welcome { behind, .. } = &mut self.screen
+            && let Some(library) = behind.take()
+        {
+            library.view.update(cx, |view, cx| view.resume(window, cx));
+            self.screen = Screen::Library(library);
+            cx.notify();
+        }
+    }
+
+    fn switch(&mut self, account: Account, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&self.screen, Screen::Library(library) if library.account == account) {
+            return;
+        }
+        self.config.select(account.clone());
+        self.save(cx);
+        self.reconnect(account, window, cx);
+    }
+
     fn reconnect(&mut self, account: Account, window: &mut Window, cx: &mut Context<Self>) {
         self.screen = Screen::Starting;
+        self.attempt += 1;
+        let attempt = self.attempt;
         cx.notify();
         let start = cx.background_spawn({
             let account = account.clone();
@@ -97,19 +163,26 @@ impl Shell {
                 Ok(Some(password)) => password,
                 missing => {
                     let error = missing.err().map(|error| error.to_string().into());
-                    return this.update_in(cx, |this, window, cx| this.welcome(error, window, cx));
+                    return this.update_in(cx, |this, window, cx| {
+                        if this.attempt == attempt {
+                            this.welcome(Some(account), error, window, cx);
+                        }
+                    });
                 }
             };
             let subsonic = if saved.is_some() {
                 Subsonic::new(&account, &password)
             } else {
                 this.update(cx, |this, cx| {
-                    this.screen = Screen::Connecting;
-                    cx.notify();
+                    if this.attempt == attempt {
+                        this.screen = Screen::Connecting;
+                        cx.notify();
+                    }
                 })?;
                 Subsonic::connect(&account, &password).await
             };
             this.update_in(cx, |this, window, cx| match subsonic {
+                _ if this.attempt != attempt => {}
                 Ok(subsonic) => this.open(account, subsonic, saved, window, cx),
                 Err(error) => {
                     this.screen = Screen::Failed(error.to_string().into());
@@ -120,29 +193,44 @@ impl Shell {
         .detach_and_log_err(cx);
     }
 
-    fn connected(&mut self, event: &Connected, window: &mut Window, cx: &mut Context<Self>) {
-        let account = event.account.clone();
-        let password = event.password.clone();
-        self.config.account = Some(account.clone());
+    fn connected(&mut self, connected: &Connected, window: &mut Window, cx: &mut Context<Self>) {
+        let Connected {
+            subsonic,
+            account,
+            password,
+        } = connected;
+        self.config.select(account.clone());
         let config = self.config.clone();
-        let saved = cx.background_spawn(async move {
-            config.save()?;
-            account.set_password(&password)
+        let saved = cx.background_spawn({
+            let (account, password) = (account.clone(), password.clone());
+            async move {
+                config.save()?;
+                account.set_password(&password)
+            }
         });
-        self.open(
-            event.account.clone(),
-            event.subsonic.clone(),
-            None,
-            window,
-            cx,
+        let same = matches!(
+            &self.screen,
+            Screen::Welcome { behind: Some(library), .. } if library.account == *account
         );
+        if same {
+            self.resume(window, cx);
+        } else {
+            self.screen = Screen::Starting;
+            self.attempt += 1;
+            let (attempt, subsonic, account) = (self.attempt, subsonic.clone(), account.clone());
+            cx.defer_in(window, move |this, window, cx| {
+                if this.attempt == attempt {
+                    this.open(account, subsonic, None, window, cx);
+                }
+            });
+        }
         cx.spawn(async move |this, cx| {
             let Err(error) = saved.await else {
                 return Ok(());
             };
             this.update(cx, |this, cx| {
-                if let Screen::Library(view, _) = &this.screen {
-                    view.update(cx, |library, cx| {
+                if let Screen::Library(library) = &this.screen {
+                    library.view.update(cx, |library, cx| {
                         library.show_error(format!("Your sign-in wasn't saved: {error}"), cx);
                     });
                 }
@@ -157,12 +245,24 @@ impl Shell {
             .detach_and_log_err(cx);
     }
 
-    fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(account) = self.config.account.clone() {
-            cx.background_spawn(async move { account.forget_password() })
-                .detach_and_log_err(cx);
+    fn sign_out(&mut self, account: &Account, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.config.account.as_ref() == Some(account);
+        self.config.remove(account);
+        self.save(cx);
+        let forgotten = account.clone();
+        cx.background_spawn(async move {
+            if let Some(folder) = forgotten.cache_folder() {
+                store::remove(&folder).ok();
+            }
+            forgotten.forget_password()
+        })
+        .detach_and_log_err(cx);
+        if current {
+            match self.config.account.clone() {
+                Some(next) => self.reconnect(next, window, cx),
+                None => self.welcome(Some(account.clone()), None, window, cx),
+            }
         }
-        self.welcome(None, window, cx);
     }
 
     fn open(
@@ -176,13 +276,17 @@ impl Shell {
         self.screen = match Player::open_default() {
             Ok(player) => {
                 let view = cx.new(|cx| {
+                    let account = account.clone();
                     Library::new(subsonic, player, account, saved, &self.config, window, cx)
                 });
                 let subscription =
                     cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
-                        LibraryEvent::SignOut => this.sign_out(window, cx),
+                        LibraryEvent::Switch(account) => this.switch(account.clone(), window, cx),
+                        LibraryEvent::AddServer => this.add_server(window, cx),
+                        LibraryEvent::SignOut(account) => this.sign_out(account, window, cx),
                         LibraryEvent::Rejected(error) => {
-                            this.welcome(Some(error.clone()), window, cx);
+                            let account = this.config.account.clone();
+                            this.welcome(account, Some(error.clone()), window, cx);
                         }
                         LibraryEvent::Orders(orders) => {
                             this.config.orders = *orders;
@@ -198,7 +302,11 @@ impl Shell {
                             this.save(cx);
                         }
                     });
-                Screen::Library(view, subscription)
+                Screen::Library(OpenLibrary {
+                    view,
+                    account,
+                    _subscription: subscription,
+                })
             }
             Err(error) => Screen::Failed(format!("Couldn't open audio output: {error}").into()),
         };
@@ -213,7 +321,19 @@ impl Shell {
             .justify_center()
             .gap_4()
             .size_full()
-            .child(error)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .child(error)
+                    .children(self.config.account.as_ref().map(|account| {
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(account.host())
+                    })),
+            )
             .child(
                 div()
                     .flex()
@@ -222,7 +342,8 @@ impl Shell {
                         Button::new("change")
                             .label("Sign in again")
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.welcome(None, window, cx);
+                                let account = this.config.account.clone();
+                                this.welcome(account, None, window, cx);
                             })),
                     )
                     .child(Button::new("retry").label("Try again").primary().on_click(
@@ -233,6 +354,43 @@ impl Shell {
                         }),
                     )),
             )
+    }
+
+    fn other_servers(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let stuck = match &self.screen {
+            Screen::Connecting | Screen::Failed(_) => true,
+            Screen::Welcome { behind, .. } => behind.is_none(),
+            Screen::Starting | Screen::Library(_) => false,
+        };
+        let current = self.config.account.as_ref();
+        let others = self.config.accounts.iter();
+        let others: Vec<_> = others
+            .filter(|account| Some(*account) != current)
+            .cloned()
+            .collect();
+        if !stuck || others.is_empty() {
+            return None;
+        }
+        let shell = cx.entity();
+        let button = Button::new("other-servers")
+            .label("Use another server")
+            .ghost()
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::BottomCenter, move |menu, _, _| {
+                let shell = shell.clone();
+                server_items(menu, &others, None, move |account, window, cx| {
+                    shell.update(cx, |shell, cx| shell.switch(account.clone(), window, cx));
+                })
+            });
+        Some(
+            div()
+                .absolute()
+                .bottom(MARGIN)
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(button),
+        )
     }
 }
 
@@ -249,8 +407,8 @@ impl Render for Shell {
                 .child("Connecting…")
                 .into_any_element(),
             Screen::Failed(error) => self.failed(error.clone(), cx).into_any_element(),
-            Screen::Welcome(view, _) => view.clone().into_any_element(),
-            Screen::Library(view, _) => view.clone().into_any_element(),
+            Screen::Welcome { view, .. } => view.clone().into_any_element(),
+            Screen::Library(library) => library.view.clone().into_any_element(),
         };
         let handle = (!matches!(self.screen, Screen::Library(..))).then(|| {
             let strip = div().absolute().top_0().left_0().w_full().h(HEADER_HEIGHT);
@@ -266,5 +424,6 @@ impl Render for Shell {
             .text_sm()
             .children(handle)
             .child(screen)
+            .children(self.other_servers(cx))
     }
 }

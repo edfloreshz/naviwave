@@ -99,6 +99,7 @@ pub enum Layout {
 pub struct Settings {
     pub appearance: Appearance,
     pub layout: Layout,
+    pub adaptive_accent: bool,
     pub start_page: Section,
     pub report_plays: bool,
     pub levelling: Levelling,
@@ -113,6 +114,7 @@ impl Default for Settings {
         Self {
             appearance: Appearance::default(),
             layout: Layout::default(),
+            adaptive_accent: false,
             start_page: Section::default(),
             report_plays: true,
             levelling: Levelling::default(),

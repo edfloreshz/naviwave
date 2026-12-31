@@ -32,6 +32,7 @@ use super::{
     tint::glow,
 };
 use crate::{
+    accent,
     audio::Player,
     config::{Account, Config},
     glass,
@@ -168,7 +169,10 @@ impl Library {
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
-            cx.on_release(|this, cx| this.settings_window.close(cx)),
+            cx.on_release(|this, cx| {
+                this.settings_window.close(cx);
+                accent::follow(None, cx);
+            }),
         ];
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -242,6 +246,7 @@ impl Library {
 
     pub fn hide(&mut self, cx: &mut Context<Self>) {
         self.hidden = true;
+        accent::follow(None, cx);
         self.settings_window.close(cx);
     }
 
@@ -577,6 +582,8 @@ impl Render for Library {
             .update(cx, |playback, cx| playback.side_panel(window, cx));
         let bar = self.playback.update(cx, |playback, cx| playback.bar(cx));
         self.update_tint(cx);
+        let adapts = self.settings.adaptive_accent && self.current().page.has_cover();
+        accent::follow(self.tint.filter(|_| adapts), cx);
         let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;
         let glass = glass::tint(cx.theme().sidebar, window);

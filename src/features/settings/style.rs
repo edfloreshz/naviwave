@@ -6,6 +6,8 @@ use gpui_kit::{
     *,
 };
 
+use crate::accent;
+
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub window: Hsla,
@@ -23,7 +25,7 @@ pub struct Palette {
 pub fn palette(cx: &App) -> Palette {
     let color = |hex| Hsla::from(rgb(hex));
     let theme = cx.theme();
-    let (accent, on_accent) = match cfg!(target_os = "macos") {
+    let (accent, on_accent) = match cfg!(target_os = "macos") || accent::is_set(cx) {
         true => (Some(theme.primary), theme.primary_foreground),
         false => (None, white()),
     };

@@ -4,9 +4,43 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 const HIGHLIGHT: f32 = 0.2;
 const TEXT_SELECTION: f32 = 0.3;
 const BRIGHT: f32 = 0.45;
+const GREY: f32 = 0.15;
+
+#[derive(Default)]
+pub struct Artwork(Option<Hsla>);
+
+impl Global for Artwork {}
+
+pub fn follow(tint: Option<Hsla>, cx: &mut App) {
+    let tint = tint.filter(|tint| tint.s >= GREY);
+    if artwork(cx) != tint {
+        cx.set_global(Artwork(tint));
+    }
+}
+
+pub fn is_set(cx: &App) -> bool {
+    artwork(cx).is_some() || system(Theme::global(cx).is_dark()).is_some()
+}
+
+fn artwork(cx: &App) -> Option<Hsla> {
+    cx.try_global::<Artwork>().and_then(|artwork| artwork.0)
+}
+
+fn readable(tint: Hsla, dark: bool) -> Hsla {
+    let lightness = match dark {
+        true => tint.l.clamp(0.6, 0.75),
+        false => tint.l.clamp(0.3, 0.45),
+    };
+    Hsla {
+        l: lightness,
+        ..tint
+    }
+}
 
 pub fn apply(cx: &mut App) {
-    let Some(accent) = system(Theme::global(cx).is_dark()) else {
+    let dark = Theme::global(cx).is_dark();
+    let chosen = artwork(cx).map(|tint| readable(tint, dark));
+    let Some(accent) = chosen.or_else(|| system(dark)) else {
         return;
     };
     let text = if luminance(accent) > BRIGHT {

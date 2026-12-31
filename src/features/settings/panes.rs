@@ -29,6 +29,7 @@ pub enum Setting {
     StartPage,
     Appearance,
     Layout,
+    AdaptiveAccent,
     StreamingQuality,
     Levelling,
     ReportPlays,
@@ -42,11 +43,12 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Servers,
         Self::StartPage,
         Self::Appearance,
         Self::Layout,
+        Self::AdaptiveAccent,
         Self::StreamingQuality,
         Self::Levelling,
         Self::ReportPlays,
@@ -62,7 +64,7 @@ impl Setting {
     pub fn pane(self) -> Pane {
         match self {
             Self::Servers | Self::StartPage => Pane::General,
-            Self::Appearance | Self::Layout => Pane::Appearance,
+            Self::Appearance | Self::Layout | Self::AdaptiveAccent => Pane::Appearance,
             Self::StreamingQuality | Self::Levelling | Self::ReportPlays => Pane::Playback,
             Self::Music
             | Self::DownloadQuality
@@ -81,6 +83,9 @@ impl Setting {
             Self::Appearance => "appearance theme system light dark mode colour color",
             Self::Layout => {
                 "album and playlist pages layout design default compact header title large cover artwork"
+            }
+            Self::AdaptiveAccent => {
+                "accent colour color match album playlist cover artwork adaptive dynamic theme"
             }
             Self::StreamingQuality => {
                 "streaming quality bitrate original lossless high medium low data convert"
@@ -141,6 +146,7 @@ impl SettingsView {
                 );
                 row("Album and playlist pages", detail, layout, cx)
             }
+            Setting::AdaptiveAccent => self.adaptive_accent(cx),
             Setting::StreamingQuality => {
                 let chosen = self.settings.streaming_quality;
                 let detail = match chosen {
@@ -324,6 +330,18 @@ impl SettingsView {
     fn appearance(&self, cx: &mut Context<Self>) -> Div {
         let choices = Appearance::ALL.map(|appearance| self.preview(appearance, cx));
         div().flex().justify_around().py_4().children(choices)
+    }
+
+    fn adaptive_accent(&self, cx: &mut Context<Self>) -> Div {
+        let adapt = Switch::new("adaptive-accent")
+            .checked(self.settings.adaptive_accent)
+            .color(palette(cx).accent)
+            .accessibility_label("Match accent to artwork")
+            .on_click(cx.listener(|this, checked, _, cx| {
+                this.change(|settings| settings.adaptive_accent = *checked, cx);
+            }));
+        let detail = "Takes the color of the open album or playlist cover.";
+        row("Match accent to artwork", detail, adapt, cx)
     }
 
     fn report_plays(&self, cx: &mut Context<Self>) -> Div {

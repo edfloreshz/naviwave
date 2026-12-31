@@ -60,6 +60,10 @@ impl Shell {
             this.config.settings.appearance.apply(window, cx);
         })
         .detach();
+        cx.observe_global_in::<accent::Artwork>(window, |this, window, cx| {
+            this.config.settings.appearance.apply(window, cx);
+        })
+        .detach();
         let mut changes = accent::changes();
         cx.spawn_in(window, async move |this, cx| {
             while changes.recv().await.is_some() {

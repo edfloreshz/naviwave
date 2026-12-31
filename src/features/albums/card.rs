@@ -1,5 +1,9 @@
 use gpui_kit::{
-    component::{ActiveTheme as _, Sizable as _},
+    assets::IconName,
+    component::{
+        ActiveTheme as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+    },
     prelude::FluentBuilder as _,
     *,
 };
@@ -40,16 +44,34 @@ pub fn album_card(
     let favourites = playback.read(cx).favourites().clone();
     let starred = favourites.read(cx).contains(&favourite);
     let star = div()
-        .absolute()
-        .top_2()
-        .right_2()
-        .rounded(px(6.))
-        .bg(cx.theme().background)
+        .flex_none()
         .when(!starred, |star| {
             star.opacity(0.)
                 .group_hover(group.clone(), |star| star.opacity(1.))
         })
         .child(star_button(favourite, &favourites, cx).small());
+    let artwork = SharedString::from(format!("artwork-{index}"));
+    let play = div()
+        .absolute()
+        .bottom_2()
+        .right_2()
+        .opacity(0.)
+        .group_hover(artwork.clone(), |play| play.opacity(1.))
+        .child(
+            Button::new("play-album")
+                .icon(IconName::Play)
+                .primary()
+                .rounded(px(16.))
+                .accessibility_label("Play")
+                .tooltip("Play")
+                .on_click({
+                    let (playback, album) = (playback.clone(), album.id.clone());
+                    move |_, _, cx| {
+                        cx.stop_propagation();
+                        playback.update(cx, |playback, cx| playback.play_album(&album, cx));
+                    }
+                }),
+        );
     draggable(
         div().id(("album", index)),
         Music::Album(album.clone()),
@@ -64,20 +86,33 @@ pub fn album_card(
     .hover(|card| card.opacity(0.85))
     .child(
         div()
+            .group(artwork)
             .relative()
             .child(cover(covers, album.cover.as_deref(), size, cx))
-            .child(star),
+            .child(play),
     )
     .child(
         div()
             .mt_2()
-            .truncate()
-            .font_weight(FontWeight::MEDIUM)
-            .child(album.name.clone()),
-    )
-    .child(
-        artist_links(&album.artist, &album.artists, open_artist)
-            .text_xs()
-            .text_color(cx.theme().muted_foreground),
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(album.name.clone()),
+                    )
+                    .child(
+                        artist_links(&album.artist, &album.artists, open_artist)
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            )
+            .child(star),
     )
 }

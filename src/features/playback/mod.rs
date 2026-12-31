@@ -326,6 +326,24 @@ impl Playback {
         self.play(next.map_or(first, |entry| entry.id), cx);
     }
 
+    pub fn play_album(&mut self, album: &str, cx: &mut Context<Self>) {
+        if let Some(songs) = self.catalog.read(cx).album_songs(album) {
+            self.play_all(&songs, None, cx);
+            return;
+        }
+        let request = self.request;
+        let songs = self.subsonic.songs(album);
+        cx.spawn(async move |this, cx| {
+            let songs = songs.await;
+            this.update(cx, |this, cx| match songs {
+                Ok(songs) if this.request == request => this.play_all(&songs, None, cx),
+                Ok(_) => {}
+                Err(error) => this.show_error(error.to_string(), cx),
+            })
+        })
+        .detach_and_log_err(cx);
+    }
+
     pub fn shuffle_all(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
         self.queue.set_shuffled(true);
         self.play_all(songs, None, cx);

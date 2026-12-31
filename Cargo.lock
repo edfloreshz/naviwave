@@ -4562,6 +4562,7 @@ dependencies = [
  "symphonia-opus",
  "tokio",
  "unicode-normalization",
+ "zbus 5.19.2",
 ]
 
 [[package]]

@@ -89,7 +89,12 @@ fn system(dark: bool) -> Option<Hsla> {
     found.get().map(Hsla::from)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn system(_: bool) -> Option<Hsla> {
+    portal::accent()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn system(_: bool) -> Option<Hsla> {
     None
 }
@@ -114,7 +119,77 @@ pub fn changes() -> UnboundedReceiver<()> {
             );
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(move || portal::watch(sender));
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     drop(sender);
     receiver
+}
+
+#[cfg(target_os = "linux")]
+mod portal {
+    use std::sync::Mutex;
+
+    use gpui_kit::{Hsla, Rgba};
+    use tokio::sync::mpsc::UnboundedSender;
+    use zbus::{
+        blocking::{Connection, Proxy},
+        zvariant::{OwnedValue, Value},
+    };
+
+    const NAMESPACE: &str = "org.freedesktop.appearance";
+    const KEY: &str = "accent-color";
+
+    static ACCENT: Mutex<Option<Hsla>> = Mutex::new(None);
+
+    pub fn accent() -> Option<Hsla> {
+        *ACCENT.lock().ok()?
+    }
+
+    pub fn watch(sender: UnboundedSender<()>) -> zbus::Result<()> {
+        let connection = Connection::session()?;
+        let settings = Proxy::new(
+            &connection,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+        )?;
+        let changes =
+            settings.receive_signal_with_args("SettingChanged", &[(0, NAMESPACE), (1, KEY)])?;
+        let current: zbus::Result<OwnedValue> = settings
+            .call("ReadOne", &(NAMESPACE, KEY))
+            .or_else(|_| settings.call("Read", &(NAMESPACE, KEY)));
+        if let Ok(value) = current {
+            keep(&value, &sender);
+        }
+        for change in changes {
+            let (_, _, value): (String, String, OwnedValue) = change.body().deserialize()?;
+            keep(&value, &sender);
+        }
+        Ok(())
+    }
+
+    fn keep(value: &Value, sender: &UnboundedSender<()>) {
+        if let Ok(mut accent) = ACCENT.lock() {
+            *accent = color(value);
+        }
+        sender.send(()).ok();
+    }
+
+    fn color(value: &Value) -> Option<Hsla> {
+        if let Value::Value(inner) = value {
+            return color(inner);
+        }
+        let (r, g, b) = <(f64, f64, f64)>::try_from(value.try_clone().ok()?).ok()?;
+        let parts = [r, g, b];
+        let valid = parts.iter().all(|part| (0. ..=1.).contains(part));
+        valid.then(|| {
+            Hsla::from(Rgba {
+                r: r as f32,
+                g: g as f32,
+                b: b as f32,
+                a: 1.,
+            })
+        })
+    }
 }

@@ -108,6 +108,7 @@ pub struct Settings {
     pub download_quality: Quality,
     pub cover_limit: Limit,
     pub download_limit: Limit,
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +125,7 @@ impl Default for Settings {
             download_quality: Quality::default(),
             cover_limit: Limit::Megabytes500,
             download_limit: Limit::Unlimited,
+            check_updates: true,
         }
     }
 }

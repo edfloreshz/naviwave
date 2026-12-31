@@ -18,6 +18,7 @@ use crate::{
     features::{
         downloads::confirm_remove_all,
         library::{SECTIONS, Section},
+        updates::{CURRENT, Check, open_download_page},
     },
     server::Quality,
     ui::{app_icon, count, file_size},
@@ -41,10 +42,11 @@ pub enum Setting {
     Covers,
     CoverLimit,
     Version,
+    CheckUpdates,
 }
 
 impl Setting {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Servers,
         Self::StartPage,
         Self::Appearance,
@@ -61,6 +63,7 @@ impl Setting {
         Self::Covers,
         Self::CoverLimit,
         Self::Version,
+        Self::CheckUpdates,
     ];
 
     pub fn pane(self) -> Pane {
@@ -76,7 +79,7 @@ impl Setting {
             | Self::DownloadLimit
             | Self::Covers
             | Self::CoverLimit => Pane::Library,
-            Self::Version => Pane::About,
+            Self::Version | Self::CheckUpdates => Pane::About,
         }
     }
 
@@ -115,7 +118,8 @@ impl Setting {
                 "saved cover limit cap maximum size cache artwork storage disk space"
             }
             Self::Covers => "saved covers clear cache artwork images storage disk space",
-            Self::Version => "about naviwave version independent navidrome jellyfin",
+            Self::Version => "about naviwave version update independent navidrome jellyfin",
+            Self::CheckUpdates => "check for updates automatically new version release github",
         }
     }
 }
@@ -239,12 +243,8 @@ impl SettingsView {
                 let detail = "The oldest covers are removed to make room.";
                 row("Saved cover limit", detail, limit, cx)
             }
-            Setting::Version => {
-                let version = div()
-                    .text_color(palette(cx).muted)
-                    .child(env!("CARGO_PKG_VERSION"));
-                row("Version", "", version, cx)
-            }
+            Setting::Version => self.version(cx),
+            Setting::CheckUpdates => self.check_updates(cx),
         }
     }
 
@@ -427,9 +427,44 @@ impl SettingsView {
         row("Saved covers", covers, clear, cx)
     }
 
+    fn version(&self, cx: &mut Context<Self>) -> Div {
+        let updates = self.updates.read(cx);
+        let available = updates.available();
+        let detail = match (available, updates.state()) {
+            (Some(version), _) => format!("Version {version} is out."),
+            (None, Check::NotYet) => String::new(),
+            (None, Check::Checking) => "Checking for updates…".to_owned(),
+            (None, Check::Done) => "You have the latest version.".to_owned(),
+            (None, Check::Failed) => "Couldn't check for updates.".to_owned(),
+        };
+        let button = if available.is_some() {
+            button("download-update", "Download", cx).on_click(|_, _, cx| open_download_page(cx))
+        } else {
+            button("check-updates", "Check Now", cx)
+                .disabled(updates.state() == Check::Checking)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.updates.update(cx, |updates, cx| updates.check(cx));
+                }))
+        };
+        row(format!("Version {CURRENT}"), detail, button, cx)
+    }
+
+    fn check_updates(&self, cx: &mut Context<Self>) -> Div {
+        let check = Switch::new("check-updates-automatically")
+            .checked(self.settings.check_updates)
+            .color(palette(cx).accent)
+            .accessibility_label("Check for updates automatically")
+            .on_click(cx.listener(|this, checked, _, cx| {
+                this.change(|settings| settings.check_updates = *checked, cx);
+            }));
+        let detail = "Asks GitHub once a day and tells you when a new version is out.";
+        row("Check for updates automatically", detail, check, cx)
+    }
+
     pub(super) fn about(&self, cx: &mut Context<Self>) -> Div {
         let muted = palette(cx).muted;
         let version = self.setting(Setting::Version, cx);
+        let check = self.setting(Setting::CheckUpdates, cx);
         div()
             .child(
                 div()
@@ -459,7 +494,7 @@ impl SettingsView {
                             .child("An independent app, not affiliated with or endorsed by the Navidrome or Jellyfin projects."),
                     ),
             )
-            .child(group(None, [version], cx))
+            .child(group(None, [version, check], cx))
     }
 
     fn choice<T: Copy + PartialEq + 'static>(

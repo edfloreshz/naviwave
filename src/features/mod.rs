@@ -19,4 +19,5 @@ pub mod song_info;
 pub mod songs;
 pub mod sorting;
 pub mod tint;
+pub mod updates;
 pub mod welcome;

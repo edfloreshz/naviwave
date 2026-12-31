@@ -3,6 +3,7 @@ mod jellyfin;
 mod models;
 mod problem;
 mod quality;
+mod release;
 mod subsonic;
 
 use std::{
@@ -36,6 +37,7 @@ pub use models::{
 };
 pub use problem::Problem;
 pub use quality::Quality;
+pub use release::{latest_version, numbers};
 
 pub const ALBUM_PAGE: usize = 200;
 pub const CONTENTS_VERSION: u32 = 4;

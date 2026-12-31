@@ -16,6 +16,7 @@ use crate::{
         catalog::SavedCatalog,
         library::{Library, LibraryEvent},
         servers::server_items,
+        updates::{Updates, VersionSkipped},
         welcome::{Connected, Welcome, WelcomeEvent},
     },
     menu,
@@ -51,8 +52,19 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let config = Config::load();
+        let updates = cx.new(|cx| {
+            let skipped = config.skipped_version.clone();
+            Updates::new(config.settings.check_updates, skipped, cx)
+        });
+        cx.subscribe(&updates, |this, _, VersionSkipped(version), cx| {
+            this.config.skipped_version = Some(version.clone());
+            this.save(cx);
+        })
+        .detach();
+        Updates::share(updates, cx);
         let mut this = Self {
-            config: Config::load(),
+            config,
             screen: Screen::Starting,
             attempt: 0,
         };
@@ -299,6 +311,9 @@ impl Shell {
                         }
                         LibraryEvent::Settings(settings) => {
                             this.config.settings = *settings;
+                            Updates::shared(cx).update(cx, |updates, cx| {
+                                updates.set_automatic(settings.check_updates, cx);
+                            });
                             settings.appearance.apply(window, cx);
                             this.save(cx);
                         }

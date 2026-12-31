@@ -41,6 +41,7 @@ pub struct Config {
     pub account: Option<Account>,
     pub accounts: Vec<Account>,
     pub volume: Option<f32>,
+    pub skipped_version: Option<String>,
     #[serde(flatten)]
     pub settings: Settings,
     #[serde(flatten)]

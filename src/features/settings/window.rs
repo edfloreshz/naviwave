@@ -20,6 +20,7 @@ use crate::{
         catalog::{Catalog, Filter},
         covers::Covers,
         downloads::Downloads,
+        updates::Updates,
     },
     glass,
     menu::{self, Search},
@@ -55,6 +56,7 @@ pub struct SettingsView {
     pub(super) catalog: Entity<Catalog>,
     pub(super) covers: Entity<Covers>,
     pub(super) downloads: Entity<Downloads>,
+    pub(super) updates: Entity<Updates>,
     pub(super) covers_size: Option<u64>,
     pane: Pane,
     search: Option<Entity<InputState>>,
@@ -63,6 +65,7 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     measure: Task<()>,
     searching: Option<Subscription>,
+    _updated: Subscription,
 }
 
 #[derive(Default)]
@@ -179,6 +182,7 @@ impl SettingsView {
         downloads: Entity<Downloads>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let updates = Updates::shared(cx);
         Self {
             settings,
             account,
@@ -194,6 +198,8 @@ impl SettingsView {
             scroll: ScrollHandle::new(),
             measure: Task::ready(()),
             searching: None,
+            _updated: cx.observe(&updates, |_, _, cx| cx.notify()),
+            updates,
         }
     }
 

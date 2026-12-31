@@ -31,6 +31,7 @@ use super::{
     songs::SongsPage,
     sorting::{Order, OrderChanged, Orders},
     tint::glow,
+    updates::Updates,
 };
 use crate::{
     accent,
@@ -67,6 +68,7 @@ pub struct Library {
     favorites: Entity<Favorites>,
     playback: Entity<Playback>,
     playlists: Entity<Playlists>,
+    updates: Entity<Updates>,
     search: Entity<InputState>,
     orders: Orders,
     panes: Panes,
@@ -80,7 +82,7 @@ pub struct Library {
     tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 12],
+    _subscriptions: [Subscription; 13],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -118,6 +120,7 @@ impl Library {
         let favorites = playback.read(cx).favorites().clone();
         let playlists = playback.read(cx).playlists().clone();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let updates = Updates::shared(cx);
         let subscriptions = [
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => this.search_changed(window, cx),
@@ -182,6 +185,7 @@ impl Library {
                 }
                 cx.emit(LibraryEvent::Settings(this.settings));
             }),
+            cx.observe(&updates, |_, _, cx| cx.notify()),
             cx.on_release(|this, cx| {
                 this.settings_window.close(cx);
                 accent::follow(None, cx);
@@ -209,6 +213,7 @@ impl Library {
             favorites,
             playback,
             playlists,
+            updates,
             search,
             orders: config.orders,
             panes: config.panes,

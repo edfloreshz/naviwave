@@ -19,6 +19,7 @@ use super::{
 use crate::{
     features::{
         dragging::DropTarget, menus::playlist_menu, playlists::name_new, servers::server_items,
+        updates::open_download_page,
     },
     glass,
     server::AlbumOrder,
@@ -131,7 +132,9 @@ impl Library {
                     .right(SETTINGS_RIGHT)
                     .flex()
                     .items_center()
+                    .gap_1()
                     .h(HEADER_HEIGHT)
+                    .children(self.update_button(cx))
                     .child(settings),
             )
             .children(window_controls(Side::Left, window, cx).map(|controls| {
@@ -161,6 +164,35 @@ impl Library {
             .child(window_handle("window-buttons", top))
             .child(div().flex_1().min_h_0().child(sidebar))
             .child(self.grip(Edge::Sidebar, width, cx))
+    }
+
+    fn update_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let version = self.updates.read(cx).notice()?;
+        let title = SharedString::from(format!("Naviwave {version} is out"));
+        let updates = self.updates.clone();
+        let icon = Icon::new(IconName::CircleArrowDown).text_color(cx.theme().primary);
+        let button = Button::new("update")
+            .icon(icon)
+            .ghost()
+            .small()
+            .tooltip(title.clone())
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+                let updates = updates.clone();
+                menu.label(title.clone())
+                    .item(
+                        PopupMenuItem::new("Download")
+                            .icon(IconName::Download)
+                            .on_click(|_, _, cx| open_download_page(cx)),
+                    )
+                    .item(
+                        PopupMenuItem::new("Skip this version")
+                            .icon(IconName::X)
+                            .on_click(move |_, _, cx| {
+                                updates.update(cx, |updates, cx| updates.skip(cx));
+                            }),
+                    )
+            });
+        Some(button)
     }
 
     fn server_selector(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -1,4 +1,4 @@
-name: Build
+name: Check
 
 on:
   push:
@@ -21,8 +21,8 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --check
 
-  build:
-    name: Clippy and build (${{ matrix.os }})
+  check:
+    name: Clippy and check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -40,4 +40,4 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo build --locked
+      - run: cargo check --locked

@@ -3,22 +3,20 @@ use gpui_kit::{component::input::SelectAll, *};
 use super::Library;
 use crate::{
     features::{
-        playback::{Panel, Playback},
+        playback::{Panel, on, playback_shortcuts},
         playlists::name_new,
         selection::{Command, SongList as _},
     },
     menu::{
-        self, Back, FilterPage, NewPlaylist, NextSong, OpenSettings, PlaySelected, PreviousSong,
-        Search, SelectSong, SetRepeat, Show, SkipBackward, SkipForward, ToggleFavorite,
-        ToggleLyrics, ToggleMute, TogglePlayback, ToggleQueue, ToggleShuffle, VolumeDown, VolumeUp,
+        self, Back, FilterPage, NewPlaylist, OpenSettings, PlaySelected, Search, SelectSong, Show,
+        ToggleLyrics, ToggleMiniPlayer, ToggleQueue,
     },
 };
 
-const VOLUME_STEP: f32 = 0.1;
-
 impl Library {
     pub fn with_shortcuts(&self, view: Div, cx: &mut Context<Self>) -> Div {
-        view.key_context(menu::LIBRARY)
+        playback_shortcuts(view, &self.playback)
+            .key_context(menu::LIBRARY)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, Show(section), window, cx| {
                 this.show(*section, window, cx);
@@ -52,37 +50,18 @@ impl Library {
             .on_action(cx.listener(|this, _: &PlaySelected, window, cx| {
                 this.command(Command::Play, window, cx);
             }))
-            .on_action(self.playback(|playback, SetRepeat(repeat), _, cx| {
-                playback.set_repeat(*repeat, cx);
-            }))
-            .on_action(self.playback(|playback, _: &ToggleQueue, _, cx| {
+            .on_action(on(&self.playback, |playback, _: &ToggleQueue, _, cx| {
                 playback.toggle_panel(Panel::Queue, cx);
             }))
-            .on_action(self.playback(|playback, _: &ToggleLyrics, _, cx| {
+            .on_action(on(&self.playback, |playback, _: &ToggleLyrics, _, cx| {
                 playback.toggle_panel(Panel::Lyrics, cx);
             }))
-            .on_action(self.playback(|playback, _: &TogglePlayback, _, cx| playback.toggle(cx)))
-            .on_action(self.playback(|playback, _: &NextSong, _, cx| playback.skip(cx)))
-            .on_action(self.playback(|playback, _: &PreviousSong, _, cx| playback.previous(cx)))
-            .on_action(self.playback(|playback, _: &SkipForward, _, cx| playback.skip_forward(cx)))
-            .on_action(self.playback(|playback, _: &SkipBackward, _, cx| {
-                playback.skip_backward(cx);
-            }))
-            .on_action(self.playback(|playback, _: &VolumeUp, window, cx| {
-                playback.change_volume(VOLUME_STEP, window, cx);
-            }))
-            .on_action(self.playback(|playback, _: &VolumeDown, window, cx| {
-                playback.change_volume(-VOLUME_STEP, window, cx);
-            }))
-            .on_action(self.playback(|playback, _: &ToggleMute, window, cx| {
-                playback.toggle_mute(window, cx);
-            }))
-            .on_action(self.playback(|playback, _: &ToggleShuffle, _, cx| {
-                playback.toggle_shuffle(cx);
-            }))
-            .on_action(self.playback(|playback, _: &ToggleFavorite, _, cx| {
-                playback.toggle_favorite(cx);
-            }))
+            .on_action(on(
+                &self.playback,
+                |playback, _: &ToggleMiniPlayer, _, cx| {
+                    playback.toggle_mini_player(cx);
+                },
+            ))
     }
 
     fn command(&self, command: Command, window: &Window, cx: &mut Context<Self>) {
@@ -102,16 +81,6 @@ impl Library {
         if self.menu != Some(status) {
             self.menu = Some(status);
             cx.defer(move |cx| menu::show(status, cx));
-        }
-    }
-
-    fn playback<A: Action>(
-        &self,
-        act: impl Fn(&mut Playback, &A, &mut Window, &mut Context<Playback>) + 'static,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        let playback = self.playback.clone();
-        move |action, window, cx| {
-            playback.update(cx, |playback, cx| act(playback, action, window, cx));
         }
     }
 }

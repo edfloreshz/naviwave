@@ -202,6 +202,15 @@ impl Playback {
                     .selected(self.panel == Some(Panel::Queue))
                     .tooltip("Queue")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Queue, cx))),
+            )
+            .child(
+                Button::new("mini-player")
+                    .icon(IconName::PictureInPicture2)
+                    .ghost()
+                    .small()
+                    .selected(self.mini)
+                    .tooltip("Mini player")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_mini_player(cx))),
             );
         let content = div()
             .flex()
@@ -259,7 +268,7 @@ impl Playback {
             content
                 .child(current)
                 .child(center)
-                .child(volume.justify_end().w(px(216.)).flex_none())
+                .child(volume.justify_end().w(px(252.)).flex_none())
         };
 
         div()

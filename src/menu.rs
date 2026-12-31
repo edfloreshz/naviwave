@@ -30,6 +30,7 @@ actions!(
         Back,
         ToggleQueue,
         ToggleLyrics,
+        ToggleMiniPlayer,
         TogglePlayback,
         NextSong,
         PreviousSong,
@@ -70,6 +71,7 @@ pub fn init(cx: &mut App) {
     bind("secondary-[", Back, library, cx);
     bind("alt-secondary-u", ToggleQueue, library, cx);
     bind("alt-secondary-l", ToggleLyrics, library, cx);
+    bind("shift-secondary-m", ToggleMiniPlayer, library, cx);
     bind("space", TogglePlayback, Some(LIBRARY_NOT_TYPING), cx);
     for (key, down) in [("up", false), ("down", true)] {
         for (keys, extend) in [(key.to_owned(), false), (format!("shift-{key}"), true)] {
@@ -194,6 +196,8 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::action("Minimise", Minimise),
             MenuItem::action("Zoom", Zoom),
             MenuItem::action("Close", CloseWindow),
+            MenuItem::separator(),
+            MenuItem::action("Mini Player", ToggleMiniPlayer),
         ]),
     ]);
 }

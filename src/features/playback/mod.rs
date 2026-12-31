@@ -3,10 +3,12 @@ mod bar;
 mod commands;
 mod controls;
 mod lyrics_panel;
+mod mini;
 mod plays;
 mod queue;
 mod queue_panel;
 mod saved;
+mod shortcuts;
 mod song_row;
 
 use std::{
@@ -54,6 +56,7 @@ pub use commands::Status;
 pub use plays::PlaysReported;
 pub use queue::Repeat;
 pub use queue_panel::DraggedEntry;
+pub use shortcuts::{on, playback_shortcuts};
 pub use song_row::{song_heading, song_row};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -123,6 +126,7 @@ pub struct Playback {
     saving: bool,
     saved_place: Option<Place>,
     controls: Option<Controls>,
+    mini: bool,
     _subscriptions: [Subscription; 9],
 }
 
@@ -276,6 +280,7 @@ impl Playback {
             saving: false,
             saved_place: None,
             controls,
+            mini: false,
             _subscriptions: subscriptions,
         }
     }

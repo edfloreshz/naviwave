@@ -82,7 +82,7 @@ pub struct Library {
     tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 13],
+    _subscriptions: [Subscription; 14],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -186,8 +186,15 @@ impl Library {
                 cx.emit(LibraryEvent::Settings(this.settings));
             }),
             cx.observe(&updates, |_, _, cx| cx.notify()),
+            cx.observe(&playback, |this, _, cx| {
+                if !this.hidden {
+                    this.update_menu(cx);
+                }
+            }),
             cx.on_release(|this, cx| {
                 this.settings_window.close(cx);
+                this.playback
+                    .update(cx, |playback, cx| playback.close_mini_player(cx));
                 accent::follow(None, cx);
             }),
         ];
@@ -268,6 +275,8 @@ impl Library {
         self.hidden = true;
         accent::follow(None, cx);
         self.settings_window.close(cx);
+        self.playback
+            .update(cx, |playback, cx| playback.close_mini_player(cx));
     }
 
     pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {

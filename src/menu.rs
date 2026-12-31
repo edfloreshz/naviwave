@@ -4,6 +4,7 @@ use gpui_kit::{
 };
 
 use crate::{
+    closing,
     features::{
         library::{SECTIONS, Section},
         playback::{Panel, Repeat, Sleep, Status},
@@ -23,6 +24,7 @@ actions!(
         HideOthers,
         ShowAll,
         CloseWindow,
+        ShowMainWindow,
         OpenSettings,
         Minimise,
         Zoom,
@@ -120,10 +122,11 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
-    cx.on_action(|_: &CloseWindow, cx| on_window(cx, |window| window.remove_window()));
-    cx.on_action(|_: &Minimise, cx| on_window(cx, |window| window.minimize_window()));
-    cx.on_action(|_: &Zoom, cx| on_window(cx, |window| window.zoom_window()));
-    cx.on_action(|_: &FullScreen, cx| on_window(cx, |window| window.toggle_fullscreen()));
+    cx.on_action(|_: &CloseWindow, cx| on_window(cx, closing::close));
+    cx.on_action(|_: &ShowMainWindow, cx| cx.defer(closing::show));
+    cx.on_action(|_: &Minimise, cx| on_window(cx, |window, _| window.minimize_window()));
+    cx.on_action(|_: &Zoom, cx| on_window(cx, |window, _| window.zoom_window()));
+    cx.on_action(|_: &FullScreen, cx| on_window(cx, |window, _| window.toggle_fullscreen()));
 }
 
 fn bind(keys: &str, action: impl Action, context: Option<&str>, cx: &mut App) {
@@ -137,10 +140,10 @@ fn bind(keys: &str, action: impl Action, context: Option<&str>, cx: &mut App) {
     cx.bind_keys([binding]);
 }
 
-fn on_window(cx: &mut App, act: impl FnOnce(&mut Window) + 'static) {
+fn on_window(cx: &mut App, act: impl FnOnce(&mut Window, &mut App) + 'static) {
     cx.defer(move |cx| {
         if let Some(window) = cx.active_window() {
-            window.update(cx, |_, window, _| act(window)).ok();
+            window.update(cx, |_, window, cx| act(window, cx)).ok();
         }
     });
 }
@@ -222,6 +225,7 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::action("Zoom", Zoom),
             MenuItem::action("Close", CloseWindow),
             MenuItem::separator(),
+            MenuItem::action("Naviwave", ShowMainWindow),
             MenuItem::action("Mini Player", ToggleMiniPlayer),
         ]),
     ]);

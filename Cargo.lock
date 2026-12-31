@@ -4552,6 +4552,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "opensubsonic",
+ "raw-window-handle",
  "reqwest 0.13.6",
  "rtrb",
  "rubato",

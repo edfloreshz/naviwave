@@ -32,6 +32,7 @@ use crate::{
 };
 
 const SIZE: Size<Pixels> = size(px(700.), px(500.));
+const SMALLEST: Size<Pixels> = size(px(620.), px(400.));
 const SIDEBAR_WIDTH: Pixels = px(200.);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -134,7 +135,7 @@ impl SettingsWindow {
             titlebar: Some(titlebar::options()),
             app_owns_titlebar_drag: REPLACES_TITLEBAR,
             window_decorations: titlebar::DECORATIONS,
-            is_resizable: false,
+            window_min_size: Some(SMALLEST),
             is_minimizable: false,
             window_background: glass::background(),
             ..Default::default()

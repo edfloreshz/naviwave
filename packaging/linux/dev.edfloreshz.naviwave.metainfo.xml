@@ -30,6 +30,15 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.1" date="2026-12-31">
+      <description>
+        <ul>
+          <li>The sidebar can be resized by dragging its edge</li>
+          <li>The player can be made taller for larger album art</li>
+          <li>The queue and lyrics panel can be resized</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-31">
       <description>
         <ul>

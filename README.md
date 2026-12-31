@@ -15,26 +15,33 @@
 
 ## Features
 
-- Browse albums, artists, genres and playlists, with search and filtering
-- Create and edit playlists, and mark favorites
-- Queue, shuffle, repeat and lyrics
-- Download music to listen later
-- Choose streaming and download quality, and even out volume between songs
+- Connect to Navidrome, Subsonic and Jellyfin servers, and switch between them
+- Browse albums, artists, songs and genres, with instant search, filtering and sorting
+- Create and edit playlists, mark favorites, and drag music onto playlists or the queue
+- Shuffle, repeat and reorder the queue, and look back at what you've played
+- Keep similar music playing with Autoplay when the queue ends
+- Follow along with synced lyrics
+- Download albums, playlists and songs to play them offline
+- Choose streaming and download quality, and even out volume with ReplayGain
 - Control playback with your desktop's media controls
-- Switch between several servers
-- Light and dark appearance, with a compact layout
+- Light and dark appearance, with colors taken from the artwork
+- Resizable sidebar, player, queue and lyrics
 
 ## Install
 
 Download the latest build from the [releases page](https://github.com/edfloreshz/naviwave/releases/latest). You also need a Navidrome, Subsonic or Jellyfin server to connect to.
 
-### Flatpak
+### Linux
+
+The Flatpak and AppImage are for x86_64. Passwords are saved through the Secret Service, so you need a keyring such as GNOME Keyring or KWallet.
+
+To install the Flatpak:
 
 ```sh
 flatpak install --user Naviwave.flatpak
 ```
 
-### AppImage
+To run the AppImage:
 
 ```sh
 chmod +x Naviwave-*.AppImage
@@ -43,9 +50,7 @@ chmod +x Naviwave-*.AppImage
 
 ### macOS
 
-Open the `.dmg` and drag Naviwave to Applications. The app is not notarized, so macOS blocks it the first time. Allow it under **System Settings → Privacy & Security → Open Anyway**.
-
-On Linux, passwords are saved through the Secret Service, so you need a keyring such as GNOME Keyring or KWallet.
+The app needs macOS 12 or later, and runs on Apple silicon and Intel. Open the `.dmg` and drag Naviwave to Applications. The app is not notarized, so macOS blocks it the first time. Allow it under **System Settings → Privacy & Security → Open Anyway**.
 
 ## Build from source
 
@@ -76,4 +81,6 @@ just check
 
 ## License
 
-Naviwave is licensed under the [GNU General Public License v3.0 only](LICENSE).
+Naviwave is an independent app, not affiliated with or endorsed by the Navidrome or Jellyfin projects.
+
+It is licensed under the [GNU General Public License v3.0 only](LICENSE).

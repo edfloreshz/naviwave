@@ -5,20 +5,23 @@ use gpui_kit::{
     *,
 };
 
-use crate::features::playback::Playback;
+use crate::{features::playback::Playback, server::Playlist};
 
 const ICON_SIZE: Pixels = px(16.);
 const REACH: Pixels = px(-4.);
 
 pub fn playlist_icon(id: &str, group: SharedString, playback: &Entity<Playback>, cx: &App) -> Div {
     let playlists = playback.read(cx).playlists().read(cx);
-    let songs = playlists
-        .get(id)
-        .and_then(|playlist| playlist.songs.as_ref());
+    let playlist = playlists.get(id);
+    let symbol = match playlist.is_some_and(Playlist::is_smart) {
+        true => IconName::ListFilter,
+        false => IconName::ListMusic,
+    };
+    let songs = playlist.and_then(|playlist| playlist.songs.as_ref());
     let playable = songs.is_some_and(|songs| !songs.is_empty());
     let icon = div()
         .size(ICON_SIZE)
-        .child(Icon::new(IconName::ListMusic).size(ICON_SIZE));
+        .child(Icon::new(symbol).size(ICON_SIZE));
     let (id, playback) = (id.to_owned(), playback.clone());
     div()
         .relative()

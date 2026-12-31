@@ -4,12 +4,12 @@ use super::Library;
 use crate::{
     features::{
         playback::{Panel, on, playback_shortcuts},
-        playlists::name_new,
+        playlists::{name_new, new_smart},
         selection::{Command, SongList as _},
     },
     menu::{
-        self, Back, FilterPage, NewPlaylist, OpenSettings, PlaySelected, Search, SelectSong, Show,
-        ToggleLyrics, ToggleMiniPlayer, ToggleQueue,
+        self, Back, FilterPage, NewPlaylist, NewSmartPlaylist, OpenSettings, PlaySelected, Search,
+        SelectSong, Show, ToggleLyrics, ToggleMiniPlayer, ToggleQueue,
     },
 };
 
@@ -25,6 +25,9 @@ impl Library {
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &NewPlaylist, window, cx| {
                 name_new(&this.playlists, Vec::new(), window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewSmartPlaylist, window, cx| {
+                new_smart(&this.playlists, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Search, window, cx| {
                 this.search.update(cx, |search, cx| {

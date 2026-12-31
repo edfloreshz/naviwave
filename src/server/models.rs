@@ -166,6 +166,12 @@ pub fn relocate<T>(items: &mut Vec<T>, moved: &[usize], to: usize) {
 }
 
 impl Playlist {
+    pub const SMART: &str = "smart-";
+
+    pub fn is_smart(&self) -> bool {
+        self.id.starts_with(Self::SMART)
+    }
+
     pub fn missing(&self, songs: &[Arc<Song>]) -> Vec<Arc<Song>> {
         let known = self.songs.as_deref().unwrap_or_default();
         let known: HashSet<&str> = known.iter().map(|song| song.id.as_str()).collect();

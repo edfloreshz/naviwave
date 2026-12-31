@@ -62,12 +62,16 @@ pub fn confirm_delete(
     let playlists = playlists.clone();
     let id = playlist.id.clone();
     let title = SharedString::from(format!("Delete “{}”?", playlist.name));
+    let detail = match playlist.is_smart() {
+        true => "The songs stay in your library.",
+        false => "It will be deleted from your server. The songs stay in your library.",
+    };
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let playlists = playlists.clone();
         let id = id.clone();
         dialog
             .title(title.clone())
-            .description("It will be deleted from your server. The songs stay in your library.")
+            .description(detail)
             .button_props(
                 DialogButtonProps::default()
                     .ok_text("Delete")

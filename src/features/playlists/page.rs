@@ -11,7 +11,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Playlists, confirm_delete, rename};
+use super::{Playlists, confirm_delete, edit_smart, rename};
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler, song_credits},
@@ -206,6 +206,8 @@ impl PlaylistPage {
         if songs.is_empty() {
             let text = if playlist.editable {
                 "Nothing here yet. Point at any song and use “Add to playlist”."
+            } else if playlist.is_smart() {
+                "No songs match right now. They appear here as soon as they do."
             } else {
                 "Nothing here yet."
             };
@@ -233,7 +235,7 @@ impl PlaylistPage {
             return Vec::new();
         };
         let empty = self.shown.is_empty();
-        let more = playlist.editable.then(|| {
+        let more = (playlist.editable || playlist.is_smart()).then(|| {
             let playlists = self.playlists.clone();
             let playlist = playlist.clone();
             Button::new("playlist-more")
@@ -243,18 +245,20 @@ impl PlaylistPage {
                 .dropdown_menu(move |menu, _, _| {
                     let (renamed, deleted) = (playlist.clone(), playlist.clone());
                     let (names, deletes) = (playlists.clone(), playlists.clone());
-                    menu.item(
-                        PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+                    let edit = match renamed.is_smart() {
+                        true => PopupMenuItem::new("Edit…").on_click(move |_, window, cx| {
+                            edit_smart(&names, &renamed.id, window, cx);
+                        }),
+                        false => PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
                             rename(&names, &renamed, window, cx);
                         }),
-                    )
-                    .item(
-                        PopupMenuItem::new("Delete…")
-                            .danger()
-                            .on_click(move |_, window, cx| {
+                    };
+                    menu.item(edit)
+                        .item(PopupMenuItem::new("Delete…").danger().on_click(
+                            move |_, window, cx| {
                                 confirm_delete(&deletes, &deleted, window, cx);
-                            }),
-                    )
+                            },
+                        ))
                 })
         });
         let downloads = self.playback.read(cx).downloads();

@@ -164,7 +164,10 @@ impl Playback {
         let progress = cx.new(|_| slider(0.));
         let volume = cx.new(|_| slider(volume));
         let favorites = cx.new(|cx| Favorites::new(backend.clone(), folder.clone(), cx));
-        let playlists = cx.new(|cx| Playlists::new(backend.clone(), folder.clone(), cx));
+        let playlists = cx.new(|cx| {
+            let (catalog, favorites) = (catalog.clone(), favorites.clone());
+            Playlists::new(backend.clone(), folder.clone(), catalog, favorites, cx)
+        });
         let plays = cx.new(|cx| Plays::new(backend.clone(), folder.clone(), cx));
         let downloads = cx.new(|cx| {
             Downloads::new(

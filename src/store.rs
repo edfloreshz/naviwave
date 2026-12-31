@@ -15,11 +15,13 @@ pub const SYNC: &str = "sync";
 pub const FAVORITES: &str = "favorites";
 pub const PLAYLISTS: &str = "playlists";
 pub const UNSENT: &str = "unsent";
+pub const SMART_PLAYLISTS: &str = "smart-playlists";
 pub const DOWNLOADS: &str = "downloads";
 
 const FORMAT: u32 = 2;
 const LIBRARY_FORMAT: u32 = 3;
 const DOWNLOADS_FORMAT: u32 = 1;
+const SMART_PLAYLISTS_FORMAT: u32 = 1;
 
 static WRITING: Mutex<()> = Mutex::new(());
 
@@ -43,6 +45,7 @@ fn format_of(name: &str) -> u32 {
     match name {
         LIBRARY => LIBRARY_FORMAT,
         DOWNLOADS => DOWNLOADS_FORMAT,
+        SMART_PLAYLISTS => SMART_PLAYLISTS_FORMAT,
         _ => FORMAT,
     }
 }

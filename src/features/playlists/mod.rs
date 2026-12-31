@@ -2,12 +2,16 @@ mod dialogs;
 mod icon;
 mod menu;
 mod page;
+mod smart;
+mod smart_form;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui_kit::*;
 
+use super::{catalog::Catalog, favorites::Favorites};
 use crate::{
+    config,
     server::{Backend, Playlist, PlaylistChange, Problem, Song},
     store,
 };
@@ -16,6 +20,9 @@ pub use dialogs::{confirm_delete, name_new, rename};
 pub use icon::playlist_icon;
 pub use menu::{add_button, add_items, add_missing};
 pub use page::{DraggedSong, PlaylistPage};
+pub use smart_form::{edit_smart, new_smart};
+
+use smart::{Rules, SmartPlaylist};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_AFTER: Duration = Duration::from_secs(15);
@@ -34,21 +41,40 @@ struct Change {
 pub struct Playlists {
     backend: Backend,
     folder: Option<PathBuf>,
+    catalog: Entity<Catalog>,
+    favorites: Entity<Favorites>,
     playlists: Vec<Playlist>,
+    smart: Vec<SmartPlaylist>,
     waiting: VecDeque<Change>,
     changes: usize,
     loaded: bool,
     error: Option<SharedString>,
     sending: Option<Task<()>>,
     _refreshing: Task<()>,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<PlaylistsEvent> for Playlists {}
 
 impl Playlists {
-    pub fn new(backend: Backend, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        backend: Backend,
+        folder: Option<PathBuf>,
+        catalog: Entity<Catalog>,
+        favorites: Entity<Favorites>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let subscriptions = [
+            cx.observe(&catalog, |this, _, cx| this.fill_smart(cx)),
+            cx.observe(&favorites, |this, _, cx| this.fill_smart(cx)),
+        ];
+        let smart = config::folder().ok();
+        let smart = smart.and_then(|folder| store::load(&folder, store::SMART_PLAYLISTS));
         let mut this = Self {
             backend,
+            catalog,
+            favorites,
+            smart: smart.unwrap_or_default(),
             playlists: folder
                 .as_deref()
                 .and_then(|folder| store::load(folder, store::PLAYLISTS))
@@ -60,7 +86,9 @@ impl Playlists {
             error: None,
             sending: None,
             _refreshing: Task::ready(()),
+            _subscriptions: subscriptions,
         };
+        this.fill_smart(cx);
         this.refresh(cx);
         this
     }
@@ -71,6 +99,59 @@ impl Playlists {
 
     pub fn get(&self, id: &str) -> Option<&Playlist> {
         self.playlists.iter().find(|playlist| playlist.id == id)
+    }
+
+    pub fn catalog(&self) -> &Entity<Catalog> {
+        &self.catalog
+    }
+
+    pub fn smart(&self, id: &str) -> Option<&SmartPlaylist> {
+        self.smart.iter().find(|playlist| playlist.id == id)
+    }
+
+    pub fn matching(&self, rules: &Rules, cx: &App) -> Option<Vec<Arc<Song>>> {
+        rules.songs(self.catalog.read(cx), self.favorites.read(cx))
+    }
+
+    pub fn save_smart(&mut self, playlist: SmartPlaylist, cx: &mut Context<Self>) {
+        let id = playlist.id.clone();
+        let known = self.smart.iter_mut().find(|known| known.id == id);
+        let new = known.is_none();
+        match known {
+            Some(known) => *known = playlist,
+            None => self.smart.push(playlist),
+        }
+        self.keep_smart(cx);
+        self.fill_smart(cx);
+        if new {
+            cx.emit(PlaylistsEvent::Created(id));
+        }
+    }
+
+    fn delete_smart(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.smart.retain(|playlist| playlist.id != id);
+        self.keep_smart(cx);
+        self.fill_smart(cx);
+        cx.emit(PlaylistsEvent::Deleted(id.to_owned()));
+    }
+
+    fn keep_smart(&self, cx: &mut Context<Self>) {
+        let saved = config::folder()
+            .and_then(|folder| store::save(&folder, store::SMART_PLAYLISTS, &self.smart));
+        if let Err(error) = saved {
+            self.failed("save your smart playlists", &error, cx);
+        }
+    }
+
+    fn fill_smart(&mut self, cx: &mut Context<Self>) {
+        self.playlists.retain(|playlist| !playlist.is_smart());
+        if !self.smart.is_empty() {
+            let (catalog, favorites) = (self.catalog.read(cx), self.favorites.read(cx));
+            let filled = self.smart.iter().map(|it| it.fill(catalog, favorites));
+            self.playlists.extend(filled);
+            self.sort();
+        }
+        cx.notify();
     }
 
     pub fn error(&self) -> Option<SharedString> {
@@ -117,6 +198,12 @@ impl Playlists {
         let Some(index) = self.playlists.iter().position(|it| it.id == id) else {
             return;
         };
+        if self.playlists[index].is_smart() {
+            if matches!(change, PlaylistChange::Delete) {
+                self.delete_smart(id, cx);
+            }
+            return;
+        }
         self.waiting.push_back(Change {
             before: self.playlists[index].clone(),
             change: change.clone(),
@@ -160,7 +247,7 @@ impl Playlists {
                             Vec::new()
                         }
                     };
-                    cx.notify();
+                    this.fill_smart(cx);
                     Some(outdated)
                 });
                 let Ok(outdated) = outdated else { return };
@@ -309,7 +396,9 @@ impl Playlists {
         if let Some(folder) = &self.folder
             && self.waiting.is_empty()
         {
-            store::save(folder, store::PLAYLISTS, &self.playlists).ok();
+            let playlists = self.playlists.iter().filter(|it| !it.is_smart());
+            let playlists: Vec<_> = playlists.collect();
+            store::save(folder, store::PLAYLISTS, &playlists).ok();
         }
     }
 }

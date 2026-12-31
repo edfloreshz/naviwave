@@ -18,7 +18,10 @@ use super::{
 };
 use crate::{
     features::{
-        dragging::DropTarget, menus::playlist_menu, playlists::name_new, servers::server_items,
+        dragging::DropTarget,
+        menus::playlist_menu,
+        playlists::{name_new, new_smart},
+        servers::server_items,
         updates::open_download_page,
     },
     glass,
@@ -99,7 +102,21 @@ impl Library {
                     .ghost()
                     .xsmall()
                     .tooltip("New playlist")
-                    .on_click(move |_, window, cx| name_new(&playlists, Vec::new(), window, cx));
+                    .dropdown_menu(move |menu, _, _| {
+                        let (plain, smart) = (playlists.clone(), playlists.clone());
+                        menu.item(
+                            PopupMenuItem::new("New playlist…")
+                                .icon(IconName::ListMusic)
+                                .on_click(move |_, window, cx| {
+                                    name_new(&plain, Vec::new(), window, cx);
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new("New smart playlist…")
+                                .icon(IconName::ListFilter)
+                                .on_click(move |_, window, cx| new_smart(&smart, window, cx)),
+                        )
+                    });
                 let area = div().rounded(px(4.));
                 drop_area(area, &DropTarget::NewPlaylist, &playback, color).child(button)
             })

@@ -25,6 +25,7 @@ actions!(
         Zoom,
         FullScreen,
         NewPlaylist,
+        NewSmartPlaylist,
         Search,
         FilterPage,
         Back,
@@ -65,6 +66,7 @@ pub fn init(cx: &mut App) {
     bind("secondary-q", Quit, None, cx);
     bind("secondary-w", CloseWindow, None, cx);
     bind("secondary-n", NewPlaylist, library, cx);
+    bind("alt-secondary-n", NewSmartPlaylist, library, cx);
     bind("secondary-f", Search, library, cx);
     bind("secondary-f", Search, Some(SETTINGS), cx);
     bind("alt-secondary-f", FilterPage, library, cx);
@@ -147,7 +149,10 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::separator(),
             MenuItem::action("Quit Naviwave", Quit),
         ]),
-        Menu::new("File").items([MenuItem::action("New Playlist…", NewPlaylist)]),
+        Menu::new("File").items([
+            MenuItem::action("New Playlist…", NewPlaylist),
+            MenuItem::action("New Smart Playlist…", NewSmartPlaylist),
+        ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),
             MenuItem::os_action("Redo", Redo, OsAction::Redo),

@@ -181,7 +181,11 @@ fn folder_in(directory: &Path) -> PathBuf {
     folder
 }
 
-fn path() -> Result<PathBuf> {
+pub fn folder() -> Result<PathBuf> {
     let directory = dirs::config_dir().context("no configuration folder")?;
-    Ok(folder_in(&directory).join("config.json"))
+    Ok(folder_in(&directory))
+}
+
+fn path() -> Result<PathBuf> {
+    Ok(folder()?.join("config.json"))
 }

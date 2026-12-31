@@ -13,7 +13,7 @@ use super::{
     artists::OpenArtist,
     downloads::{Target, download_item},
     playback::{GoToAlbum, Playback},
-    playlists::{add_items, confirm_delete, rename},
+    playlists::{add_items, confirm_delete, edit_smart, rename},
     selection::SongList,
     song_info,
 };
@@ -125,23 +125,25 @@ pub fn playlist_menu(
         let menu = queue_items(menu, &songs, &playback);
         let downloads = playback.read(cx).downloads();
         let menu = download_item(menu, Target::Playlist(id.clone()), downloads, cx);
-        if !playlist.editable {
+        if !playlist.editable && !playlist.is_smart() {
             return menu;
         }
         let (renamed, deleted) = (playlist.clone(), playlist);
         let deletes = playlists.clone();
-        menu.separator()
-            .item(
-                PopupMenuItem::new("Rename…")
-                    .icon(IconName::Pencil)
-                    .on_click(move |_, window, cx| rename(&playlists, &renamed, window, cx)),
-            )
-            .item(
-                PopupMenuItem::new("Delete…")
-                    .icon(IconName::Trash)
-                    .danger()
-                    .on_click(move |_, window, cx| confirm_delete(&deletes, &deleted, window, cx)),
-            )
+        let edit = match renamed.is_smart() {
+            true => PopupMenuItem::new("Edit…").on_click(move |_, window, cx| {
+                edit_smart(&playlists, &renamed.id, window, cx);
+            }),
+            false => PopupMenuItem::new("Rename…")
+                .on_click(move |_, window, cx| rename(&playlists, &renamed, window, cx)),
+        };
+        let edit = edit.icon(IconName::Pencil);
+        menu.separator().item(edit).item(
+            PopupMenuItem::new("Delete…")
+                .icon(IconName::Trash)
+                .danger()
+                .on_click(move |_, window, cx| confirm_delete(&deletes, &deleted, window, cx)),
+        )
     }
 }
 

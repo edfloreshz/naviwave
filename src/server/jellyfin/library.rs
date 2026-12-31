@@ -17,7 +17,8 @@ use super::{
 };
 use crate::server::{
     ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, CONTENTS_VERSION,
-    COVER_REQUESTS, Contents, Favorite, Lyrics, Pending, Song, Starred, models::LyricLine, spawn,
+    COVER_REQUESTS, Contents, Favorite, Lyrics, Pending, Song, SongFile, Starred,
+    models::LyricLine, spawn,
 };
 
 const PAGE: usize = 500;
@@ -140,6 +141,16 @@ impl Jellyfin {
 
     pub fn top_songs(&self, _: &Artist, _: usize) -> Pending<Vec<Arc<Song>>> {
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    pub fn song_file(&self, song: &Song) -> Pending<SongFile> {
+        let server = self.clone();
+        let path = format!("Items/{}", song.id);
+        spawn(async move {
+            let user = server.session().await?.user.clone();
+            let song: Item = server.get(&path, &[("userId", user.as_str())]).await?;
+            Ok(song.into())
+        })
     }
 
     pub fn contents(&self, known: Option<i64>) -> Pending<Option<Contents>> {

@@ -62,6 +62,17 @@ pub fn count_so_far(number: usize, more: bool, thing: &str) -> String {
     }
 }
 
+pub fn file_size(bytes: u64) -> String {
+    let megabytes = bytes as f64 / 1_000_000.;
+    if megabytes < 0.1 {
+        "Less than 0.1 MB".to_owned()
+    } else if megabytes >= 1000. {
+        format!("{:.1} GB", megabytes / 1000.)
+    } else {
+        format!("{megabytes:.1} MB")
+    }
+}
+
 pub fn message(text: impl IntoElement) -> Div {
     div()
         .flex()

@@ -20,7 +20,7 @@ use crate::{
         library::{SECTIONS, Section},
     },
     server::Quality,
-    ui::{app_icon, count},
+    ui::{app_icon, count, file_size},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -403,7 +403,7 @@ impl SettingsView {
         let detail = match downloads.totals() {
             (0, _) => "Download albums, playlists and songs to play them offline.".to_owned(),
             (songs, size) => {
-                let (songs, size) = (count(songs, "song"), megabytes(size));
+                let (songs, size) = (count(songs, "song"), file_size(size));
                 format!("{songs}, {size} on this computer")
             }
         };
@@ -418,7 +418,7 @@ impl SettingsView {
     fn saved_covers(&self, cx: &mut Context<Self>) -> Div {
         let covers = match self.covers_size {
             Some(0) => "None saved".to_owned(),
-            Some(size) => format!("{} on this computer", megabytes(size)),
+            Some(size) => format!("{} on this computer", file_size(size)),
             None => "Checking…".to_owned(),
         };
         let clear = button("clear-covers", "Clear", cx)
@@ -570,15 +570,4 @@ fn sample(dark: bool, cx: &App) -> Div {
                 .child(line(1.))
                 .child(line(0.8)),
         )
-}
-
-fn megabytes(bytes: u64) -> String {
-    let megabytes = bytes as f64 / 1_000_000.;
-    if megabytes < 0.1 {
-        "Less than 0.1 MB".to_owned()
-    } else if megabytes >= 1000. {
-        format!("{:.1} GB", megabytes / 1000.)
-    } else {
-        format!("{megabytes:.1} MB")
-    }
 }

@@ -5,8 +5,8 @@ use serde::Deserialize;
 use crate::{
     audio::{Level, Loudness},
     server::{
-        Album, Artist, Song,
-        models::{date, milliseconds},
+        Album, Artist, Song, SongFile,
+        models::{date, milliseconds, positive},
     },
 };
 
@@ -72,6 +72,10 @@ pub struct UserData {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct MediaSource {
+    pub container: Option<String>,
+    pub size: Option<i64>,
+    pub path: Option<String>,
+    pub bitrate: Option<i64>,
     pub media_streams: Vec<MediaStream>,
 }
 
@@ -80,6 +84,9 @@ pub struct MediaSource {
 pub struct MediaStream {
     pub r#type: String,
     pub bit_depth: Option<i32>,
+    pub bit_rate: Option<i64>,
+    pub sample_rate: Option<i32>,
+    pub channels: Option<i32>,
 }
 
 impl Item {
@@ -130,6 +137,25 @@ impl From<Item> for Album {
             plays: album.user_data.play_count,
             played,
             genres: album.genres,
+        }
+    }
+}
+
+impl From<Item> for SongFile {
+    fn from(song: Item) -> Self {
+        let source = song.media_sources.into_iter().next().unwrap_or_default();
+        let mut streams = source.media_streams.into_iter();
+        let audio = streams.find(|stream| stream.r#type == "Audio");
+        let audio = audio.unwrap_or_default();
+        let rate = audio.bit_rate.or(source.bitrate);
+        Self {
+            format: source.container.or(song.container),
+            kbps: positive(rate.map(|rate| rate / 1000)),
+            sample_rate: positive(audio.sample_rate),
+            bit_depth: positive(audio.bit_depth),
+            channels: positive(audio.channels),
+            size: positive(source.size),
+            path: source.path,
         }
     }
 }

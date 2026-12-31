@@ -347,6 +347,17 @@ impl Lyrics {
     }
 }
 
+#[derive(Clone, Default)]
+pub struct SongFile {
+    pub format: Option<String>,
+    pub kbps: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
+    pub channels: Option<u32>,
+    pub size: Option<u64>,
+    pub path: Option<String>,
+}
+
 pub struct AlbumPlays {
     pub album: String,
     pub plays: i64,
@@ -425,6 +436,25 @@ fn loudness(gain: ReplayGain) -> Loudness {
     Loudness {
         song: Level::new(gain.track_gain, gain.track_peak),
         album: Level::new(gain.album_gain, gain.album_peak),
+    }
+}
+
+pub(super) fn positive<T: TryInto<U>, U: Default + PartialOrd>(number: Option<T>) -> Option<U> {
+    let number = number?.try_into().ok()?;
+    (number > U::default()).then_some(number)
+}
+
+impl From<Child> for SongFile {
+    fn from(song: Child) -> Self {
+        Self {
+            format: song.suffix,
+            kbps: positive(song.bit_rate),
+            sample_rate: positive(song.sampling_rate),
+            bit_depth: positive(song.bit_depth),
+            channels: positive(song.channel_count),
+            size: positive(song.size),
+            path: song.path,
+        }
     }
 }
 

@@ -16,8 +16,8 @@ use tokio::time::timeout;
 
 use super::{
     ALBUM_PAGE, Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, CONTENTS_VERSION,
-    COVER_REQUESTS, Contents, Favorite, HTTP, Lyrics, Pending, Problem, Quality, Song, Starred,
-    TIMEOUT, lost_connection, spawn,
+    COVER_REQUESTS, Contents, Favorite, HTTP, Lyrics, Pending, Problem, Quality, Song, SongFile,
+    Starred, TIMEOUT, lost_connection, spawn,
 };
 use crate::{
     audio::{self, AudioFile, Source},
@@ -132,6 +132,12 @@ impl Subsonic {
             let found = request(client.get_top_songs(&name, Some(count as i32))).await?;
             Ok(found.into_iter().map(Song::from).map(Arc::new).collect())
         })
+    }
+
+    pub fn song_file(&self, song: &Song) -> Pending<SongFile> {
+        let client = self.client.clone();
+        let id = song.id.clone();
+        spawn(async move { Ok(request(client.get_song(&id)).await?.into()) })
     }
 
     pub fn contents(&self, known: Option<i64>) -> Pending<Option<Contents>> {

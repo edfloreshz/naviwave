@@ -15,6 +15,7 @@ pub mod search;
 pub mod selection;
 pub mod servers;
 pub mod settings;
+pub mod song_info;
 pub mod songs;
 pub mod sorting;
 pub mod tint;

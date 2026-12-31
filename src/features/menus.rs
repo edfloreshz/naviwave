@@ -15,6 +15,7 @@ use super::{
     playback::{GoToAlbum, Playback},
     playlists::{add_items, confirm_delete, rename},
     selection::SongList,
+    song_info,
 };
 use crate::server::{Album, Artist, Favorite, Song};
 
@@ -57,6 +58,19 @@ pub fn song_menu<L: SongList>(
             None => menu,
         };
         let menu = star_item(menu, stars, &playback, cx);
+        let menu = match single {
+            Some(song) => {
+                let playback = playback.clone();
+                menu.item(
+                    PopupMenuItem::new("Get info")
+                        .icon(IconName::Info)
+                        .on_click(move |_, window, cx| {
+                            song_info::show(song.clone(), &playback, window, cx);
+                        }),
+                )
+            }
+            None => menu,
+        };
         match removal.clone() {
             Some((label, remove)) => menu.separator().item(
                 PopupMenuItem::new(label)

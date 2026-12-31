@@ -32,7 +32,7 @@ use subsonic::Subsonic;
 pub use discover::{Server, find_server, host_of};
 pub use models::{
     Album, AlbumOrder, AlbumPlays, AlbumSource, Artist, ArtistInfo, Contents, Favorite, Lyrics,
-    Playlist, PlaylistChange, Song, Starred, relocate,
+    Playlist, PlaylistChange, Song, SongFile, Starred, relocate,
 };
 pub use problem::Problem;
 pub use quality::Quality;
@@ -90,6 +90,7 @@ forward! {
     artist_albums(artist: &Artist) -> Vec<Album>;
     artist_info(artist: &Artist) -> ArtistInfo;
     top_songs(artist: &Artist, count: usize) -> Vec<Arc<Song>>;
+    song_file(song: &Song) -> SongFile;
     contents(known: Option<i64>) -> Option<Contents>;
     new_plays(known: HashMap<String, i64>) -> Vec<AlbumPlays>;
     cover(id: &str, size: i32) -> Vec<u8>;

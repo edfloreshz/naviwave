@@ -3,6 +3,7 @@ export DEVELOPER_DIR := env("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/D
 root := justfile_directory()
 app := root / "target/Naviwave.app"
 contents := app / "Contents"
+flatpak_builder := env("FLATPAK_BUILDER", "flatpak-builder")
 
 [private]
 default:
@@ -18,6 +19,7 @@ check:
     cargo clippy --all-targets
 
 # Build target/Naviwave.app
+[macos]
 app:
     cargo build --release
     rm -rf "{{app}}"
@@ -33,5 +35,21 @@ app:
     codesign --force --sign - "{{app}}"
 
 # Build the app and open it
+[macos]
 open: app
     open "{{app}}"
+
+# Build target/appimage/Naviwave-<version>-<arch>.AppImage
+[linux]
+appimage:
+    packaging/linux/appimage.sh
+
+# Build target/flatpak/Naviwave.flatpak
+[linux]
+flatpak:
+    python3 packaging/flatpak/cargo-sources.py Cargo.lock packaging/flatpak/cargo-sources.json
+    {{flatpak_builder}} --user --force-clean --install-deps-from=flathub \
+        --state-dir=target/flatpak/state --repo=target/flatpak/repo \
+        target/flatpak/build packaging/flatpak/dev.edfloreshz.naviwave.yml
+    flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
+        target/flatpak/repo target/flatpak/Naviwave.flatpak dev.edfloreshz.naviwave

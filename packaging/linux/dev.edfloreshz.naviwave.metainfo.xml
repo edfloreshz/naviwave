@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.edfloreshz.naviwave</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Naviwave</name>
+  <summary>Play music from your Navidrome server</summary>
+  <developer id="dev.edfloreshz">
+    <name>Eduardo Flores</name>
+  </developer>
+  <description>
+    <p>Naviwave is a music player for Navidrome servers.</p>
+    <ul>
+      <li>Browse albums, artists, genres and playlists</li>
+      <li>Keep favourites and download music for later</li>
+      <li>Control playback from your desktop's media controls</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.edfloreshz.naviwave.desktop</launchable>
+  <url type="homepage">https://github.com/edfloreshz/naviwave</url>
+  <url type="bugtracker">https://github.com/edfloreshz/naviwave/issues</url>
+  <url type="vcs-browser">https://github.com/edfloreshz/naviwave</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <provides>
+    <binary>Naviwave</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-30"/>
+  </releases>
+</component>

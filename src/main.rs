@@ -31,6 +31,7 @@ fn main() {
                 app_owns_titlebar_drag: titlebar::REPLACES_TITLEBAR,
                 window_decorations: titlebar::DECORATIONS,
                 window_background: glass::background(),
+                app_id: Some("dev.edfloreshz.naviwave".into()),
                 ..Default::default()
             };
             open_window(options, cx, |window, cx| {

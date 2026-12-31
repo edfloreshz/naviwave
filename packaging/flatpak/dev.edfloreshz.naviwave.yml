@@ -1,0 +1,39 @@
+id: dev.edfloreshz.naviwave
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: Naviwave
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --own-name=org.mpris.MediaPlayer2.naviwave
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/naviwave/cargo
+
+modules:
+  - name: naviwave
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked --offline
+      - install -Dm755 target/release/Naviwave /app/bin/Naviwave
+      - install -Dm644 packaging/linux/dev.edfloreshz.naviwave.desktop /app/share/applications/dev.edfloreshz.naviwave.desktop
+      - install -Dm644 packaging/linux/dev.edfloreshz.naviwave.metainfo.xml /app/share/metainfo/dev.edfloreshz.naviwave.metainfo.xml
+      - install -Dm644 packaging/linux/dev.edfloreshz.naviwave.svg /app/share/icons/hicolor/scalable/apps/dev.edfloreshz.naviwave.svg
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - target
+      - cargo-sources.json

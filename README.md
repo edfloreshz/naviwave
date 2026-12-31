@@ -50,7 +50,17 @@ chmod +x Naviwave-*.AppImage
 
 ### macOS
 
-The app needs macOS 12 or later, and runs on Apple silicon and Intel. Open the `.dmg` and drag Naviwave to Applications. The app is not notarized, so macOS blocks it the first time. Allow it under **System Settings → Privacy & Security → Open Anyway**.
+The app needs macOS 12 or later, and runs on Apple silicon and Intel.
+
+To install it with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask edfloreshz/tap/naviwave
+```
+
+Or open the `.dmg` and drag Naviwave to Applications.
+
+The app is not notarized, so macOS blocks it the first time. Allow it under **System Settings → Privacy & Security → Open Anyway**.
 
 ## Build from source
 

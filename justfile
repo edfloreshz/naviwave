@@ -20,12 +20,35 @@ check:
 
 # Build target/Naviwave.app
 [macos]
-app:
-    cargo build --release
+app: && (bundle "target/release/Naviwave")
+    cargo build --release --locked
+
+# Build target/dmg/Naviwave-<version>-universal.dmg
+[macos]
+dmg: universal (bundle "target/dmg/Naviwave")
+    rm -rf target/dmg/root target/dmg/*.dmg
+    mkdir -p target/dmg/root
+    ditto "{{app}}" target/dmg/root/Naviwave.app
+    ln -s /Applications target/dmg/root/Applications
+    hdiutil create -volname Naviwave -srcfolder target/dmg/root -format ULFO \
+        "target/dmg/Naviwave-$(cargo pkgid | sed 's/.*[#@]//')-universal.dmg"
+
+[macos]
+[private]
+universal:
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+    mkdir -p target/dmg
+    lipo -create -output target/dmg/Naviwave \
+        target/aarch64-apple-darwin/release/Naviwave target/x86_64-apple-darwin/release/Naviwave
+
+[macos]
+[private]
+bundle binary:
     rm -rf "{{app}}"
     mkdir -p "{{contents}}/MacOS" "{{contents}}/Resources"
-    cp target/release/Naviwave "{{contents}}/MacOS/"
-    cp assets/Info.plist "{{contents}}/"
+    cp "{{binary}}" "{{contents}}/MacOS/"
+    cp packaging/macos/Info.plist "{{contents}}/"
     version=$(cargo pkgid | sed 's/.*[#@]//') && \
         plutil -insert CFBundleShortVersionString -string "$version" "{{contents}}/Info.plist" && \
         plutil -insert CFBundleVersion -string "$version" "{{contents}}/Info.plist"

@@ -113,7 +113,7 @@ impl Library {
                 cx,
             )
         });
-        let settings = config.settings;
+        let settings = config.settings.clone();
         playback.update(cx, |playback, cx| {
             playback.configure(&settings, cx);
         });
@@ -183,7 +183,7 @@ impl Library {
                 if let Some(view) = this.settings_view.as_ref().and_then(WeakEntity::upgrade) {
                     view.update(cx, |view, cx| view.show_autoplay(*autoplay, cx));
                 }
-                cx.emit(LibraryEvent::Settings(this.settings));
+                cx.emit(LibraryEvent::Settings(this.settings.clone()));
             }),
             cx.observe(&updates, |_, _, cx| cx.notify()),
             cx.observe(&playback, |this, _, cx| {
@@ -225,7 +225,7 @@ impl Library {
             orders: config.orders,
             panes: config.panes,
             resizing: None,
-            settings,
+            settings: settings.clone(),
             settings_window: SettingsWindow::default(),
             settings_view: None,
             section: Some(Section::Albums(order)),
@@ -435,7 +435,7 @@ impl Library {
     fn open_settings(&mut self, cx: &mut Context<Self>) {
         let view = cx.new(|cx| {
             SettingsView::new(
-                self.settings,
+                self.settings.clone(),
                 self.account.clone(),
                 self.accounts.clone(),
                 self.catalog.clone(),
@@ -454,15 +454,19 @@ impl Library {
         cx.subscribe(&view, |this, _, event, cx| match event {
             SettingsEvent::Changed(settings) => {
                 let resized = this.settings.cover_limit != settings.cover_limit;
-                this.settings = *settings;
+                this.settings = settings.clone();
                 if resized {
                     this.prefetch_covers(cx);
                 }
                 this.playback.update(cx, |playback, cx| {
                     playback.configure(settings, cx);
                 });
-                cx.emit(LibraryEvent::Settings(*settings));
+                cx.emit(LibraryEvent::Settings(settings.clone()));
                 cx.notify();
+            }
+            SettingsEvent::Equalizer(equalizer) => {
+                this.playback
+                    .update(cx, |playback, _| playback.set_equalizer(*equalizer));
             }
             SettingsEvent::Switch(account) => cx.emit(LibraryEvent::Switch(account.clone())),
             SettingsEvent::AddServer => cx.emit(LibraryEvent::AddServer),

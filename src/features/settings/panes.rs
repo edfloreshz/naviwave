@@ -2,6 +2,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _,
         menu::{DropdownMenu as _, PopupMenuItem},
+        slider::Slider,
         switch::Switch,
     },
     *,
@@ -13,7 +14,7 @@ use super::{
     window::Pane,
 };
 use crate::{
-    audio::Levelling,
+    audio::{Crossfade, Equalizer, Levelling, OutputDevice, Preset},
     config::{Account, Kind},
     features::{
         downloads::confirm_remove_all,
@@ -32,7 +33,10 @@ pub enum Setting {
     Layout,
     AdaptiveAccent,
     StreamingQuality,
+    Output,
     Levelling,
+    Crossfade,
+    Equalizer,
     Autoplay,
     ReportPlays,
     SyncQueue,
@@ -47,14 +51,17 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::Servers,
         Self::StartPage,
         Self::Appearance,
         Self::Layout,
         Self::AdaptiveAccent,
         Self::StreamingQuality,
+        Self::Output,
         Self::Levelling,
+        Self::Crossfade,
+        Self::Equalizer,
         Self::Autoplay,
         Self::ReportPlays,
         Self::SyncQueue,
@@ -73,7 +80,10 @@ impl Setting {
             Self::Servers | Self::StartPage => Pane::General,
             Self::Appearance | Self::Layout | Self::AdaptiveAccent => Pane::Appearance,
             Self::StreamingQuality
+            | Self::Output
             | Self::Levelling
+            | Self::Crossfade
+            | Self::Equalizer
             | Self::Autoplay
             | Self::ReportPlays
             | Self::SyncQueue => Pane::Playback,
@@ -104,6 +114,13 @@ impl Setting {
             Self::Levelling => {
                 "even out volume levelling leveling normalize normalise loudness replaygain replay gain song album"
             }
+            Self::Output => {
+                "output device play through speakers headphones sound card audio interface"
+            }
+            Self::Crossfade => "crossfade cross fade blend songs overlap transition gapless",
+            Self::Equalizer => {
+                "equalizer equaliser eq sound bass treble voices preset frequency tone"
+            }
             Self::Autoplay => {
                 "autoplay similar songs radio instant mix keep playing when the queue ends"
             }
@@ -131,6 +148,7 @@ impl Setting {
     }
 }
 
+const OUTPUT_WIDTH: Pixels = px(200.);
 const PREVIEW: Size<Pixels> = size(px(104.), px(68.));
 
 impl SettingsView {
@@ -202,6 +220,21 @@ impl SettingsView {
                 );
                 row("Even out volume", detail, levelling, cx)
             }
+            Setting::Output => self.output(cx),
+            Setting::Crossfade => {
+                let crossfade = self.choice(
+                    "crossfade",
+                    self.settings.crossfade,
+                    &Crossfade::ALL,
+                    Crossfade::name,
+                    |settings, crossfade| settings.crossfade = crossfade,
+                    cx,
+                );
+                let detail =
+                    "Blends each song into the next. Albums played in order stay as they are.";
+                row("Crossfade", detail, crossfade, cx)
+            }
+            Setting::Equalizer => self.equalizer(cx),
             Setting::DownloadQuality => {
                 let chosen = self.settings.download_quality;
                 let detail = match chosen {
@@ -358,6 +391,103 @@ impl SettingsView {
             }));
         let detail = "Takes the color of the gradient at the top of the page.";
         row("Match accent to artwork", detail, adapt, cx)
+    }
+
+    fn output(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.settings.output.clone();
+        let missing = chosen.as_ref().filter(|it| !self.outputs.contains(it));
+        let detail = match missing {
+            Some(_) if !self.outputs.is_empty() => {
+                "Not connected. Music plays through the system default."
+            }
+            _ => "",
+        };
+        let choices = [None].into_iter().chain(self.outputs.iter().map(Some));
+        let choices: Vec<_> = choices
+            .chain(missing.map(Some))
+            .map(|it| it.cloned())
+            .collect();
+        let name = |output: &Option<OutputDevice>| {
+            let name = output.as_ref().map(|output| output.name.clone());
+            SharedString::from(name.unwrap_or_else(|| "System default".to_owned()))
+        };
+        let view = cx.entity();
+        let button = button("output", name(&chosen), cx)
+            .max_w(OUTPUT_WIDTH)
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                choices.iter().fold(menu, |menu, choice| {
+                    let (view, picked) = (view.clone(), choice.clone());
+                    menu.item(
+                        PopupMenuItem::new(name(choice))
+                            .checked(*choice == chosen)
+                            .on_click(move |_, _, cx| {
+                                view.update(cx, |view, cx| {
+                                    view.change(|settings| settings.output = picked.clone(), cx);
+                                });
+                            }),
+                    )
+                })
+            });
+        row("Play through", detail, button, cx)
+    }
+
+    fn equalizer(&self, cx: &mut Context<Self>) -> Div {
+        let equalizer = self.settings.equalizer;
+        let view = cx.entity();
+        let preset = button("equalizer", equalizer.preset.name(), cx)
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                Preset::ALL.into_iter().fold(menu, |menu, preset| {
+                    let view = view.clone();
+                    menu.item(
+                        PopupMenuItem::new(preset.name())
+                            .checked(preset == equalizer.preset)
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |view, cx| view.choose_preset(preset, window, cx));
+                            }),
+                    )
+                })
+            });
+        let heading = row("Equalizer", "", preset, cx);
+        if equalizer.preset == Preset::Off {
+            return heading;
+        }
+        let palette = palette(cx);
+        let labels = Equalizer::labels().into_iter().zip(equalizer.bands());
+        let bands = labels.zip(&self.bands).map(|((label, value), band)| {
+            let value = match value {
+                0. => "0".to_owned(),
+                value => format!("{value:+}"),
+            };
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .child(value)
+                .child(
+                    Slider::new(band)
+                        .vertical()
+                        .flex_none()
+                        .bg(palette.accent)
+                        .accessibility_label(format!("{label} hertz")),
+                )
+                .child(div().text_color(palette.muted).child(label))
+        });
+        div()
+            .child(heading)
+            .child(div().flex().pt_2().pb_3().children(bands))
+    }
+
+    fn choose_preset(&mut self, preset: Preset, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(|settings| settings.equalizer.preset = preset, cx);
+        let values = self.settings.equalizer.bands();
+        for (band, value) in self.bands.iter().zip(values) {
+            band.update(cx, |band, cx| band.set_value(value, window, cx));
+        }
     }
 
     fn autoplay(&self, cx: &mut Context<Self>) -> Div {

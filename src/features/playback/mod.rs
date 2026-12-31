@@ -39,7 +39,7 @@ use super::{
     settings::Settings,
 };
 use crate::{
-    audio::{AudioFile, Player, Snapshot, Source},
+    audio::{AudioFile, Crossfade, Equalizer, Loss, OutputDevice, Player, Snapshot, Source},
     config::Account,
     server::{Backend, Problem, Quality, Song},
 };
@@ -124,6 +124,9 @@ pub struct Playback {
     autoplay: Autoplay,
     sync: QueueSync,
     quality: Quality,
+    crossfade: Crossfade,
+    equalizer: Equalizer,
+    output: Option<OutputDevice>,
     folder: Option<PathBuf>,
     unsaved: bool,
     saving: bool,
@@ -287,6 +290,9 @@ impl Playback {
             autoplay: Autoplay::default(),
             sync: QueueSync::default(),
             quality: Quality::default(),
+            crossfade: Crossfade::default(),
+            equalizer: Equalizer::default(),
+            output: None,
             folder,
             unsaved: false,
             saving: false,
@@ -544,6 +550,7 @@ impl Playback {
                 Some(file) => Ok(Source {
                     track,
                     start: Duration::ZERO,
+                    blend: Duration::ZERO,
                     loudness: song.loudness,
                     file,
                 }),
@@ -777,6 +784,9 @@ impl Playback {
     pub fn configure(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         self.quality = settings.streaming_quality;
         self.player.set_levelling(settings.levelling);
+        self.crossfade = settings.crossfade;
+        self.set_equalizer(settings.equalizer);
+        self.set_output(settings.output.as_ref(), cx);
         self.set_autoplay(settings.autoplay, cx);
         self.set_queue_sync(settings.sync_queue, cx);
         self.plays
@@ -785,6 +795,55 @@ impl Playback {
             downloads.set_limit(settings.download_limit.bytes(), cx);
             downloads.set_quality(settings.download_quality, cx);
         });
+    }
+
+    pub fn set_equalizer(&mut self, equalizer: Equalizer) {
+        self.equalizer = equalizer;
+        self.player.set_equalizer(&equalizer);
+    }
+
+    fn set_output(&mut self, output: Option<&OutputDevice>, cx: &mut Context<Self>) {
+        self.output = output.cloned();
+        if self.player.device() != output && output.is_none_or(OutputDevice::is_connected) {
+            self.reopen_output(self.is_playing(), cx);
+        }
+    }
+
+    fn reopen_output(&mut self, playing: bool, cx: &mut Context<Self>) {
+        let (position, heard) = match self.is_finished() {
+            true => Default::default(),
+            false => (self.position(), self.heard),
+        };
+        if let Err(error) = self.player.reopen(self.output.as_ref()) {
+            self.player.set_paused(true);
+            self.show_error(format!("Couldn't open audio output: {error}"), cx);
+            return;
+        }
+        self.player.set_equalizer(&self.equalizer);
+        self.request += 1;
+        self.next = None;
+        self.dropped = None;
+        self.loading = false;
+        self.starting = false;
+        self.track = self.new_track();
+        self.snapshot = self.player.snapshot();
+        self.resume = position;
+        if playing && let Some(id) = self.queue.current().map(|entry| entry.id) {
+            self.play_from(id, position, cx);
+        }
+        self.heard = heard;
+        cx.notify();
+    }
+
+    fn blend_into(&self, next: &Song) -> Duration {
+        let Some(song) = self.queue.current().map(|entry| &entry.song) else {
+            return Duration::ZERO;
+        };
+        if song.leads_into(next) {
+            return Duration::ZERO;
+        }
+        let longest = song.duration.min(next.duration) / 2;
+        self.crossfade.length().min(longest)
     }
 
     pub fn forget(&mut self, cx: &mut Context<Self>) {
@@ -797,6 +856,9 @@ impl Playback {
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(error) = self.player.take_error() {
             self.show_error(error, cx);
+        }
+        if let Some(loss) = self.player.take_loss() {
+            self.reopen_output(loss == Loss::Changed && self.is_playing(), cx);
         }
         let snapshot = self.player.snapshot();
         if self.starting && (snapshot.track == Some(self.track) || snapshot.finished) {
@@ -909,15 +971,16 @@ impl Playback {
             if self.dropped.is_none() && !self.player.is_paused() {
                 self.play(upcoming.id, cx);
             }
-        } else if remaining < PREFETCH {
+        } else if remaining < PREFETCH + self.crossfade.length() * 2 {
             let track = self.new_track();
+            let blend = self.blend_into(&upcoming.song);
             self.next = Some(Next {
                 track,
                 entry: upcoming.id,
                 failed: false,
             });
-            self.fetch(track, &upcoming, cx, |this, source| match source {
-                Some(source) => this.player.enqueue(source),
+            self.fetch(track, &upcoming, cx, move |this, source| match source {
+                Some(source) => this.player.enqueue(Source { blend, ..source }),
                 None => {
                     if let Some(next) = &mut this.next {
                         next.failed = true;

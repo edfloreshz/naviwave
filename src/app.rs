@@ -290,7 +290,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.screen = match Player::open_default() {
+        self.screen = match Player::open(self.config.settings.output.as_ref()) {
             Ok(player) => {
                 let view = cx.new(|cx| {
                     let account = account.clone();
@@ -310,7 +310,7 @@ impl Shell {
                             this.save(cx);
                         }
                         LibraryEvent::Settings(settings) => {
-                            this.config.settings = *settings;
+                            this.config.settings = settings.clone();
                             Updates::shared(cx).update(cx, |updates, cx| {
                                 updates.set_automatic(settings.check_updates, cx);
                             });

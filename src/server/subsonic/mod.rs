@@ -353,6 +353,7 @@ impl Subsonic {
             Ok(Source {
                 track,
                 start: Duration::ZERO,
+                blend: Duration::ZERO,
                 loudness,
                 file,
             })

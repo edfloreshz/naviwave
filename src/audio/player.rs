@@ -10,7 +10,10 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{
+    ErrorKind,
+    traits::{DeviceTrait, StreamTrait},
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::{
     Fft, FixedSync, Indexing, Resampler as _, audioadapter_buffers::direct::InterleavedSlice,
@@ -32,6 +35,9 @@ use symphonia::core::{
 };
 
 use super::{
+    crossfade::Fade,
+    device::{OutputDevice, default_device},
+    equalizer::{BANDS, Equalizer, Filters},
     file::{AudioFile, Handle},
     level::{Levelling, Loudness},
     mp3, mp4,
@@ -52,6 +58,7 @@ static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
 pub struct Source {
     pub track: u64,
     pub start: Duration,
+    pub blend: Duration,
     pub loudness: Loudness,
     pub file: AudioFile,
 }
@@ -70,10 +77,18 @@ struct Marker {
     offset: f64,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Loss {
+    Disconnected,
+    Changed,
+}
+
 #[derive(Default)]
 struct Shared {
     paused: AtomicBool,
     gain: AtomicU32,
+    headroom: AtomicU32,
+    bands: [AtomicU32; BANDS],
     levelling: Mutex<Levelling>,
     consumed: AtomicU64,
     produced: AtomicU64,
@@ -81,6 +96,7 @@ struct Shared {
     idle: AtomicBool,
     markers: Mutex<VecDeque<Marker>>,
     error: Mutex<Option<String>>,
+    loss: Mutex<Option<Loss>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,15 +110,24 @@ pub struct Player {
     commands: Sender<Command>,
     shared: Arc<Shared>,
     rate: u32,
+    device: Option<OutputDevice>,
     active: Vec<Handle>,
     _stream: Option<cpal::Stream>,
 }
 
 impl Player {
-    pub fn open_default() -> Result<Self> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .context("no audio output device")?;
+    pub fn open(wanted: Option<&OutputDevice>) -> Result<Self> {
+        if let Some(wanted) = wanted
+            && let Some(device) = wanted.find()
+            && let Ok(mut player) = Self::start(device)
+        {
+            player.device = Some(wanted.clone());
+            return Ok(player);
+        }
+        Self::start(default_device()?)
+    }
+
+    fn start(device: cpal::Device) -> Result<Self> {
         let config = device.default_output_config()?.config();
         let channels = config.channels as usize;
         let (mut player, mut output) = Self::with_output(config.sample_rate);
@@ -110,7 +135,16 @@ impl Player {
         let stream = device.build_output_stream(
             config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| output.fill(data, channels),
-            move |error| *shared.error.lock().unwrap() = Some(error.to_string()),
+            move |error| match error.kind() {
+                ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied => {}
+                ErrorKind::DeviceNotAvailable => {
+                    *shared.loss.lock().unwrap() = Some(Loss::Disconnected);
+                }
+                ErrorKind::StreamInvalidated => {
+                    shared.loss.lock().unwrap().get_or_insert(Loss::Changed);
+                }
+                _ => *shared.error.lock().unwrap() = Some(error.to_string()),
+            },
             None,
         )?;
         stream.play()?;
@@ -122,6 +156,7 @@ impl Player {
         let shared = Arc::new(Shared {
             idle: AtomicBool::new(true),
             gain: AtomicU32::new(1f32.to_bits()),
+            headroom: AtomicU32::new(1f32.to_bits()),
             ..Default::default()
         });
         let (producer, consumer) = RingBuffer::new(rate as usize * CHANNELS);
@@ -134,6 +169,8 @@ impl Player {
             current: None,
             queue: VecDeque::new(),
             resampler: None,
+            held: VecDeque::new(),
+            fade: None,
         };
         thread::Builder::new()
             .name("decoder".into())
@@ -142,16 +179,32 @@ impl Player {
         let output = Output {
             consumer,
             shared: shared.clone(),
+            filters: Filters::new(rate),
             gain: 1.,
         };
         let player = Self {
             commands,
             shared,
             rate,
+            device: None,
             active: Vec::new(),
             _stream: None,
         };
         (player, output)
+    }
+
+    pub fn device(&self) -> Option<&OutputDevice> {
+        self.device.as_ref()
+    }
+
+    pub fn reopen(&mut self, device: Option<&OutputDevice>) -> Result<()> {
+        let player = Self::open(device)?;
+        let (from, to) = (&self.shared, &player.shared);
+        let gain = from.gain.load(Ordering::Acquire);
+        to.gain.store(gain, Ordering::Release);
+        player.set_levelling(*from.levelling.lock().unwrap());
+        *self = player;
+        Ok(())
     }
 
     pub fn load(&mut self, source: Source) {
@@ -182,6 +235,16 @@ impl Player {
         self.shared.gain.store(gain.to_bits(), Ordering::Release);
     }
 
+    pub fn set_equalizer(&self, equalizer: &Equalizer) {
+        for (band, value) in self.shared.bands.iter().zip(equalizer.bands()) {
+            band.store(value.to_bits(), Ordering::Release);
+        }
+        let headroom = equalizer.headroom(self.rate);
+        self.shared
+            .headroom
+            .store(headroom.to_bits(), Ordering::Release);
+    }
+
     pub fn set_levelling(&self, levelling: Levelling) {
         *self.shared.levelling.lock().unwrap() = levelling;
     }
@@ -196,6 +259,10 @@ impl Player {
 
     pub fn take_error(&self) -> Option<String> {
         self.shared.error.lock().unwrap().take()
+    }
+
+    pub fn take_loss(&self) -> Option<Loss> {
+        self.shared.loss.lock().unwrap().take()
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -240,6 +307,7 @@ impl Drop for Player {
 pub struct Output {
     consumer: Consumer<f32>,
     shared: Arc<Shared>,
+    filters: Filters,
     gain: f32,
 }
 
@@ -253,7 +321,7 @@ impl Output {
             .load(Ordering::Acquire)
             .saturating_sub(consumed) as usize;
         if stale > 0 {
-            consumed += self.take(stale, |_, _| {}) as u64;
+            consumed += take(&mut self.consumer, stale, |_, _| {}) as u64;
             self.shared.consumed.store(consumed, Ordering::Release);
         }
         if self.shared.paused.load(Ordering::Acquire) {
@@ -261,11 +329,15 @@ impl Output {
         }
 
         let frames = data.len() / channels;
-        let target = f32::from_bits(self.shared.gain.load(Ordering::Acquire));
+        let load = |value: &AtomicU32| f32::from_bits(value.load(Ordering::Acquire));
+        let target = load(&self.shared.gain) * load(&self.shared.headroom);
+        self.filters.follow(&self.shared.bands);
+        let filters = &mut self.filters;
         let start = self.gain;
         let step = (target - start) / frames.max(1) as f32;
         self.gain = target;
-        let taken = self.take(frames, |index, [left, right]| {
+        let taken = take(&mut self.consumer, frames, |index, frame| {
+            let [left, right] = filters.apply(frame);
             let gain = start + step * (index + 1) as f32;
             let [left, right] = [left * gain, right * gain];
             let frame = &mut data[index * channels..][..channels];
@@ -280,19 +352,23 @@ impl Output {
             .consumed
             .store(consumed + taken as u64, Ordering::Release);
     }
+}
 
-    fn take(&mut self, frames: usize, mut each: impl FnMut(usize, [f32; CHANNELS])) -> usize {
-        let frames = frames.min(self.consumer.slots() / CHANNELS);
-        if let Ok(chunk) = self.consumer.read_chunk(frames * CHANNELS) {
-            let mut samples = chunk.into_iter();
-            for index in 0..frames {
-                if let (Some(left), Some(right)) = (samples.next(), samples.next()) {
-                    each(index, [left, right]);
-                }
+fn take(
+    consumer: &mut Consumer<f32>,
+    frames: usize,
+    mut each: impl FnMut(usize, [f32; CHANNELS]),
+) -> usize {
+    let frames = frames.min(consumer.slots() / CHANNELS);
+    if let Ok(chunk) = consumer.read_chunk(frames * CHANNELS) {
+        let mut samples = chunk.into_iter();
+        for index in 0..frames {
+            if let (Some(left), Some(right)) = (samples.next(), samples.next()) {
+                each(index, [left, right]);
             }
         }
-        frames
     }
+    frames
 }
 
 enum Interrupt {
@@ -308,6 +384,8 @@ struct Engine {
     current: Option<Decoding>,
     queue: VecDeque<Source>,
     resampler: Option<Resampler>,
+    held: VecDeque<f32>,
+    fade: Option<Fade>,
 }
 
 impl Engine {
@@ -324,8 +402,8 @@ impl Engine {
                     }
                 }
                 None => {
-                    pending = self.drain().err();
-                    if pending.is_some() {
+                    pending = self.drain().and_then(|()| self.emit(Vec::new())).err();
+                    if pending.is_some() || !self.queue.is_empty() {
                         continue;
                     }
                     self.shared.idle.store(true, Ordering::Release);
@@ -374,9 +452,15 @@ impl Engine {
 
     fn advance(&mut self) -> Result<(), Interrupt> {
         if self.current.is_none() {
+            if self.queue.front().is_some_and(|next| !next.blend.is_zero()) {
+                self.drain()?;
+            }
             let Some(input) = self.queue.pop_front() else {
                 return Ok(());
             };
+            if !input.blend.is_zero() {
+                self.fade = Fade::new(self.held.drain(..).collect());
+            }
             let (track, start) = (input.track, input.start);
             let opened = Decoding::open(input).and_then(|mut decoding| {
                 if !start.is_zero() {
@@ -423,18 +507,23 @@ impl Engine {
                 }
                 match &mut self.resampler {
                     Some(resampler) => match resampler.process(&samples) {
-                        Ok(output) => self.push(&output),
+                        Ok(output) => self.emit(output),
                         Err(error) => {
                             self.fail(error);
                             Ok(())
                         }
                     },
-                    None => self.push(&samples),
+                    None => self.emit(samples),
                 }
             }
             Ok(None) => {
                 self.current = None;
-                Ok(())
+                if self.fade.is_none() {
+                    return Ok(());
+                }
+                self.drain()?;
+                let rest = self.fade.take().map(Fade::rest);
+                self.emit(rest.unwrap_or_default())
             }
             Err(error) => {
                 self.fail(error);
@@ -448,12 +537,34 @@ impl Engine {
             return Ok(());
         };
         match resampler.finish() {
-            Ok(output) => self.push(&output),
+            Ok(output) => self.emit(output),
             Err(error) => {
                 self.fail(error);
                 Ok(())
             }
         }
+    }
+
+    fn emit(&mut self, mut samples: Vec<f32>) -> Result<(), Interrupt> {
+        if let Some(fade) = &mut self.fade {
+            fade.mix(&mut samples);
+            if fade.is_over() {
+                self.fade = None;
+            }
+        }
+        let blend = self.queue.front().map_or(Duration::ZERO, |next| next.blend);
+        let wanted = (blend.as_secs_f64() * self.rate as f64) as usize * CHANNELS;
+        if wanted == 0 && self.held.is_empty() {
+            return self.push(&samples);
+        }
+        let steady = samples.len() / CHANNELS / 2 * CHANNELS;
+        self.held.extend(samples);
+        let ready = match wanted {
+            0 => self.held.len(),
+            _ => self.held.len().saturating_sub(wanted).max(steady),
+        };
+        let ready: Vec<_> = self.held.drain(..ready).collect();
+        self.push(&ready)
     }
 
     fn push(&mut self, mut samples: &[f32]) -> Result<(), Interrupt> {
@@ -482,6 +593,8 @@ impl Engine {
 
     fn flush(&mut self) {
         self.resampler = None;
+        self.held.clear();
+        self.fade = None;
         self.shared.markers.lock().unwrap().clear();
         self.shared.flush_to.store(
             self.shared.produced.load(Ordering::Relaxed),
@@ -491,8 +604,9 @@ impl Engine {
 
     fn mark(&mut self, track: u64, offset: f64) {
         let queued = self.resampler.as_ref().map_or(0, Resampler::outstanding);
+        let held = (self.held.len() / CHANNELS) as u64;
         self.shared.markers.lock().unwrap().push_back(Marker {
-            frame: self.shared.produced.load(Ordering::Relaxed) + queued,
+            frame: self.shared.produced.load(Ordering::Relaxed) + queued + held,
             track,
             offset,
         });
@@ -660,6 +774,7 @@ impl Decoding {
             *self = Self::open(Source {
                 track: self.track,
                 start: Duration::ZERO,
+                blend: Duration::ZERO,
                 loudness: self.loudness,
                 file: self.file.reopen(),
             })?;

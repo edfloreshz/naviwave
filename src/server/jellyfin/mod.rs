@@ -104,6 +104,7 @@ impl Jellyfin {
             Ok(Source {
                 track,
                 start: Duration::ZERO,
+                blend: Duration::ZERO,
                 loudness: song.loudness,
                 file,
             })

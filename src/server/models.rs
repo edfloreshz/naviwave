@@ -165,6 +165,17 @@ pub fn relocate<T>(items: &mut Vec<T>, moved: &[usize], to: usize) {
     *items = rest;
 }
 
+impl Song {
+    pub fn leads_into(&self, next: &Self) -> bool {
+        let follows = match (self.track, next.track) {
+            (Some(track), Some(next_track)) if self.disc == next.disc => next_track == track + 1,
+            (_, Some(next_track)) => next.disc == self.disc + 1 && next_track == 1,
+            _ => false,
+        };
+        follows && self.album_id.is_some() && self.album_id == next.album_id
+    }
+}
+
 impl Playlist {
     pub const SMART: &str = "smart-";
 

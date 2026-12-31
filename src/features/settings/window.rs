@@ -4,6 +4,7 @@ use gpui_kit::{
         ActiveTheme as _, Icon, Sizable as _,
         input::{Input, InputEvent, InputState},
         scroll::ScrollableElement as _,
+        slider::{SliderEvent, SliderState},
     },
     prelude::FluentBuilder as _,
     *,
@@ -14,6 +15,7 @@ use super::{
     style::{group, palette},
 };
 use crate::{
+    audio::{BANDS, BOOST_LIMIT, Equalizer, OutputDevice},
     config::Account,
     features::{
         catalog::{Catalog, Filter},
@@ -43,6 +45,7 @@ pub enum Pane {
 
 pub enum SettingsEvent {
     Changed(Settings),
+    Equalizer(Equalizer),
     Switch(Account),
     AddServer,
     SignOut(Account),
@@ -57,14 +60,18 @@ pub struct SettingsView {
     pub(super) downloads: Entity<Downloads>,
     pub(super) updates: Entity<Updates>,
     pub(super) covers_size: Option<u64>,
+    pub(super) outputs: Vec<OutputDevice>,
+    pub(super) bands: [Entity<SliderState>; BANDS],
     pane: Pane,
     search: Option<Entity<InputState>>,
     filter: Filter,
     focus: FocusHandle,
     scroll: ScrollHandle,
     measure: Task<()>,
+    finding_outputs: Task<()>,
     searching: Option<Subscription>,
     _updated: Subscription,
+    _bands: [Subscription; BANDS],
 }
 
 #[derive(Default)]
@@ -182,6 +189,27 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let updates = Updates::shared(cx);
+        let values = settings.equalizer.bands();
+        let bands = values.map(|value| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(-BOOST_LIMIT)
+                    .max(BOOST_LIMIT)
+                    .step(0.5)
+                    .default_value(value)
+            })
+        });
+        let watched = std::array::from_fn(|index| {
+            cx.subscribe(&bands[index], move |this, _, event, cx| match event {
+                SliderEvent::Change(value) => {
+                    let equalizer = &mut this.settings.equalizer;
+                    equalizer.set_band(index, value.end());
+                    cx.emit(SettingsEvent::Equalizer(*equalizer));
+                    cx.notify();
+                }
+                SliderEvent::Release(_) => this.change(|_| {}, cx),
+            })
+        });
         Self {
             settings,
             account,
@@ -190,14 +218,18 @@ impl SettingsView {
             covers,
             downloads,
             covers_size: None,
+            outputs: Vec::new(),
+            bands,
             pane: Pane::General,
             search: None,
             filter: Filter::default(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             measure: Task::ready(()),
+            finding_outputs: Task::ready(()),
             searching: None,
             _updated: cx.observe(&updates, |_, _, cx| cx.notify()),
+            _bands: watched,
             updates,
         }
     }
@@ -218,6 +250,7 @@ impl SettingsView {
         self.search = Some(search);
         self.focus.focus(window, cx);
         self.measure_covers(cx);
+        self.find_outputs(cx);
     }
 
     fn open(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
@@ -228,10 +261,24 @@ impl SettingsView {
         }
         self.focus.focus(window, cx);
         self.scroll.set_offset(Point::default());
-        if pane == Pane::Library {
-            self.measure_covers(cx);
+        match pane {
+            Pane::Library => self.measure_covers(cx),
+            Pane::Playback => self.find_outputs(cx),
+            _ => {}
         }
         cx.notify();
+    }
+
+    fn find_outputs(&mut self, cx: &mut Context<Self>) {
+        let outputs = cx.background_spawn(async { OutputDevice::all() });
+        self.finding_outputs = cx.spawn(async move |this, cx| {
+            let outputs = outputs.await;
+            this.update(cx, |this, cx| {
+                this.outputs = outputs;
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
     fn measure_covers(&mut self, cx: &mut Context<Self>) {
@@ -305,7 +352,7 @@ impl SettingsView {
                 .update(cx, |covers, cx| covers.set_limit(limit, cx));
             self.show_size(size, cx);
         }
-        cx.emit(SettingsEvent::Changed(self.settings));
+        cx.emit(SettingsEvent::Changed(self.settings.clone()));
         cx.notify();
     }
 

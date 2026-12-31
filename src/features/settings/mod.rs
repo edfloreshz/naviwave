@@ -9,7 +9,11 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 use super::library::Section;
-use crate::{accent, audio::Levelling, server::Quality};
+use crate::{
+    accent,
+    audio::{Crossfade, Equalizer, Levelling, OutputDevice},
+    server::Quality,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Limit {
@@ -94,7 +98,7 @@ pub enum Layout {
     Compact,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub appearance: Appearance,
@@ -105,6 +109,9 @@ pub struct Settings {
     pub autoplay: bool,
     pub sync_queue: bool,
     pub levelling: Levelling,
+    pub crossfade: Crossfade,
+    pub equalizer: Equalizer,
+    pub output: Option<OutputDevice>,
     pub streaming_quality: Quality,
     pub download_quality: Quality,
     pub cover_limit: Limit,
@@ -123,6 +130,9 @@ impl Default for Settings {
             autoplay: false,
             sync_queue: true,
             levelling: Levelling::default(),
+            crossfade: Crossfade::default(),
+            equalizer: Equalizer::default(),
+            output: None,
             streaming_quality: Quality::default(),
             download_quality: Quality::default(),
             cover_limit: Limit::Megabytes500,

@@ -36,7 +36,10 @@ fn button_layout(cx: &App) -> WindowButtonLayout {
 
 #[cfg(not(target_os = "linux"))]
 fn button_layout(_: &App) -> WindowButtonLayout {
-    WindowButtonLayout::linux_default()
+    WindowButtonLayout {
+        left: Default::default(),
+        right: Default::default(),
+    }
 }
 
 fn buttons(side: Side, window: &Window, cx: &App) -> Vec<WindowButton> {

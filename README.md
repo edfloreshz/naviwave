@@ -33,19 +33,19 @@ Download the latest build from the [releases page](https://github.com/edfloreshz
 
 ### Linux
 
-The Flatpak and AppImage are for x86_64. Passwords are saved through the Secret Service, so you need a keyring such as GNOME Keyring or KWallet.
+The Flatpak and AppImage are available for x86_64 and aarch64. Run `uname -m` to see which one you need. Passwords are saved through the Secret Service, so you need a keyring such as GNOME Keyring or KWallet.
 
 To install the Flatpak:
 
 ```sh
-flatpak install --user Naviwave.flatpak
+flatpak install --user Naviwave-$(uname -m).flatpak
 ```
 
 To run the AppImage:
 
 ```sh
-chmod +x Naviwave-*.AppImage
-./Naviwave-*.AppImage
+chmod +x Naviwave-*-$(uname -m).AppImage
+./Naviwave-*-$(uname -m).AppImage
 ```
 
 ### macOS
@@ -58,9 +58,13 @@ To install it with [Homebrew](https://brew.sh):
 brew install --cask edfloreshz/tap/naviwave
 ```
 
-Or open the `.dmg` and drag Naviwave to Applications.
+Or open the `.dmg` and drag Naviwave to Applications. The universal one runs on any Mac. There are also smaller ones for Apple silicon (`aarch64`) and Intel (`x86_64`).
 
 The app is not notarized, so macOS blocks it the first time. Allow it under **System Settings → Privacy & Security → Open Anyway**.
+
+### Windows
+
+The app needs Windows 10 version 1809 or later. Run `Naviwave-*-x86_64-setup.exe` on most PCs, or `Naviwave-*-aarch64-setup.exe` on Windows on ARM. The installer is not signed, so SmartScreen may block it the first time. Choose **More info → Run anyway**.
 
 ## Build from source
 
@@ -75,6 +79,8 @@ sudo apt install libasound2-dev libdbus-1-dev libfontconfig-dev libfreetype-dev 
 
 On macOS you need Xcode.
 
+On Windows you need the Visual Studio Build Tools with the C++ workload, including its Clang tools on ARM, and [Inno Setup](https://jrsoftware.org/isinfo.php) for the installer.
+
 ```sh
 just run
 just check
@@ -86,6 +92,7 @@ just check
 | `just flatpak`  | Linux    | `target/flatpak/Naviwave.flatpak`       |
 | `just app`      | macOS    | `target/Naviwave.app`                   |
 | `just dmg`      | macOS    | `target/dmg/`, for Apple silicon and Intel |
+| `just installer` | Windows | `target/installer/`                    |
 
 `just flatpak` needs `flatpak-builder` and the Flathub remote.
 

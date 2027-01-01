@@ -1,9 +1,10 @@
 use std::{
-    path::PathBuf,
+    ffi::c_void,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use reqwest::Url;
+use gpui_kit::Window;
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
@@ -39,14 +40,11 @@ impl Shown {
 }
 
 impl Controls {
-    pub fn new() -> Option<(Self, UnboundedReceiver<MediaControlEvent>)> {
-        if cfg!(windows) {
-            return None;
-        }
+    pub fn new(window: &Window) -> Option<(Self, UnboundedReceiver<MediaControlEvent>)> {
         let mut media = MediaControls::new(PlatformConfig {
             display_name: "Naviwave",
             dbus_name: "naviwave",
-            hwnd: None,
+            hwnd: native_window(window)?,
         })
         .ok()?;
         let (sender, receiver) = unbounded_channel();
@@ -96,15 +94,13 @@ impl Controls {
         }
 
         if !described {
-            let url = cover
-                .as_ref()
-                .and_then(|cover| Url::from_file_path(cover).ok());
+            let url = cover.as_deref().and_then(cover_url);
             self.media
                 .set_metadata(MediaMetadata {
                     title: Some(&entry.song.title),
                     album: Some(&entry.song.album),
                     artist: Some(&entry.song.artist),
-                    cover_url: url.as_ref().map(Url::as_str),
+                    cover_url: url.as_deref(),
                     duration: Some(entry.song.duration),
                 })
                 .ok();
@@ -136,6 +132,32 @@ impl Controls {
 
     #[cfg(not(target_os = "macos"))]
     pub fn show_shuffle(&mut self, _: bool) {}
+}
+
+#[cfg(windows)]
+fn native_window(window: &Window) -> Option<Option<*mut c_void>> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(Some(handle.hwnd.get() as *mut c_void)),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn native_window(_: &Window) -> Option<Option<*mut c_void>> {
+    Some(None)
+}
+
+// souvlaki strips "file://" and hands the rest to Windows, which only takes native paths.
+#[cfg(windows)]
+fn cover_url(cover: &Path) -> Option<String> {
+    Some(format!("file://{}", cover.display()))
+}
+
+#[cfg(not(windows))]
+fn cover_url(cover: &Path) -> Option<String> {
+    reqwest::Url::from_file_path(cover).ok().map(String::from)
 }
 
 impl Drop for Controls {

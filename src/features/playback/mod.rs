@@ -242,7 +242,7 @@ impl Playback {
         })
         .detach();
 
-        let controls = Controls::new().map(|(controls, mut events)| {
+        let controls = Controls::new(window).map(|(controls, mut events)| {
             cx.spawn(async move |this, cx| {
                 while let Some(event) = events.recv().await {
                     if this.update(cx, |this, cx| this.control(event, cx)).is_err() {

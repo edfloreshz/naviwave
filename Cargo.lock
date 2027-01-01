@@ -4544,6 +4544,7 @@ dependencies = [
  "block2 0.6.2",
  "cpal",
  "dirs 7.0.0",
+ "embed-resource",
  "fastrand",
  "gpui-kit",
  "gpui_platform",

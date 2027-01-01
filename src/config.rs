@@ -125,7 +125,7 @@ impl Account {
     }
 
     pub fn downloads_folder(&self) -> Option<PathBuf> {
-        let folder = folder_in(&dirs::data_dir()?).join("downloads");
+        let folder = folder_in(&dirs::data_local_dir()?).join("downloads");
         Some(folder.join(self.folder_name()))
     }
 

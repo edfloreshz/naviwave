@@ -1,5 +1,7 @@
 export DEVELOPER_DIR := env("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+
 root := justfile_directory()
 app := root / "target/Naviwave.app"
 contents := app / "Contents"
@@ -22,24 +24,31 @@ check:
 app: && (bundle "target/release/Naviwave")
     cargo build --release --locked
 
-# Build target/dmg/Naviwave-<version>-universal.dmg
+# Build target/dmg/Naviwave-<version>-<arch>.dmg for universal, aarch64 or x86_64
 [macos]
-dmg: universal (bundle "target/dmg/Naviwave")
-    rm -rf target/dmg/root target/dmg/*.dmg
+dmg arch="universal": (binary arch) (bundle ("target/dmg/" + arch + "/Naviwave"))
+    rm -rf target/dmg/root target/dmg/Naviwave-*-{{arch}}.dmg
     mkdir -p target/dmg/root
     ditto "{{app}}" target/dmg/root/Naviwave.app
     ln -s /Applications target/dmg/root/Applications
     hdiutil create -volname Naviwave -srcfolder target/dmg/root -format ULFO \
-        "target/dmg/Naviwave-$(cargo pkgid | sed 's/.*[#@]//')-universal.dmg"
+        "target/dmg/Naviwave-$(cargo pkgid | sed 's/.*[#@]//')-{{arch}}.dmg"
 
 [macos]
 [private]
-universal:
-    rustup target add aarch64-apple-darwin x86_64-apple-darwin
-    cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
-    mkdir -p target/dmg
-    lipo -create -output target/dmg/Naviwave \
-        target/aarch64-apple-darwin/release/Naviwave target/x86_64-apple-darwin/release/Naviwave
+binary arch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{arch}}" in
+        universal) targets=(aarch64-apple-darwin x86_64-apple-darwin) ;;
+        aarch64|x86_64) targets=("{{arch}}-apple-darwin") ;;
+        *) echo "unsupported architecture: {{arch}}" >&2; exit 1 ;;
+    esac
+    rustup target add "${targets[@]}"
+    cargo build --release --locked "${targets[@]/#/--target=}"
+    mkdir -p "target/dmg/{{arch}}"
+    binaries=("${targets[@]/#/target/}")
+    lipo -create -output "target/dmg/{{arch}}/Naviwave" "${binaries[@]/%//release/Naviwave}"
 
 [macos]
 [private]
@@ -60,6 +69,11 @@ bundle binary:
 [macos]
 open: app
     open "{{app}}"
+
+# Build target/installer/Naviwave-<version>-<arch>-setup.exe for x86_64 or aarch64
+[windows]
+installer arch=arch():
+    powershell.exe -NoLogo -ExecutionPolicy Bypass -File packaging/windows/installer.ps1 {{arch}}
 
 # Build target/appimage/Naviwave-<version>-<arch>.AppImage
 [linux]

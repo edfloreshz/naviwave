@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod accent;
 mod app;
 mod audio;
@@ -37,6 +39,7 @@ fn main() {
             ..Default::default()
         };
         open_window(options, cx, |window, cx| {
+            window.set_window_title("Naviwave");
             glass::reveal(window, cx);
             closing::keep_open(window, cx);
             cx.new(|cx| Shell::new(window, cx))

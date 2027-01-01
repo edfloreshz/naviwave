@@ -13,8 +13,16 @@ concurrency:
 
 jobs:
   appimage:
-    name: AppImage
-    runs-on: ubuntu-22.04
+    name: AppImage (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
@@ -31,13 +39,21 @@ jobs:
       - run: just appimage
       - uses: actions/upload-artifact@v7
         with:
-          name: appimage
+          name: appimage-${{ matrix.arch }}
           path: target/appimage/Naviwave-*.AppImage
           if-no-files-found: error
 
   flatpak:
-    name: Flatpak
-    runs-on: ubuntu-24.04
+    name: Flatpak (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
@@ -47,8 +63,9 @@ jobs:
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           manifest-path: packaging/flatpak/dev.edfloreshz.naviwave.yml
-          bundle: Naviwave.flatpak
-          artifact-name: flatpak
+          arch: ${{ matrix.arch }}
+          bundle: Naviwave-${{ matrix.arch }}.flatpak
+          artifact-name: flatpak-${{ matrix.arch }}
 
   dmg:
     name: DMG
@@ -60,16 +77,44 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just
-      - run: just dmg
+      - run: just dmg universal
+      - run: just dmg aarch64
+      - run: just dmg x86_64
       - uses: actions/upload-artifact@v7
         with:
           name: dmg
           path: target/dmg/Naviwave-*.dmg
           if-no-files-found: error
 
+  windows:
+    name: Windows (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2025
+          - arch: aarch64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: just installer ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: target/installer/Naviwave-*-setup.exe
+          if-no-files-found: error
+
   release:
     name: Release
-    needs: [appimage, flatpak, dmg]
+    needs: [appimage, flatpak, dmg, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

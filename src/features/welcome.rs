@@ -372,5 +372,5 @@ fn field(label: &'static str, input: Input) -> Div {
         .flex_col()
         .gap_1()
         .child(div().text_xs().font_weight(FontWeight::MEDIUM).child(label))
-        .child(input)
+        .child(input.aria_label(label))
 }

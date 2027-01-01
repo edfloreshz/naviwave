@@ -23,7 +23,7 @@ use crate::{
     menu::{self, ToggleMiniPlayer},
     server::Favorite,
     titlebar::{self, REPLACES_TITLEBAR, window_handle},
-    ui::clock,
+    ui::{clock, seek_label},
 };
 
 const SIZE: Size<Pixels> = size(px(340.), px(132.));
@@ -300,7 +300,12 @@ impl Render for MiniPlayer {
                 div()
                     .flex_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(accent.slider(Slider::new(&self.progress)).disabled(idle)),
+                    .child(
+                        accent
+                            .slider(Slider::new(&self.progress))
+                            .disabled(idle)
+                            .accessibility_label(seek_label(position, duration)),
+                    ),
             )
             .child(div().flex_none().child(clock(duration)));
         let content = div()

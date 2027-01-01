@@ -113,7 +113,7 @@ fn ask_name(
         dialog
             .title(title)
             .w(px(380.))
-            .child(Input::new(&input))
+            .child(Input::new(&input).aria_label("Name"))
             .footer(
                 DialogFooter::new()
                     .child(

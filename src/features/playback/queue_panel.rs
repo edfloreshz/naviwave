@@ -241,6 +241,7 @@ impl Playback {
                                     .small()
                                     .selected(autoplay)
                                     .accessibility_label("Autoplay")
+                                    .toggled(autoplay)
                                     .tooltip(autoplay_tooltip)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle_autoplay(!autoplay, cx);

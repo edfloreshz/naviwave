@@ -136,6 +136,7 @@ impl Library {
                     .into_any_element()
             });
         let search = Input::new(&self.search)
+            .aria_label("Search")
             .prefix(
                 Icon::new(IconName::Search)
                     .small()

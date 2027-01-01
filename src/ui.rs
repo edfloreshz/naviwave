@@ -25,6 +25,10 @@ pub fn clock(duration: Duration) -> String {
     }
 }
 
+pub fn seek_label(position: Duration, duration: Duration) -> String {
+    format!("Position: {} of {}", clock(position), clock(duration))
+}
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];

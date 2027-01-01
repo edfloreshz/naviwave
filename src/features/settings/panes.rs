@@ -157,7 +157,7 @@ impl SettingsView {
             Setting::Servers => self.servers(cx),
             Setting::StartPage => {
                 let page = self.choice(
-                    "start-page",
+                    "Open Naviwave on",
                     self.settings.read(cx).start_page,
                     &SECTIONS,
                     Section::title,
@@ -173,7 +173,7 @@ impl SettingsView {
                     Layout::Default => "A large cover and the title sit above the songs.",
                 };
                 let layout = self.choice(
-                    "layout",
+                    "Album and playlist pages",
                     self.settings.read(cx).layout,
                     &Layout::ALL,
                     Layout::name,
@@ -190,7 +190,7 @@ impl SettingsView {
                     _ => "The server converts larger files. Applies from the next song.",
                 };
                 let quality = self.choice(
-                    "streaming-quality",
+                    "Streaming quality",
                     chosen,
                     &Quality::STREAMING,
                     Quality::name,
@@ -211,7 +211,7 @@ impl SettingsView {
                     }
                 };
                 let levelling = self.choice(
-                    "levelling",
+                    "Even out volume",
                     chosen,
                     &Levelling::ALL,
                     Levelling::name,
@@ -223,7 +223,7 @@ impl SettingsView {
             Setting::Output => self.output(cx),
             Setting::Crossfade => {
                 let crossfade = self.choice(
-                    "crossfade",
+                    "Crossfade",
                     self.settings.read(cx).crossfade,
                     &Crossfade::ALL,
                     Crossfade::name,
@@ -245,7 +245,7 @@ impl SettingsView {
                     _ => "The server converts larger files. Applies to new downloads.",
                 };
                 let quality = self.choice(
-                    "download-quality",
+                    "Download quality",
                     chosen,
                     &Quality::DOWNLOADS,
                     Quality::name,
@@ -262,7 +262,7 @@ impl SettingsView {
             Setting::Covers => self.saved_covers(cx),
             Setting::DownloadLimit => {
                 let limit = self.choice(
-                    "download-limit",
+                    "Download limit",
                     self.settings.read(cx).download_limit,
                     &Limit::DOWNLOADS,
                     Limit::name,
@@ -274,7 +274,7 @@ impl SettingsView {
             }
             Setting::CoverLimit => {
                 let limit = self.choice(
-                    "cover-limit",
+                    "Saved cover limit",
                     self.settings.read(cx).cover_limit,
                     &Limit::COVERS,
                     Limit::name,
@@ -321,18 +321,20 @@ impl SettingsView {
         let initial = account.username.chars().next().unwrap_or('?');
         let switch = (!current).then(|| {
             let account = account.clone();
-            button(("switch", index), "Switch", cx).on_click(
-                cx.listener(move |_, _, _, cx| cx.emit(SettingsEvent::Switch(account.clone()))),
-            )
+            button(("switch", index), "Switch", cx)
+                .accessibility_label(format!("Switch to {}", account.host()))
+                .on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(SettingsEvent::Switch(account.clone()))),
+                )
         });
         let leaving = account.clone();
-        let leave = button(("sign-out", index), "Sign Out", cx).on_click(cx.listener(
-            move |this, _, _, cx| {
+        let leave = button(("sign-out", index), "Sign Out", cx)
+            .accessibility_label(format!("Sign Out of {}", account.host()))
+            .on_click(cx.listener(move |this, _, _, cx| {
                 this.accounts.retain(|account| *account != leaving);
                 cx.emit(SettingsEvent::SignOut(leaving.clone()));
                 cx.notify();
-            },
-        ));
+            }));
         div()
             .flex()
             .items_center()
@@ -413,6 +415,7 @@ impl SettingsView {
         };
         let view = cx.entity();
         let button = button("output", name(&chosen), cx)
+            .accessibility_label(format!("Play through: {}", name(&chosen)))
             .max_w(OUTPUT_WIDTH)
             .dropdown_caret(true)
             .opens_menu()
@@ -437,6 +440,7 @@ impl SettingsView {
         let equalizer = self.equalizer(cx);
         let view = cx.entity();
         let preset = button("equalizer", equalizer.preset.name(), cx)
+            .accessibility_label(format!("Equalizer: {}", equalizer.preset.name()))
             .dropdown_caret(true)
             .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -567,6 +571,7 @@ impl SettingsView {
             }
         };
         let remove = button("remove-downloads", "Remove All…", cx)
+            .accessibility_label("Remove All Downloads…")
             .disabled(downloads.is_empty())
             .on_click(cx.listener(|this, _, window, cx| {
                 confirm_remove_all(&this.downloads, window, cx);
@@ -581,6 +586,7 @@ impl SettingsView {
             None => "Checking…".to_owned(),
         };
         let clear = button("clear-covers", "Clear", cx)
+            .accessibility_label("Clear Saved Covers")
             .disabled(self.covers_size.is_none_or(|size| size == 0))
             .on_click(cx.listener(|this, _, _, cx| this.clear_covers(cx)));
         row("Saved covers", covers, clear, cx)
@@ -658,7 +664,7 @@ impl SettingsView {
 
     fn choice<T: Copy + PartialEq + 'static>(
         &self,
-        id: &'static str,
+        label: &'static str,
         chosen: T,
         choices: &'static [T],
         name: fn(T) -> &'static str,
@@ -666,7 +672,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<T> {
         let view = cx.entity();
-        button(id, name(chosen), cx)
+        button(label, name(chosen), cx)
+            .accessibility_label(format!("{label}: {}", name(chosen)))
             .dropdown_caret(true)
             .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -703,6 +710,11 @@ impl SettingsView {
             .role(Role::RadioButton)
             .aria_label(appearance.name())
             .aria_selected(selected)
+            .aria_toggled(if selected {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .flex()
             .flex_col()
             .items_center()

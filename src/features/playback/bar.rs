@@ -22,7 +22,7 @@ use crate::{
         rating::rating_stars,
     },
     server::{Favorite, Rated},
-    ui::clock,
+    ui::{clock, seek_label},
 };
 
 pub const ARTWORK_MIN: Pixels = px(48.);
@@ -147,6 +147,7 @@ impl Playback {
                     .small()
                     .selected(shuffled)
                     .accessibility_label("Shuffle")
+                    .toggled(shuffled)
                     .tooltip(if shuffled {
                         "Shuffle: on"
                     } else {
@@ -185,7 +186,7 @@ impl Playback {
                     .ghost()
                     .small()
                     .selected(self.repeat != Repeat::Off)
-                    .accessibility_label("Repeat")
+                    .accessibility_label(repeat_label)
                     .tooltip(repeat_label)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))),
             );
@@ -199,9 +200,12 @@ impl Playback {
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .child(time(self.position()).text_right())
             .child(
-                div()
-                    .flex_1()
-                    .child(accent.slider(Slider::new(&self.progress)).disabled(idle)),
+                div().flex_1().child(
+                    accent
+                        .slider(Slider::new(&self.progress))
+                        .disabled(idle)
+                        .accessibility_label(seek_label(self.position(), duration)),
+                ),
             )
             .child(time(duration));
         let volume = div()
@@ -219,10 +223,11 @@ impl Playback {
                     })),
             )
             .child(
-                div()
-                    .w(px(90.))
-                    .mr_2()
-                    .child(accent.slider(Slider::new(&self.volume))),
+                div().w(px(90.)).mr_2().child(
+                    accent
+                        .slider(Slider::new(&self.volume))
+                        .accessibility_label("Volume"),
+                ),
             )
             .child(self.sleep_button(cx))
             .child(
@@ -231,6 +236,7 @@ impl Playback {
                     .ghost()
                     .small()
                     .selected(self.panel == Some(Panel::Lyrics))
+                    .toggled(self.panel == Some(Panel::Lyrics))
                     .tooltip("Lyrics")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_panel(Panel::Lyrics, cx);
@@ -242,6 +248,7 @@ impl Playback {
                     .ghost()
                     .small()
                     .selected(self.panel == Some(Panel::Queue))
+                    .toggled(self.panel == Some(Panel::Queue))
                     .tooltip("Queue")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Queue, cx))),
             )
@@ -251,6 +258,7 @@ impl Playback {
                     .ghost()
                     .small()
                     .selected(self.mini)
+                    .toggled(self.mini)
                     .tooltip("Mini player")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_mini_player(cx))),
             );

@@ -19,8 +19,6 @@ const REMEMBERED: usize = 200;
 const JUST_PLAYED: usize = 20;
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
-pub struct AutoplayChanged(pub bool);
-
 #[derive(Default)]
 pub struct Autoplay {
     enabled: bool,
@@ -73,9 +71,10 @@ impl Autoplay {
 
 impl Playback {
     pub(super) fn toggle_autoplay(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        self.set_autoplay(enabled, cx);
-        cx.emit(AutoplayChanged(enabled));
-        cx.notify();
+        self.settings.update(cx, |settings, cx| {
+            settings.autoplay = enabled;
+            cx.notify();
+        });
     }
 
     pub(super) fn set_autoplay(&mut self, enabled: bool, cx: &mut Context<Self>) {

@@ -13,9 +13,10 @@ use crate::{
     audio::Player,
     config::{Account, Config},
     features::{
-        catalog::SavedCatalog,
+        catalog::{Catalog, SavedCatalog},
         library::{Library, LibraryEvent},
         servers::server_items,
+        settings::Settings,
         updates::{Updates, VersionSkipped},
         welcome::{Connected, Welcome, WelcomeEvent},
     },
@@ -47,6 +48,7 @@ struct OpenLibrary {
 
 pub struct Shell {
     config: Config,
+    settings: Entity<Settings>,
     screen: Screen,
     attempt: usize,
 }
@@ -54,6 +56,7 @@ pub struct Shell {
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (config, read) = Config::load();
+        let settings = cx.new(|_| config.settings.clone());
         let updates = cx.new(|cx| {
             let skipped = config.skipped_version.clone();
             Updates::new(config.settings.check_updates, skipped, cx)
@@ -66,9 +69,18 @@ impl Shell {
         Updates::share(updates, cx);
         let mut this = Self {
             config,
+            settings,
             screen: Screen::Starting,
             attempt: 0,
         };
+        cx.observe_in(&this.settings, window, |this, settings, window, cx| {
+            this.config.settings = settings.read(cx).clone();
+            let automatic = this.config.settings.check_updates;
+            Updates::shared(cx).update(cx, |updates, cx| updates.set_automatic(automatic, cx));
+            this.config.settings.appearance.apply(window, cx);
+            this.save(cx);
+        })
+        .detach();
         this.config.settings.appearance.apply(window, cx);
         cx.observe_window_appearance(window, |this, window, cx| {
             this.config.settings.appearance.apply(window, cx);
@@ -349,7 +361,10 @@ impl Shell {
             Ok(player) => {
                 let view = cx.new(|cx| {
                     let account = account.clone();
-                    Library::new(backend, player, account, saved, &self.config, window, cx)
+                    let folder = account.cache_folder();
+                    let catalog = cx.new(|cx| Catalog::new(backend, folder, saved, cx));
+                    let (settings, config) = (self.settings.clone(), &self.config);
+                    Library::new(catalog, player, account, settings, config, window, cx)
                 });
                 let owner = account.clone();
                 let subscription = cx.subscribe_in(
@@ -364,14 +379,6 @@ impl Shell {
                         }
                         LibraryEvent::Orders(orders) => {
                             this.config.orders = *orders;
-                            this.save(cx);
-                        }
-                        LibraryEvent::Settings(settings) => {
-                            this.config.settings = settings.clone();
-                            Updates::shared(cx).update(cx, |updates, cx| {
-                                updates.set_automatic(settings.check_updates, cx);
-                            });
-                            settings.appearance.apply(window, cx);
                             this.save(cx);
                         }
                         LibraryEvent::Panes(panes) => {

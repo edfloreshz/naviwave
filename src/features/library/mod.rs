@@ -18,17 +18,15 @@ use gpui_kit::{
 use super::{
     albums::{AlbumGrid, AlbumPage, OpenAlbum},
     artists::{ArtistPage, ArtistsPage, OpenArtist},
-    catalog::{Catalog, Filter, PlaysChanged, Rejected, SavedCatalog, Synced},
+    catalog::{Catalog, Filter, PlaysChanged, Rejected, Synced},
     covers::Covers,
     downloads::covers_in,
     favorites::{Favorites, FavoritesPage},
     genres::{GenresPage, OpenGenre},
-    playback::{
-        AlbumStarted, AutoplayChanged, GoToAlbum, Playback, PlaysReported, Status, VolumeChanged,
-    },
+    playback::{AlbumStarted, GoToAlbum, Playback, PlaysReported, Status, VolumeChanged},
     playlists::{PlaylistPage, Playlists, PlaylistsEvent},
     search::{SearchEvent, SearchPage},
-    settings::{Settings, SettingsEvent, SettingsView, SettingsWindow},
+    settings::{Limit, Settings, SettingsEvent, SettingsView, SettingsWindow},
     songs::SongsPage,
     sorting::{Order, OrderChanged, Orders},
     tint::glow,
@@ -56,7 +54,6 @@ pub enum LibraryEvent {
     Rejected(SharedString),
     Volume(f32),
     Orders(Orders),
-    Settings(Settings),
     Panes(Panes),
 }
 
@@ -75,9 +72,9 @@ pub struct Library {
     orders: Orders,
     panes: Panes,
     resizing: Option<Resize>,
-    settings: Settings,
+    settings: Entity<Settings>,
     settings_window: SettingsWindow,
-    settings_view: Option<WeakEntity<SettingsView>>,
+    cover_limit: Limit,
     section: Option<Section>,
     root: OpenPage,
     stack: Vec<OpenPage>,
@@ -91,33 +88,31 @@ impl EventEmitter<LibraryEvent> for Library {}
 
 impl Library {
     pub fn new(
-        backend: Backend,
+        catalog: Entity<Catalog>,
         player: Player,
         account: Account,
-        saved: Option<SavedCatalog>,
+        settings: Entity<Settings>,
         config: &Config,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let folder = account.cache_folder();
-        let catalog = cx.new(|cx| Catalog::new(backend.clone(), folder.clone(), saved, cx));
+        let backend = catalog.read(cx).backend().clone();
         let kept = account.downloads_folder().map(|folder| covers_in(&folder));
-        let limit = config.settings.cover_limit.bytes();
-        let covers = cx.new(|cx| Covers::new(backend.clone(), folder, kept, limit, cx));
+        let cover_limit = settings.read(cx).cover_limit;
+        let covers =
+            cx.new(|cx| Covers::new(backend.clone(), folder, kept, cover_limit.bytes(), cx));
+        player.set_volume(config.volume.unwrap_or(1.));
         let playback = cx.new(|cx| {
             Playback::new(
                 catalog.clone(),
                 covers.clone(),
                 &account,
                 player,
-                config.volume.unwrap_or(1.),
+                settings.clone(),
                 window,
                 cx,
             )
-        });
-        let settings = config.settings.clone();
-        playback.update(cx, |playback, cx| {
-            playback.configure(&settings, cx);
         });
         let favorites = playback.read(cx).favorites().clone();
         let playlists = playback.read(cx).playlists().clone();
@@ -180,12 +175,12 @@ impl Library {
             cx.subscribe(&playback, |_, _, VolumeChanged(volume), cx| {
                 cx.emit(LibraryEvent::Volume(*volume));
             }),
-            cx.subscribe(&playback, |this, _, AutoplayChanged(autoplay), cx| {
-                this.settings.autoplay = *autoplay;
-                if let Some(view) = this.settings_view.as_ref().and_then(WeakEntity::upgrade) {
-                    view.update(cx, |view, cx| view.show_autoplay(*autoplay, cx));
+            cx.observe(&settings, |this, settings, cx| {
+                let limit = settings.read(cx).cover_limit;
+                if std::mem::replace(&mut this.cover_limit, limit) != limit {
+                    this.prefetch_covers(cx);
                 }
-                cx.emit(LibraryEvent::Settings(this.settings.clone()));
+                cx.notify();
             }),
             cx.observe(&updates, |_, _, cx| cx.notify()),
             cx.observe(&playback, |this, _, cx| {
@@ -227,9 +222,9 @@ impl Library {
             orders: config.orders,
             panes: config.panes,
             resizing: None,
-            settings: settings.clone(),
+            settings,
             settings_window: SettingsWindow::default(),
-            settings_view: None,
+            cover_limit,
             section: Some(Section::Albums(order)),
             root,
             stack: Vec::new(),
@@ -239,8 +234,9 @@ impl Library {
             _subscriptions: subscriptions,
         };
         this.prefetch_covers(cx);
-        if this.section != Some(settings.start_page) {
-            this.show(settings.start_page, window, cx);
+        let start = this.settings.read(cx).start_page;
+        if this.section != Some(start) {
+            this.show(start, window, cx);
         }
         this
     }
@@ -480,20 +476,7 @@ impl Library {
         {
             return;
         }
-        self.settings_view = Some(view.downgrade());
         cx.subscribe(&view, |this, _, event, cx| match event {
-            SettingsEvent::Changed(settings) => {
-                let resized = this.settings.cover_limit != settings.cover_limit;
-                this.settings = settings.clone();
-                if resized {
-                    this.prefetch_covers(cx);
-                }
-                this.playback.update(cx, |playback, cx| {
-                    playback.configure(settings, cx);
-                });
-                cx.emit(LibraryEvent::Settings(settings.clone()));
-                cx.notify();
-            }
             SettingsEvent::Equalizer(equalizer) => {
                 this.playback
                     .update(cx, |playback, _| playback.set_equalizer(*equalizer));
@@ -656,7 +639,7 @@ impl Render for Library {
             .playback
             .update(cx, |playback, cx| playback.bar(artwork, cx));
         self.update_tint(cx);
-        let adapts = self.settings.adaptive_accent;
+        let adapts = self.settings.read(cx).adaptive_accent;
         accent::follow(self.tint.filter(|_| adapts), cx);
         let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;

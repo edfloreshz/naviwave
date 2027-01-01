@@ -54,7 +54,6 @@ use saved::Place;
 use sleep::SleepTimer;
 use sync::QueueSync;
 
-pub use autoplay::AutoplayChanged;
 pub use bar::{ARTWORK_MAX, ARTWORK_MIN};
 pub use commands::Status;
 pub use plays::PlaysReported;
@@ -96,6 +95,7 @@ pub struct Playback {
     favorites: Entity<Favorites>,
     playlists: Entity<Playlists>,
     downloads: Entity<Downloads>,
+    settings: Entity<Settings>,
     queue: Queue,
     panel: Option<Panel>,
     panel_width: Pixels,
@@ -139,7 +139,7 @@ pub struct Playback {
     saved_place: Option<Place>,
     controls: Option<Controls>,
     mini: bool,
-    _subscriptions: [Subscription; 10],
+    _subscriptions: [Subscription; 11],
 }
 
 impl EventEmitter<VolumeChanged> for Playback {}
@@ -147,7 +147,6 @@ impl EventEmitter<PlaysReported> for Playback {}
 impl EventEmitter<OpenArtist> for Playback {}
 impl EventEmitter<GoToAlbum> for Playback {}
 impl EventEmitter<AlbumStarted> for Playback {}
-impl EventEmitter<AutoplayChanged> for Playback {}
 
 impl Playback {
     pub fn new(
@@ -155,12 +154,12 @@ impl Playback {
         covers: Entity<Covers>,
         account: &Account,
         player: Player,
-        volume: f32,
+        settings: Entity<Settings>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let folder = account.cache_folder();
-        player.set_volume(volume);
+        let volume = player.volume();
         let audible = if volume > SILENT { volume } else { 1. };
         let backend = catalog.read(cx).backend().clone();
         let slider = |value: f32| {
@@ -190,6 +189,7 @@ impl Playback {
         let subscriptions = [
             cx.observe(&catalog, |this, _, cx| this.check_next(cx)),
             cx.observe(&downloads, |this, _, cx| this.check_next(cx)),
+            cx.observe(&settings, |this, _, cx| this.configure(cx)),
             cx.subscribe(&downloads, |this, _, DownloadFailed(error), cx| {
                 this.show_error(error.clone(), cx);
             }),
@@ -258,7 +258,7 @@ impl Playback {
         let (queue, repeat, resume, heard) =
             folder.as_deref().and_then(saved::load).unwrap_or_default();
 
-        Self {
+        let mut this = Self {
             snapshot: player.snapshot(),
             backend,
             catalog,
@@ -266,6 +266,7 @@ impl Playback {
             favorites,
             playlists,
             downloads,
+            settings,
             queue,
             panel: None,
             panel_width: Pixels::ZERO,
@@ -309,7 +310,9 @@ impl Playback {
             controls,
             mini: false,
             _subscriptions: subscriptions,
-        }
+        };
+        this.configure(cx);
+        this
     }
 
     pub fn catalog(&self) -> &Entity<Catalog> {
@@ -804,7 +807,8 @@ impl Playback {
         }
     }
 
-    pub fn configure(&mut self, settings: &Settings, cx: &mut Context<Self>) {
+    fn configure(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx).clone();
         self.quality = settings.streaming_quality;
         self.player.set_levelling(settings.levelling);
         self.crossfade = settings.crossfade;
@@ -818,6 +822,7 @@ impl Playback {
             downloads.set_limit(settings.download_limit.bytes(), cx);
             downloads.set_quality(settings.download_quality, cx);
         });
+        cx.notify();
     }
 
     pub fn set_equalizer(&mut self, equalizer: Equalizer) {

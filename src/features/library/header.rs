@@ -38,7 +38,7 @@ impl Library {
         let muted = cx.theme().muted_foreground;
         let open = self.current();
         let actions = open.page.actions(cx);
-        let compact = !self.has_banner();
+        let compact = !self.has_banner(cx);
         let cover = compact.then(|| open.page.cover(THUMBNAIL, cx)).flatten();
         let heading = compact.then(|| {
             let caption = caption(&open.page, cx)
@@ -88,12 +88,12 @@ impl Library {
         window_handle("header", header)
     }
 
-    fn has_banner(&self) -> bool {
-        self.settings.layout == Layout::Default && self.current().page.has_cover()
+    fn has_banner(&self, cx: &App) -> bool {
+        self.settings.read(cx).layout == Layout::Default && self.current().page.has_cover()
     }
 
     pub fn banner(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.has_banner() {
+        if !self.has_banner(cx) {
             return None;
         }
         let page = &self.current().page;

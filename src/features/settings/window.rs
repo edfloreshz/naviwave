@@ -45,7 +45,6 @@ pub enum Pane {
 }
 
 pub enum SettingsEvent {
-    Changed(Settings),
     Equalizer(Equalizer),
     Switch(Account),
     AddServer,
@@ -53,7 +52,8 @@ pub enum SettingsEvent {
 }
 
 pub struct SettingsView {
-    pub(super) settings: Settings,
+    pub(super) settings: Entity<Settings>,
+    equalizer: Option<Equalizer>,
     pub(super) account: Account,
     pub(super) accounts: Vec<Account>,
     pub(super) catalog: Entity<Catalog>,
@@ -71,7 +71,7 @@ pub struct SettingsView {
     measure: Task<()>,
     finding_outputs: Task<()>,
     searching: Option<Subscription>,
-    _updated: Subscription,
+    _updated: [Subscription; 2],
     _bands: [Subscription; BANDS],
 }
 
@@ -181,7 +181,7 @@ impl SettingsWindow {
 
 impl SettingsView {
     pub fn new(
-        settings: Settings,
+        settings: Entity<Settings>,
         account: Account,
         accounts: Vec<Account>,
         catalog: Entity<Catalog>,
@@ -190,7 +190,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let updates = Updates::shared(cx);
-        let values = settings.equalizer.bands();
+        let values = settings.read(cx).equalizer.bands();
         let bands = values.map(|value| {
             cx.new(|_| {
                 SliderState::new()
@@ -203,16 +203,21 @@ impl SettingsView {
         let watched = std::array::from_fn(|index| {
             cx.subscribe(&bands[index], move |this, _, event, cx| match event {
                 SliderEvent::Change(value) => {
-                    let equalizer = &mut this.settings.equalizer;
+                    let mut equalizer = this.equalizer(cx);
                     equalizer.set_band(index, value.end());
-                    cx.emit(SettingsEvent::Equalizer(*equalizer));
+                    this.equalizer = Some(equalizer);
+                    cx.emit(SettingsEvent::Equalizer(equalizer));
                     cx.notify();
                 }
-                SliderEvent::Release(_) => this.change(|_| {}, cx),
+                SliderEvent::Release(_) => {
+                    if let Some(equalizer) = this.equalizer.take() {
+                        this.change(|settings| settings.equalizer = equalizer, cx);
+                    }
+                }
             })
         });
         Self {
-            settings,
+            equalizer: None,
             account,
             accounts,
             catalog,
@@ -229,7 +234,11 @@ impl SettingsView {
             measure: Task::ready(()),
             finding_outputs: Task::ready(()),
             searching: None,
-            _updated: cx.observe(&updates, |_, _, cx| cx.notify()),
+            _updated: [
+                cx.observe(&updates, |_, _, cx| cx.notify()),
+                cx.observe(&settings, |_, _, cx| cx.notify()),
+            ],
+            settings,
             _bands: watched,
             updates,
         }
@@ -337,24 +346,26 @@ impl SettingsView {
         cx.notify();
     }
 
-    pub fn show_autoplay(&mut self, autoplay: bool, cx: &mut Context<Self>) {
-        self.settings.autoplay = autoplay;
-        cx.notify();
+    pub(super) fn equalizer(&self, cx: &App) -> Equalizer {
+        self.equalizer
+            .unwrap_or_else(|| self.settings.read(cx).equalizer)
     }
 
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
-        let cover_limit = self.settings.cover_limit;
-        change(&mut self.settings);
-        if self.settings.cover_limit != cover_limit {
-            let limit = self.settings.cover_limit.bytes();
+        let (before, after) = self.settings.update(cx, |settings, cx| {
+            let before = settings.cover_limit;
+            change(settings);
+            cx.notify();
+            (before, settings.cover_limit)
+        });
+        if before != after {
+            let limit = after.bytes();
             self.covers_size = None;
             let size = self
                 .covers
                 .update(cx, |covers, cx| covers.set_limit(limit, cx));
             self.show_size(size, cx);
         }
-        cx.emit(SettingsEvent::Changed(self.settings.clone()));
-        cx.notify();
     }
 
     fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {

@@ -158,7 +158,7 @@ impl SettingsView {
             Setting::StartPage => {
                 let page = self.choice(
                     "start-page",
-                    self.settings.start_page,
+                    self.settings.read(cx).start_page,
                     &SECTIONS,
                     Section::title,
                     |settings, page| settings.start_page = page,
@@ -168,13 +168,13 @@ impl SettingsView {
             }
             Setting::Appearance => self.appearance(cx),
             Setting::Layout => {
-                let detail = match self.settings.layout {
+                let detail = match self.settings.read(cx).layout {
                     Layout::Compact => "The cover and title sit in the header bar.",
                     Layout::Default => "A large cover and the title sit above the songs.",
                 };
                 let layout = self.choice(
                     "layout",
-                    self.settings.layout,
+                    self.settings.read(cx).layout,
                     &Layout::ALL,
                     Layout::name,
                     |settings, layout| settings.layout = layout,
@@ -184,7 +184,7 @@ impl SettingsView {
             }
             Setting::AdaptiveAccent => self.adaptive_accent(cx),
             Setting::StreamingQuality => {
-                let chosen = self.settings.streaming_quality;
+                let chosen = self.settings.read(cx).streaming_quality;
                 let detail = match chosen {
                     Quality::Original => "Plays the files as they are on the server.",
                     _ => "The server converts larger files. Applies from the next song.",
@@ -200,7 +200,7 @@ impl SettingsView {
                 row("Streaming quality", detail, quality, cx)
             }
             Setting::Levelling => {
-                let chosen = self.settings.levelling;
+                let chosen = self.settings.read(cx).levelling;
                 let detail = match chosen {
                     Levelling::Off => "Plays every song at the level it was recorded.",
                     Levelling::Song => {
@@ -224,7 +224,7 @@ impl SettingsView {
             Setting::Crossfade => {
                 let crossfade = self.choice(
                     "crossfade",
-                    self.settings.crossfade,
+                    self.settings.read(cx).crossfade,
                     &Crossfade::ALL,
                     Crossfade::name,
                     |settings, crossfade| settings.crossfade = crossfade,
@@ -234,9 +234,9 @@ impl SettingsView {
                     "Blends each song into the next. Albums played in order stay as they are.";
                 row("Crossfade", detail, crossfade, cx)
             }
-            Setting::Equalizer => self.equalizer(cx),
+            Setting::Equalizer => self.equalizer_row(cx),
             Setting::DownloadQuality => {
-                let chosen = self.settings.download_quality;
+                let chosen = self.settings.read(cx).download_quality;
                 let detail = match chosen {
                     Quality::Original => "Saves the files as they are on the server.",
                     Quality::Lossless => {
@@ -263,7 +263,7 @@ impl SettingsView {
             Setting::DownloadLimit => {
                 let limit = self.choice(
                     "download-limit",
-                    self.settings.download_limit,
+                    self.settings.read(cx).download_limit,
                     &Limit::DOWNLOADS,
                     Limit::name,
                     |settings, limit| settings.download_limit = limit,
@@ -275,7 +275,7 @@ impl SettingsView {
             Setting::CoverLimit => {
                 let limit = self.choice(
                     "cover-limit",
-                    self.settings.cover_limit,
+                    self.settings.read(cx).cover_limit,
                     &Limit::COVERS,
                     Limit::name,
                     |settings, limit| settings.cover_limit = limit,
@@ -383,7 +383,7 @@ impl SettingsView {
 
     fn adaptive_accent(&self, cx: &mut Context<Self>) -> Div {
         let adapt = Switch::new("adaptive-accent")
-            .checked(self.settings.adaptive_accent)
+            .checked(self.settings.read(cx).adaptive_accent)
             .color(palette(cx).accent)
             .accessibility_label("Match accent to artwork")
             .on_click(cx.listener(|this, checked, _, cx| {
@@ -394,7 +394,7 @@ impl SettingsView {
     }
 
     fn output(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = self.settings.output.clone();
+        let chosen = self.settings.read(cx).output.clone();
         let missing = chosen.as_ref().filter(|it| !self.outputs.contains(it));
         let detail = match missing {
             Some(_) if !self.outputs.is_empty() => {
@@ -432,8 +432,8 @@ impl SettingsView {
         row("Play through", detail, button, cx)
     }
 
-    fn equalizer(&self, cx: &mut Context<Self>) -> Div {
-        let equalizer = self.settings.equalizer;
+    fn equalizer_row(&self, cx: &mut Context<Self>) -> Div {
+        let equalizer = self.equalizer(cx);
         let view = cx.entity();
         let preset = button("equalizer", equalizer.preset.name(), cx)
             .dropdown_caret(true)
@@ -484,7 +484,7 @@ impl SettingsView {
 
     fn choose_preset(&mut self, preset: Preset, window: &mut Window, cx: &mut Context<Self>) {
         self.change(|settings| settings.equalizer.preset = preset, cx);
-        let values = self.settings.equalizer.bands();
+        let values = self.settings.read(cx).equalizer.bands();
         for (band, value) in self.bands.iter().zip(values) {
             band.update(cx, |band, cx| band.set_value(value, window, cx));
         }
@@ -492,7 +492,7 @@ impl SettingsView {
 
     fn autoplay(&self, cx: &mut Context<Self>) -> Div {
         let autoplay = Switch::new("autoplay")
-            .checked(self.settings.autoplay)
+            .checked(self.settings.read(cx).autoplay)
             .color(palette(cx).accent)
             .accessibility_label("Autoplay")
             .on_click(cx.listener(|this, checked, _, cx| {
@@ -504,7 +504,7 @@ impl SettingsView {
 
     fn report_plays(&self, cx: &mut Context<Self>) -> Div {
         let report = Switch::new("report-plays")
-            .checked(self.settings.report_plays)
+            .checked(self.settings.read(cx).report_plays)
             .color(palette(cx).accent)
             .accessibility_label("Report plays to the server")
             .on_click(cx.listener(|this, checked, _, cx| {
@@ -516,7 +516,7 @@ impl SettingsView {
 
     fn sync_queue(&self, cx: &mut Context<Self>) -> Div {
         let sync = Switch::new("sync-queue")
-            .checked(self.settings.sync_queue)
+            .checked(self.settings.read(cx).sync_queue)
             .color(palette(cx).accent)
             .accessibility_label("Continue on other devices")
             .on_click(cx.listener(|this, checked, _, cx| {
@@ -608,7 +608,7 @@ impl SettingsView {
 
     fn check_updates(&self, cx: &mut Context<Self>) -> Div {
         let check = Switch::new("check-updates-automatically")
-            .checked(self.settings.check_updates)
+            .checked(self.settings.read(cx).check_updates)
             .color(palette(cx).accent)
             .accessibility_label("Check for updates automatically")
             .on_click(cx.listener(|this, checked, _, cx| {
@@ -683,7 +683,7 @@ impl SettingsView {
     }
 
     fn preview(&self, appearance: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
-        let selected = appearance == self.settings.appearance;
+        let selected = appearance == self.settings.read(cx).appearance;
         let ring = if selected {
             palette(cx).accent
         } else {

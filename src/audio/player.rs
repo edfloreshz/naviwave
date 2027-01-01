@@ -235,6 +235,10 @@ impl Player {
         self.shared.gain.store(gain.to_bits(), Ordering::Release);
     }
 
+    pub fn volume(&self) -> f32 {
+        f32::from_bits(self.shared.gain.load(Ordering::Acquire)).cbrt()
+    }
+
     pub fn set_equalizer(&self, equalizer: &Equalizer) {
         for (band, value) in self.shared.bands.iter().zip(equalizer.bands()) {
             band.store(value.to_bits(), Ordering::Release);

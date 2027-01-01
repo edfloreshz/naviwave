@@ -54,7 +54,7 @@ pub fn artist_card(
                 .icon(IconName::Play)
                 .primary()
                 .rounded(px(16.))
-                .accessibility_label("Play")
+                .accessibility_label(format!("Play {}", artist.name))
                 .tooltip("Play")
                 .on_click({
                     let (playback, artist) = (playback.clone(), artist.clone());
@@ -86,7 +86,10 @@ pub fn artist_card(
                     .child(summary.detail()),
             )
         });
-    let card = div().id(("artist", index));
+    let card = div()
+        .id(("artist", index))
+        .role(Role::ListItem)
+        .aria_label(artist.name.clone());
     draggable(card, Music::Artist(artist), playback)
         .group(group)
         .flex()

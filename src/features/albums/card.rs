@@ -62,7 +62,7 @@ pub fn album_card(
                 .icon(IconName::Play)
                 .primary()
                 .rounded(px(16.))
-                .accessibility_label("Play")
+                .accessibility_label(format!("Play {}", album.name))
                 .tooltip("Play")
                 .on_click({
                     let (playback, album) = (playback.clone(), album.id.clone());
@@ -77,6 +77,8 @@ pub fn album_card(
         Music::Album(album.clone()),
         playback,
     )
+    .role(Role::ListItem)
+    .aria_label(format!("{}, {}", album.name, album.artist))
     .group(group)
     .flex()
     .flex_col()

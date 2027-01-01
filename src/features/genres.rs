@@ -162,6 +162,7 @@ impl GenresPage {
                 let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);
                 let cover = play_cover(
                     cover,
+                    &genre,
                     cx.listener(move |this, _, _, cx| {
                         let songs = this.catalog.read(cx).genre_songs(&played);
                         if !songs.is_empty() {
@@ -171,7 +172,10 @@ impl GenresPage {
                     }),
                 );
                 let dragged = Music::Genre(genre.clone());
-                let row = div().id(("genre", index));
+                let row = div()
+                    .id(("genre", index))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}, {}", summary.name, summary.detail()));
                 draggable(row, dragged, &self.playback)
                     .flex()
                     .items_center()

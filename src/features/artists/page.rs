@@ -166,6 +166,7 @@ impl ArtistsPage {
                 let cover = cover(&self.covers, portrait.as_deref(), px(44.), cx);
                 let cover = play_cover(
                     cover,
+                    &artist.name,
                     cx.listener(move |this, _, _, cx| {
                         let songs = this.catalog.read(cx).artist_songs(&played);
                         if !songs.is_empty() {
@@ -175,6 +176,8 @@ impl ArtistsPage {
                     }),
                 );
                 draggable(div().id(("artist", index)), dragged, &self.playback)
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}, {}", summary.artist.name, summary.detail()))
                     .group(group.clone())
                     .flex()
                     .items_center()

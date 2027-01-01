@@ -28,7 +28,7 @@ pub fn rating_stars(item: Rated, size: Pixels, catalog: &Entity<Catalog>, cx: &A
             false => IconName::Star,
         };
         let label = match star == rating {
-            true => "Remove rating".to_owned(),
+            true => format!("Remove {star}-star rating"),
             false => format!("Rate {}", count(star.into(), "star")),
         };
         div()

@@ -14,7 +14,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Playback, Repeat, UNAVAILABLE};
+use super::{Playback, Repeat, UNAVAILABLE, song_row::song_label};
 use crate::{
     features::{
         artists::{artist_handler, artist_links},
@@ -453,7 +453,7 @@ impl Playback {
         let available = self.is_available(&entry.song, cx);
         let cover = cover(&self.covers, entry.song.cover.as_deref(), SMALL_COVER, cx);
         let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
-        let cover = play_cover(cover, play);
+        let cover = play_cover(cover, &entry.song.title, play);
         let row = div()
             .id(("queue", id))
             .group(group.clone())
@@ -465,6 +465,8 @@ impl Playback {
             .px_4()
             .border_t_2()
             .border_color(transparent_black())
+            .role(Role::ListItem)
+            .aria_label(song_label(&entry.song, active, available))
             .aria_selected(selected)
             .when(played, |row| row.opacity(PLAYED))
             .when(!available, |row| row.opacity(UNAVAILABLE))
@@ -475,7 +477,6 @@ impl Playback {
                     .when(active, |row| row.bg(hover))
                     .hover(move |row| row.bg(hover)),
             })
-            .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
             .child(cover)
             .child(
                 div()
@@ -538,6 +539,7 @@ impl Playback {
                     .text_color(muted)
                     .child(clock(entry.song.duration)),
             );
+        let row = Self::clickable(row, index, cx);
         if lifted {
             return Some(row.into_any_element());
         }

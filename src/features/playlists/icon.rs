@@ -18,6 +18,7 @@ pub fn playlist_icon(id: &str, group: SharedString, playback: &Entity<Playback>,
         false => IconName::ListMusic,
     };
     let songs = playlist.and_then(|playlist| playlist.songs.as_ref());
+    let label = format!("Play {}", playlist.map_or("", |playlist| &playlist.name));
     let playable = songs.is_some_and(|songs| !songs.is_empty());
     let icon = div()
         .size(ICON_SIZE)
@@ -34,7 +35,7 @@ pub fn playlist_icon(id: &str, group: SharedString, playback: &Entity<Playback>,
                     div()
                         .id("play-playlist")
                         .role(Role::Button)
-                        .aria_label("Play")
+                        .aria_label(label)
                         .absolute()
                         .inset(REACH)
                         .flex()

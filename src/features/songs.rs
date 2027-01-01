@@ -284,9 +284,11 @@ impl SongsPage {
             .map(|(index, song)| {
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
-                let cover = play_cover(cover, play);
+                let cover = play_cover(cover, &song.title, play);
                 let album = div()
                     .id("album-link")
+                    .role(Role::Link)
+                    .aria_label(song.album.clone())
                     .truncate()
                     .child(song.album.clone())
                     .when_some(song.album_id.clone(), |link, id| {
@@ -324,8 +326,8 @@ impl SongsPage {
                     &self.playback,
                     cx,
                 );
-                draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback)
-                    .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
+                let row = draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback);
+                Self::clickable(row, index, cx)
                     .context_menu(song_menu(index, cx.entity(), self.playback.clone(), None))
                     .into_any_element()
             })

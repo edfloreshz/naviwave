@@ -362,7 +362,7 @@ impl PlaylistPage {
                 let row = start + offset;
                 let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
                 let play = cx.listener(move |this, _, _, cx| this.play_row(row, cx));
-                let cover = play_cover(cover, play);
+                let cover = play_cover(cover, &song.title, play);
                 let detail = song_credits(&song, &open_artist);
                 let group = format!("song-{row}");
                 let selected = self.is_selected(row, cx);
@@ -376,8 +376,8 @@ impl PlaylistPage {
                     selected,
                     &self.playback,
                     cx,
-                )
-                .on_click(cx.listener(move |this, event, _, cx| this.click(place, event, cx)));
+                );
+                let row = Self::clickable(row, place, cx);
                 if !editable {
                     let menu = song_menu(place, cx.entity(), self.playback.clone(), None);
                     return draggable(row, Music::Songs(picked), &self.playback)

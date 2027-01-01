@@ -176,6 +176,7 @@ impl YearsPage {
                 let cover = cover(&self.covers, summary.cover.as_deref(), px(44.), cx);
                 let cover = play_cover(
                     cover,
+                    &period.title(),
                     cx.listener(move |this, _, _, cx| {
                         let songs = this.catalog.read(cx).period_songs(period);
                         if !songs.is_empty() {
@@ -184,7 +185,10 @@ impl YearsPage {
                         }
                     }),
                 );
-                let row = div().id(("period", index));
+                let row = div()
+                    .id(("period", index))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}, {}", period.title(), summary.detail()));
                 draggable(row, Music::Period(period), &self.playback)
                     .flex()
                     .items_center()

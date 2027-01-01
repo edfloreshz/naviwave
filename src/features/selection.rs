@@ -90,6 +90,15 @@ pub trait SongList: Sized + 'static {
         }
     }
 
+    fn clickable(element: Stateful<Div>, row: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let list = cx.entity();
+        element
+            .on_click(cx.listener(move |this, event, _, cx| this.click(row, event, cx)))
+            .on_a11y_action(AccessibleAction::Click, move |_, _, cx| {
+                list.update(cx, |list, cx| list.play_row(row, cx));
+            })
+    }
+
     fn select_for_menu(&mut self, row: usize, cx: &mut Context<Self>) {
         if !self.is_selected(row, cx)
             && let Some(key) = self.key(row, cx)

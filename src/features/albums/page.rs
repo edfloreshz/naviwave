@@ -293,8 +293,8 @@ impl AlbumPage {
                     .then(|| artist_links(&song.artist, &song.artists, &open_artist));
                 let selected = self.is_selected(index, cx);
                 let row = song_row(index, song, number, detail, selected, &self.playback, cx);
-                draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback)
-                    .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
+                let row = draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback);
+                Self::clickable(row, index, cx)
                     .context_menu(song_menu(index, cx.entity(), self.playback.clone(), None))
                     .into_any_element()
             })

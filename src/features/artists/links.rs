@@ -26,9 +26,11 @@ pub fn artist_links(display: &str, artists: &[Artist], open: &ArtistHandler) -> 
                     .id(("artist-link", index))
                     .min_w_0()
                     .truncate()
-                    .child(text)
+                    .child(text.clone())
                     .when_some(artist, |link, artist| {
-                        link.cursor_pointer()
+                        link.role(Role::Link)
+                            .aria_label(text)
+                            .cursor_pointer()
                             .hover(|link| link.underline())
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();

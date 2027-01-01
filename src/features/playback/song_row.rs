@@ -92,6 +92,8 @@ pub fn song_row(
         .h(px(44.))
         .px(MARGIN)
         .gap_4()
+        .role(Role::ListItem)
+        .aria_label(song_label(song, active, available))
         .aria_selected(selected)
         .when(!available, |row| row.opacity(UNAVAILABLE))
         .map(|row| match selected {
@@ -172,4 +174,15 @@ pub fn song_row(
                 .text_color(muted)
                 .child(clock(song.duration)),
         )
+}
+
+pub fn song_label(song: &Song, active: bool, available: bool) -> String {
+    let mut label = format!("{}, {}, {}", song.title, song.artist, clock(song.duration));
+    if active {
+        label.push_str(", current song");
+    }
+    if !available {
+        label.push_str(", not available offline");
+    }
+    label
 }

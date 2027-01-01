@@ -96,16 +96,23 @@ impl Playback {
         let cover =
             (!idle || size > ARTWORK_MIN).then(|| tile(picture, size, Corners::all(RADIUS), cx));
         let album = song.as_ref().and_then(|song| song.album_id.clone());
-        let link = |part: Stateful<Div>| {
+        let link = |part: Stateful<Div>, label: SharedString| {
             part.when_some(album.clone(), |part, album| {
-                part.cursor_pointer()
+                part.role(Role::Link)
+                    .aria_label(label)
+                    .cursor_pointer()
                     .hover(|part| part.underline())
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(GoToAlbum(album.clone()))))
             })
         };
-        let cover = cover.map(|cover| link(div().id("current-cover").flex_none().child(cover)));
+        let cover = cover.map(|cover| {
+            link(
+                div().id("current-cover").flex_none().child(cover),
+                "Go to album".into(),
+            )
+        });
         let names = song.as_ref().map(|song| {
-            let title = link(div().id("current-title"))
+            let title = link(div().id("current-title"), song.title.clone().into())
                 .max_w_full()
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)

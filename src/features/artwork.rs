@@ -16,12 +16,16 @@ const PLAY_DIM: f32 = 0.5;
 
 type Picture = Option<Arc<RenderImage>>;
 
-pub fn play_cover(cover: Div, play: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
+pub fn play_cover(
+    cover: Div,
+    name: &str,
+    play: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
     cover.relative().child(
         div()
             .id("play-cover")
             .role(Role::Button)
-            .aria_label("Play")
+            .aria_label(format!("Play {name}"))
             .absolute()
             .inset_0()
             .flex()

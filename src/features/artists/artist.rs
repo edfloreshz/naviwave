@@ -499,7 +499,7 @@ impl ArtistPage {
         let open_artist = artist_handler(cx);
         let cover = cover(&self.covers, song.cover.as_deref(), SMALL_COVER, cx);
         let play = cx.listener(move |this, _, _, cx| this.play_row(index, cx));
-        let cover = play_cover(cover, play);
+        let cover = play_cover(cover, &song.title, play);
         let detail = song_credits(song, &open_artist);
         let selected = self.is_selected(index, cx);
         let row = song_row(
@@ -511,8 +511,8 @@ impl ArtistPage {
             &self.playback,
             cx,
         );
-        draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback)
-            .on_click(cx.listener(move |this, event, _, cx| this.click(index, event, cx)))
+        let row = draggable(row, Music::Songs(Self::picked(index, cx)), &self.playback);
+        Self::clickable(row, index, cx)
             .context_menu(song_menu(index, cx.entity(), self.playback.clone(), None))
             .into_any_element()
     }
@@ -567,6 +567,8 @@ impl ArtistPage {
                     Music::Artist(artist.clone()),
                     &self.playback,
                 )
+                .role(Role::ListItem)
+                .aria_label(artist.name.clone())
                 .flex()
                 .flex_col()
                 .flex_none()

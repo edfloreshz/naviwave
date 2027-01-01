@@ -45,6 +45,7 @@ pub struct AlbumPage {
     error: Option<SharedString>,
     scroll: UniformListScrollHandle,
     selection: Selection,
+    _subscription: Subscription,
 }
 
 impl EventEmitter<OpenArtist> for AlbumPage {}
@@ -58,6 +59,7 @@ impl AlbumPage {
         playback: Entity<Playback>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let subscription = cx.observe(&catalog, |this, _, cx| this.refresh(cx));
         let mut this = Self {
             backend,
             catalog,
@@ -70,6 +72,7 @@ impl AlbumPage {
             error: None,
             scroll: UniformListScrollHandle::new(),
             selection: Selection::default(),
+            _subscription: subscription,
         };
         this.load(cx);
         this
@@ -96,6 +99,19 @@ impl AlbumPage {
             .filter(|song| self.filter.song(song))
             .cloned()
             .collect();
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let catalog = self.catalog.read(cx);
+        if let Some(album) = catalog.album(&self.album.id) {
+            self.album = album;
+        }
+        if let Some(songs) = catalog.album_songs(&self.album.id) {
+            self.songs = Some(songs);
+            self.error = None;
+            self.arrange();
+        }
+        cx.notify();
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {

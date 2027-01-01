@@ -41,6 +41,7 @@ enum Screen {
 struct OpenLibrary {
     view: Entity<Library>,
     account: Account,
+    rejected: Option<SharedString>,
     _subscription: Subscription,
 }
 
@@ -151,7 +152,35 @@ impl Shell {
         {
             library.view.update(cx, |view, cx| view.resume(window, cx));
             self.screen = Screen::Library(library);
+            self.check_rejected(window, cx);
             cx.notify();
+        }
+    }
+
+    fn rejected(
+        &mut self,
+        account: &Account,
+        error: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let library = match &mut self.screen {
+            Screen::Library(library) => Some(library),
+            Screen::Welcome { behind, .. } => behind.as_mut(),
+            _ => None,
+        };
+        if let Some(library) = library.filter(|library| library.account == *account) {
+            library.rejected = Some(error);
+            self.check_rejected(window, cx);
+        }
+    }
+
+    fn check_rejected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Screen::Library(library) = &self.screen
+            && self.config.account.as_ref() == Some(&library.account)
+            && let Some(error) = library.rejected.clone()
+        {
+            self.welcome(Some(library.account.clone()), Some(error), window, cx);
         }
     }
 
@@ -164,6 +193,7 @@ impl Shell {
         self.save(cx);
         if open {
             self.attempt += 1;
+            self.check_rejected(window, cx);
         } else {
             self.reconnect(account, window, cx);
         }
@@ -241,7 +271,8 @@ impl Shell {
         });
         let same = matches!(
             &self.screen,
-            Screen::Welcome { behind: Some(library), .. } if library.account == *account
+            Screen::Welcome { behind: Some(library), .. }
+                if library.account == *account && library.rejected.is_none()
         );
         if same {
             self.resume(window, cx);
@@ -320,14 +351,16 @@ impl Shell {
                     let account = account.clone();
                     Library::new(backend, player, account, saved, &self.config, window, cx)
                 });
-                let subscription =
-                    cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                let owner = account.clone();
+                let subscription = cx.subscribe_in(
+                    &view,
+                    window,
+                    move |this, _, event, window, cx| match event {
                         LibraryEvent::Switch(account) => this.switch(account.clone(), window, cx),
                         LibraryEvent::AddServer => this.add_server(window, cx),
                         LibraryEvent::SignOut(account) => this.sign_out(account, window, cx),
                         LibraryEvent::Rejected(error) => {
-                            let account = this.config.account.clone();
-                            this.welcome(account, Some(error.clone()), window, cx);
+                            this.rejected(&owner, error.clone(), window, cx);
                         }
                         LibraryEvent::Orders(orders) => {
                             this.config.orders = *orders;
@@ -349,10 +382,12 @@ impl Shell {
                             this.config.volume = Some(*volume);
                             this.save(cx);
                         }
-                    });
+                    },
+                );
                 Screen::Library(OpenLibrary {
                     view,
                     account,
+                    rejected: None,
                     _subscription: subscription,
                 })
             }

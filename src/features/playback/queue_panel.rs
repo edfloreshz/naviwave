@@ -541,7 +541,8 @@ impl Playback {
                     .text_xs()
                     .text_color(muted)
                     .child(clock(entry.song.duration)),
-            );
+            )
+            .child(ui::more_actions());
         let row = Self::clickable(row, index, cx);
         if lifted {
             return Some(row.into_any_element());

@@ -17,7 +17,7 @@ use crate::{
         playback::Playback,
     },
     server::{Album, Favorite},
-    ui::MARGIN,
+    ui::{MARGIN, more_actions},
 };
 
 pub const GAP: Pixels = px(20.);
@@ -117,4 +117,5 @@ pub fn album_card(
             )
             .child(star),
     )
+    .child(more_actions())
 }

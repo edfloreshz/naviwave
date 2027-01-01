@@ -14,7 +14,7 @@ use super::{Playback, UNAVAILABLE};
 use crate::features::{favorites::star_button, playlists::add_button, rating::rating_stars};
 use crate::{
     server::{Favorite, Rated, Song},
-    ui::{MARGIN, SMALL_COVER, clock},
+    ui::{MARGIN, SMALL_COVER, clock, more_actions},
 };
 
 const STAR_WIDTH: Pixels = px(24.);
@@ -174,6 +174,7 @@ pub fn song_row(
                 .text_color(muted)
                 .child(clock(song.duration)),
         )
+        .child(more_actions())
 }
 
 pub fn song_label(song: &Song, active: bool, available: bool) -> String {

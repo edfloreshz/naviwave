@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     server::{Album, Artist, Playlist, Song},
-    ui::{MARGIN, SMALL_COVER, count_so_far, message, section},
+    ui::{MARGIN, SMALL_COVER, count_so_far, message, more_actions, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -248,6 +248,7 @@ impl SearchPage {
                     draggable(holder, dragged, &self.playback)
                         .group(group)
                         .child(button)
+                        .child(more_actions())
                         .context_menu(move |popup, window, cx| menu(popup, window, cx))
                 });
                 section("Playlists")

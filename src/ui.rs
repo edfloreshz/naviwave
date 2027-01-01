@@ -1,4 +1,6 @@
 use std::{
+    cell::Cell,
+    rc::Rc,
     sync::{Arc, LazyLock},
     time::Duration,
 };
@@ -89,6 +91,36 @@ impl MenuButton for Button {
     fn opens_menu(self) -> Self {
         self.on_click(|_, _, _| {})
     }
+}
+
+// Screen readers can't right-click, so this unseen button opens its parent's context menu.
+pub fn more_actions() -> Stateful<Div> {
+    let place = Rc::new(Cell::new(Point::default()));
+    let painted = place.clone();
+    div()
+        .id("more-actions")
+        .role(Role::Button)
+        .aria_label("More actions")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size(px(20.))
+        .child(
+            canvas(
+                move |bounds, _, _| painted.set(bounds.center()),
+                |_, _, _, _| {},
+            )
+            .size_full(),
+        )
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            let press = MouseDownEvent {
+                button: MouseButton::Right,
+                position: place.get(),
+                click_count: 1,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseDown(press), cx);
+        })
 }
 
 pub fn heading(title: impl Into<SharedString>) -> Stateful<Div> {

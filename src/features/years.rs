@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     server::Period,
-    ui::{MARGIN, count, message},
+    ui::{MARGIN, count, message, more_actions},
 };
 
 const SORTS: &[SortOption] = &[(SortBy::Year, "Year")];
@@ -209,6 +209,7 @@ impl YearsPage {
                             .child(period.title()),
                     )
                     .child(div().flex_none().text_color(muted).child(summary.detail()))
+                    .child(more_actions())
                     .context_menu(menu)
                     .into_any_element()
             })

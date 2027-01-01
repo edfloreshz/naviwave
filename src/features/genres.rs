@@ -16,7 +16,7 @@ use super::{
     playback::Playback,
     sorting::{Order, OrderChanged, SortBy, SortOption, sort_button},
 };
-use crate::ui::{MARGIN, count, message};
+use crate::ui::{MARGIN, count, message, more_actions};
 
 const SORTS: &[SortOption] = &[
     (SortBy::Title, "Name"),
@@ -195,6 +195,7 @@ impl GenresPage {
                             .child(summary.name.clone()),
                     )
                     .child(div().flex_none().text_color(muted).child(summary.detail()))
+                    .child(more_actions())
                     .context_menu(menu)
                     .into_any_element()
             })

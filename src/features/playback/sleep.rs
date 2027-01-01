@@ -97,9 +97,10 @@ impl Playback {
         };
         if left.is_zero() {
             if self.is_opening() {
-                return;
+                self.hold(true);
+            } else {
+                self.player.set_paused(true);
             }
-            self.player.set_paused(true);
             self.set_sleep(None, cx);
         } else if left < FADE {
             self.fade_volume(left.as_secs_f32() / FADE.as_secs_f32(), cx);

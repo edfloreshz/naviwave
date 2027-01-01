@@ -113,6 +113,8 @@ pub struct Playback {
     scrubbing: bool,
     loading: bool,
     starting: bool,
+    held: bool,
+    sought: bool,
     request: usize,
     track: u64,
     last_track: u64,
@@ -280,6 +282,8 @@ impl Playback {
             scrubbing: false,
             loading: false,
             starting: false,
+            held: false,
+            sought: false,
             request: 0,
             track: 0,
             last_track: 0,
@@ -515,6 +519,8 @@ impl Playback {
         self.dropped = None;
         self.loading = true;
         self.starting = false;
+        self.held = false;
+        self.sought = false;
         self.resume = start;
         self.heard = Duration::ZERO;
         self.track = self.new_track();
@@ -523,7 +529,9 @@ impl Playback {
             this.loading = false;
             if let Some(source) = source {
                 this.starting = true;
+                let start = this.resume;
                 this.player.load(Source { start, ..source });
+                this.player.set_paused(this.held);
             }
         });
         cx.notify();
@@ -595,7 +603,7 @@ impl Playback {
     }
 
     fn is_playing(&self) -> bool {
-        self.is_opening()
+        (self.is_opening() && !self.held)
             || (self.is_loaded() && !self.snapshot.finished && !self.player.is_paused())
     }
 
@@ -609,9 +617,9 @@ impl Playback {
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.is_opening() {
-            return;
-        }
-        if self.is_loaded() && !self.snapshot.finished {
+            self.hold(!self.held);
+            cx.notify();
+        } else if self.is_loaded() && !self.snapshot.finished {
             self.player.set_paused(!self.player.is_paused());
             cx.notify();
         } else if let Some(id) = self.queue.current().map(|entry| entry.id) {
@@ -626,6 +634,13 @@ impl Playback {
             self.play(id, cx);
         } else {
             self.play_random(cx);
+        }
+    }
+
+    fn hold(&mut self, held: bool) {
+        self.held = held;
+        if !self.loading {
+            self.player.set_paused(held);
         }
     }
 
@@ -686,14 +701,12 @@ impl Playback {
     }
 
     fn seek(&mut self, position: Duration, cx: &mut Context<Self>) {
-        if self.is_opening() {
-            return;
-        }
         let Some(entry) = self.queue.current() else {
             return;
         };
         let position = position.min(entry.song.duration);
-        if !self.is_loaded() {
+        if self.is_opening() || !self.is_loaded() {
+            self.sought = self.starting;
             self.resume = position;
             cx.notify();
         } else if self.snapshot.finished {
@@ -873,6 +886,9 @@ impl Playback {
         let snapshot = self.player.snapshot();
         if self.starting && (snapshot.track == Some(self.track) || snapshot.finished) {
             self.starting = false;
+            if std::mem::take(&mut self.sought) && snapshot.track == Some(self.track) {
+                self.player.seek(self.track, self.resume);
+            }
             cx.notify();
         }
         let elapsed = std::mem::replace(&mut self.ticked, Instant::now()).elapsed();

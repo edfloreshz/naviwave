@@ -406,10 +406,21 @@ impl PlaylistPage {
                 let menu = song_menu(place, cx.entity(), self.playback.clone(), Some(removal));
                 let dragged = DraggedSong { row: place, picked };
                 let row = if movable {
+                    let page = cx.entity();
                     draggable(row, dragged, &self.playback)
                         .border_t_2()
                         .border_color(transparent_black())
-                        .drag_over::<DraggedSong>(move |row, _, _, _| row.border_color(target))
+                        .drag_over::<DraggedSong>(move |row, dragged, _, cx| {
+                            let from = page.read(cx).target_places(dragged.row, cx);
+                            if from.contains(&index) {
+                                return row;
+                            }
+                            let row = row.border_color(target);
+                            match from.iter().any(|from| *from < index) {
+                                true => row.border_t_0().border_b_2(),
+                                false => row,
+                            }
+                        })
                         .on_drop(cx.listener(move |this, dragged: &DraggedSong, _, cx| {
                             let songs = this.target_songs(dragged.row, cx);
                             let from = this.target_places(dragged.row, cx);

@@ -52,7 +52,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let config = Config::load();
+        let (config, read) = Config::load();
         let updates = cx.new(|cx| {
             let skipped = config.skipped_version.clone();
             Updates::new(config.settings.check_updates, skipped, cx)
@@ -91,7 +91,10 @@ impl Shell {
         .detach();
         match this.config.account.clone() {
             Some(account) => this.reconnect(account, window, cx),
-            None => this.welcome(None, None, window, cx),
+            None => {
+                let error = read.err().map(|error| error.to_string().into());
+                this.welcome(None, error, window, cx);
+            }
         }
         this
     }
@@ -228,11 +231,11 @@ impl Shell {
             password,
         } = connected;
         self.config.select(account.clone());
-        let config = self.config.clone();
+        let config = self.config.save();
         let saved = cx.background_spawn({
             let (account, password) = (account.clone(), password.clone());
             async move {
-                config.save()?;
+                config.await?;
                 account.set_password(&password)
             }
         });
@@ -261,8 +264,7 @@ impl Shell {
     }
 
     fn save(&self, cx: &mut Context<Self>) {
-        let config = self.config.clone();
-        cx.background_spawn(async move { config.save() })
+        cx.background_spawn(self.config.save())
             .detach_and_log_err(cx);
     }
 

@@ -25,6 +25,11 @@ fn main() {
     application.on_reopen(closing::show);
     application.run(|cx| {
         init(cx);
+        cx.on_app_quit(|_| {
+            store::flush();
+            async {}
+        })
+        .detach();
         dock::show_icon();
         menu::init(cx);
         menu::show(Default::default(), cx);

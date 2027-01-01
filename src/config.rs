@@ -1,14 +1,15 @@
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     features::{library::Panes, settings::Settings, sorting::Orders},
     server::host_of,
+    store,
 };
 
 const NAME: &str = "naviwave";
@@ -51,15 +52,15 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn load() -> Self {
-        let mut config: Self = path()
-            .and_then(|path| Ok(fs::read(path)?))
-            .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
-            .unwrap_or_default();
+    pub fn load() -> (Self, Result<()>) {
+        let (mut config, read) = match path().and_then(|path| read_config(&path)) {
+            Ok(config) => (config, Ok(())),
+            Err(error) => (Self::default(), Err(error)),
+        };
         if let Some(account) = config.account.clone() {
             config.select(account);
         }
-        config
+        (config, read)
     }
 
     pub fn select(&mut self, account: Account) {
@@ -76,13 +77,11 @@ impl Config {
         }
     }
 
-    pub fn save(&self) -> Result<()> {
-        let path = path()?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(path, serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+    pub fn save(&self) -> impl Future<Output = Result<()>> + Send + 'static {
+        let config = self.clone();
+        let saved = path()
+            .map(|path| store::write_later(path, move || Ok(serde_json::to_vec_pretty(&config)?)));
+        async move { saved?.await }
     }
 }
 
@@ -162,6 +161,21 @@ pub fn device_id() -> String {
         fs::write(path, &id).ok();
     }
     id
+}
+
+fn read_config(path: &Path) -> Result<Config> {
+    let found = match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Config::default()),
+        Err(_) => None,
+    };
+    if let Some(config) = found {
+        return Ok(config);
+    }
+    let kept = path.with_file_name("config.damaged.json");
+    fs::rename(path, &kept).context("Your settings couldn't be read, so they were reset.")?;
+    let kept = kept.display();
+    bail!("Your settings couldn't be read, so they were reset. The old file is {kept}.")
 }
 
 fn read(entry: &keyring::Entry) -> Result<Option<String>> {

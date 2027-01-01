@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::server::{Song, relocate};
 
+const HISTORY: usize = 500;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Repeat {
     #[default]
@@ -85,6 +87,7 @@ impl Queue {
     pub fn finish(&mut self) {
         self.played = self.entries.len();
         self.current = None;
+        self.trim_history();
     }
 
     pub fn is_shuffled(&self) -> bool {
@@ -112,6 +115,7 @@ impl Queue {
 
     pub fn select(&mut self, id: u64) {
         self.current = Some(id);
+        self.trim_history();
     }
 
     pub fn replace(
@@ -147,6 +151,7 @@ impl Queue {
                 self.append(before);
             }
         }
+        self.trim_history();
         self.current
     }
 
@@ -241,6 +246,33 @@ impl Queue {
 
     pub fn clear_upcoming(&mut self) {
         self.entries.truncate(self.upcoming_start());
+    }
+
+    fn trim_history(&mut self) {
+        let history = self.history_len();
+        let mut excess = history.saturating_sub(HISTORY);
+        if excess == 0 {
+            return;
+        }
+        let (context, played) = (self.context, self.played);
+        let mut removed = HashSet::new();
+        let mut index = 0;
+        self.entries.retain(|entry| {
+            let (before, heard) = (index < context, index < played);
+            let removable = index < history && (before || entry.autoplayed);
+            index += 1;
+            if excess == 0 || !removable {
+                return true;
+            }
+            excess -= 1;
+            self.context -= usize::from(before);
+            self.played -= usize::from(heard);
+            removed.insert(entry.id);
+            false
+        });
+        if let Some(order) = &mut self.unshuffled {
+            order.retain(|id| !removed.contains(id));
+        }
     }
 
     fn upcoming_start(&self) -> usize {

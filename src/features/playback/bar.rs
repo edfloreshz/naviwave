@@ -193,7 +193,6 @@ impl Playback {
                     .ghost()
                     .small()
                     .selected(self.repeat != Repeat::Off)
-                    .accessibility_label(repeat_label)
                     .tooltip(repeat_label)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))),
             );

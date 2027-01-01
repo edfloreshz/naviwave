@@ -25,7 +25,6 @@ pub fn star_button(item: Favorite, favorites: &Entity<Favorites>, cx: &App) -> B
     Button::new("star")
         .icon(icon)
         .ghost()
-        .accessibility_label(label)
         .tooltip(label)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();

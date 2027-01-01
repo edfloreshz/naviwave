@@ -176,7 +176,7 @@ impl Playback {
             SliderState::new()
                 .min(0.)
                 .max(1.)
-                .step(0.001)
+                .step(0.)
                 .default_value(value)
         };
         let progress = cx.new(|_| slider(0.));

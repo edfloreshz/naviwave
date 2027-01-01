@@ -141,7 +141,7 @@ impl MiniPlayer {
             SliderState::new()
                 .min(0.)
                 .max(1.)
-                .step(0.001)
+                .step(0.)
                 .default_value(value)
         });
         let clock = playback.read(cx).clock.clone();

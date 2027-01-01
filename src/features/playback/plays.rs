@@ -136,7 +136,11 @@ impl Plays {
 
     fn save(&self) {
         if let Some(folder) = &self.folder {
-            store::save(folder, store::UNSENT, &self.waiting).ok();
+            drop(store::save_later(
+                folder,
+                store::UNSENT,
+                self.waiting.clone(),
+            ));
         }
     }
 }

@@ -14,14 +14,12 @@ use crate::{
 
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Ratings {
     recent: HashMap<String, Recent>,
-    #[serde(skip)]
-    sending: Option<Task<()>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Recent {
     rating: u8,
     sent: bool,
@@ -84,16 +82,16 @@ impl Catalog {
     }
 
     pub(super) fn send_ratings(&mut self, cx: &mut Context<Self>) {
-        if self.ratings.sending.is_some() || self.ratings.unsent().is_none() {
+        if self.sending_ratings.is_some() || self.ratings.unsent().is_none() {
             return;
         }
         let backend = self.backend.clone();
-        self.ratings.sending = Some(cx.spawn(async move |this, cx| {
+        self.sending_ratings = Some(cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, _| {
                     let next = this.ratings.unsent();
                     if next.is_none() {
-                        this.ratings.sending = None;
+                        this.sending_ratings = None;
                     }
                     next
                 });
@@ -124,7 +122,11 @@ impl Catalog {
 
     pub(super) fn save_ratings(&self) {
         if let Some(folder) = &self.folder {
-            store::save(folder, store::RATINGS, &self.ratings).ok();
+            drop(store::save_later(
+                folder,
+                store::RATINGS,
+                self.ratings.clone(),
+            ));
         }
     }
 }

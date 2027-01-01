@@ -304,8 +304,8 @@ impl AlbumGrid {
                     Ok(albums) => {
                         this.complete = albums.len() < ALBUM_PAGE || this.is_random();
                         if offset == 0 {
-                            this.catalog.update(cx, |catalog, cx| {
-                                catalog.remember_plays(&this.source, &albums, cx);
+                            this.catalog.update(cx, |catalog, _| {
+                                catalog.remember_plays(&this.source, &albums);
                             });
                         }
                         this.albums.truncate(offset);

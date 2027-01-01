@@ -80,6 +80,7 @@ pub struct Catalog {
     index: Option<Index>,
     plays: Plays,
     ratings: Ratings,
+    sending_ratings: Option<Task<()>>,
     error: Option<SharedString>,
     offline: bool,
     syncing: bool,
@@ -109,6 +110,7 @@ impl Catalog {
             index,
             plays,
             ratings,
+            sending_ratings: None,
             error: None,
             offline: false,
             syncing: false,
@@ -242,12 +244,9 @@ impl Catalog {
                     return;
                 };
                 index.update_plays(updates);
-                if let Some(folder) = this.folder.clone() {
+                if let Some(folder) = &this.folder {
                     let contents = index.contents().clone();
-                    cx.background_spawn(
-                        async move { store::save(&folder, store::LIBRARY, &contents) },
-                    )
-                    .detach_and_log_err(cx);
+                    drop(store::save_later(folder, store::LIBRARY, contents));
                 }
                 cx.notify();
             })
@@ -263,12 +262,7 @@ impl Catalog {
         }
     }
 
-    pub fn remember_plays(
-        &mut self,
-        source: &AlbumSource,
-        albums: &[Album],
-        cx: &mut Context<Self>,
-    ) {
+    pub fn remember_plays(&mut self, source: &AlbumSource, albums: &[Album]) {
         let last = match source {
             AlbumSource::Library(AlbumOrder::Played) => &mut self.plays.recent,
             AlbumSource::Library(AlbumOrder::MostPlayed) => &mut self.plays.most,
@@ -278,7 +272,7 @@ impl Catalog {
             return;
         }
         *last = Some(albums.to_vec());
-        self.save_plays(cx);
+        self.save_plays();
     }
 
     pub fn start_album(&mut self, album: String, cx: &mut Context<Self>) {
@@ -290,7 +284,7 @@ impl Catalog {
         started.retain(|started| started.album != album);
         started.insert(0, Started { album, time });
         started.truncate(REMEMBERED_STARTS);
-        self.save_plays(cx);
+        self.save_plays();
         cx.emit(StartsChanged);
     }
 
@@ -311,11 +305,9 @@ impl Catalog {
         albums
     }
 
-    fn save_plays(&self, cx: &mut Context<Self>) {
-        if let Some(folder) = self.folder.clone() {
-            let plays = self.plays.clone();
-            cx.background_spawn(async move { store::save(&folder, store::PLAYS, &plays) })
-                .detach_and_log_err(cx);
+    fn save_plays(&self) {
+        if let Some(folder) = &self.folder {
+            drop(store::save_later(folder, store::PLAYS, self.plays.clone()));
         }
     }
 

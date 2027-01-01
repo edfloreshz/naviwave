@@ -180,7 +180,8 @@ impl Favorites {
 
     fn save(&self) {
         if let Some(folder) = &self.folder {
-            store::save(folder, store::FAVORITES, &(&self.starred, &self.waiting)).ok();
+            let contents = (self.starred.clone(), self.waiting.clone());
+            drop(store::save_later(folder, store::FAVORITES, contents));
         }
     }
 }

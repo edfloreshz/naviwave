@@ -79,8 +79,12 @@ impl Config {
 
     pub fn save(&self) -> impl Future<Output = Result<()>> + Send + 'static {
         let config = self.clone();
-        let saved = path()
-            .map(|path| store::write_later(path, move || Ok(serde_json::to_vec_pretty(&config)?)));
+        let saved = path().map(|path| {
+            store::run_later(path, move |path| {
+                store::replace(path, &serde_json::to_vec_pretty(&config)?, true)?;
+                Ok(())
+            })
+        });
         async move { saved?.await }
     }
 }

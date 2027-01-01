@@ -27,9 +27,17 @@ pub fn load(folder: &Path) -> Option<(Queue, Repeat, Duration, Duration)> {
     Some((queue, repeat, position, heard))
 }
 
-pub fn save(folder: &Path, queue: Option<(Queue, Repeat)>, place: Option<Place>) -> Result<()> {
-    if let Some(queue) = queue {
-        store::save(folder, store::QUEUE, &queue)?;
+pub fn save(
+    folder: &Path,
+    queue: Option<(Queue, Repeat)>,
+    place: Option<Place>,
+) -> impl Future<Output = Result<()>> + Send + use<> {
+    let queue = queue.map(|queue| store::save_later(folder, store::QUEUE, queue));
+    let place = store::save_later(folder, store::PLACE, place);
+    async move {
+        if let Some(queue) = queue {
+            queue.await?;
+        }
+        place.await
     }
-    store::save(folder, store::PLACE, &place)
 }

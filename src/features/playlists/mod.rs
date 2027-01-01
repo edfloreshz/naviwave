@@ -154,10 +154,17 @@ impl Playlists {
 
     fn keep_smart(&self, cx: &mut Context<Self>) {
         let saved = config::folder()
-            .and_then(|folder| store::save(&folder, store::SMART_PLAYLISTS, &self.smart));
-        if let Err(error) = saved {
-            self.failed("save your smart playlists", &error, cx);
-        }
+            .map(|folder| store::save_later(&folder, store::SMART_PLAYLISTS, self.smart.clone()));
+        cx.spawn(async move |this, cx| {
+            let saved = async { saved?.await };
+            if let Err(error) = saved.await {
+                this.update(cx, |this, cx| {
+                    this.failed("save your smart playlists", &error, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     fn fill_smart(&mut self, cx: &mut Context<Self>) {
@@ -443,8 +450,8 @@ impl Playlists {
             && self.waiting.is_empty()
         {
             let playlists = self.playlists.iter().filter(|it| !it.is_smart());
-            let playlists: Vec<_> = playlists.collect();
-            store::save(folder, store::PLAYLISTS, &playlists).ok();
+            let playlists: Vec<_> = playlists.cloned().collect();
+            drop(store::save_later(folder, store::PLAYLISTS, playlists));
         }
     }
 }

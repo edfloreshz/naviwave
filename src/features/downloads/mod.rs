@@ -46,7 +46,7 @@ pub enum Progress {
     Saved,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Kept {
     songs: Vec<Arc<Song>>,
     playlists: HashMap<String, Vec<Arc<Song>>>,
@@ -81,6 +81,7 @@ pub struct Downloads {
     percents: Entity<HashMap<String, u32>>,
     measuring: Option<Task<()>>,
     attempts: usize,
+    ready: bool,
     stopped: bool,
     waiting: Option<Task<()>>,
     _subscription: Subscription,
@@ -101,18 +102,22 @@ impl Downloads {
             .and_then(|folder| store::load(folder, store::DOWNLOADS))
             .unwrap_or_default();
         let wanted: HashSet<String> = kept.all().map(|song| song.id.clone()).collect();
-        let mut saved = HashMap::new();
-        let mut lyrics = HashSet::new();
-        if let Some(folder) = folder.as_deref() {
-            let texts = lyrics_in(folder);
-            let written = |id: &&String| file_for(&texts, id).exists();
-            lyrics.extend(wanted.iter().filter(written).cloned());
-            let folder = songs_in(folder);
-            remove_partial(&folder);
-            saved.extend(wanted.iter().filter_map(|id| {
-                let details = fs::metadata(file_for(&folder, id)).ok()?;
-                Some((id.clone(), details.len()))
-            }));
+        if let Some(folder) = folder.clone() {
+            let wanted = wanted.clone();
+            let found = cx.background_spawn(async move { find_saved(&folder, wanted) });
+            cx.spawn(async move |this, cx| {
+                let (saved, lyrics) = found.await;
+                this.update(cx, |this, cx| {
+                    this.saved = saved;
+                    this.lyrics = lyrics;
+                    this.ready = true;
+                    this.remove_unwanted(cx);
+                    this.start(cx);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
         }
         let subscription = cx.observe(&playlists, |this, _, cx| this.follow_playlists(cx));
         Self {
@@ -124,15 +129,16 @@ impl Downloads {
             limit: None,
             kept,
             wanted,
-            saved,
+            saved: HashMap::new(),
             failed: HashSet::new(),
-            lyrics,
+            lyrics: HashSet::new(),
             lyrics_skipped: HashSet::new(),
             fetching_lyrics: None,
             running: HashMap::new(),
             percents: cx.new(|_| HashMap::new()),
             measuring: None,
             attempts: 0,
+            ready: false,
             stopped: false,
             waiting: None,
             _subscription: subscription,
@@ -181,10 +187,16 @@ impl Downloads {
         Some(file_for(&songs_in(folder), song))
     }
 
-    pub fn lyrics(&self, song: &str) -> Option<Option<Lyrics>> {
-        let folder = self.folder.as_deref()?;
-        let bytes = fs::read(file_for(&lyrics_in(folder), song)).ok()?;
-        serde_json::from_slice(&bytes).ok()
+    pub fn lyrics(
+        &self,
+        song: &str,
+    ) -> impl Future<Output = Option<Option<Lyrics>>> + Send + use<> {
+        let folder = self.folder.as_deref();
+        let file = folder.map(|folder| file_for(&lyrics_in(folder), song));
+        async move {
+            let bytes = fs::read(file?).ok()?;
+            serde_json::from_slice(&bytes).ok()
+        }
     }
 
     pub fn keep_lyrics(&mut self, song: &str, lyrics: &Option<Lyrics>) {
@@ -199,9 +211,11 @@ impl Downloads {
             return;
         }
         let file = file_for(&lyrics_in(folder), song);
-        if let Ok(bytes) = serde_json::to_vec(lyrics)
-            && covers::save(&file, &bytes).is_ok()
-        {
+        if let Ok(bytes) = serde_json::to_vec(lyrics) {
+            drop(store::run_later(file, move |file| {
+                store::replace(file, &bytes, false)?;
+                Ok(())
+            }));
             self.lyrics.insert(song.to_owned());
         }
     }
@@ -359,29 +373,44 @@ impl Downloads {
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.wanted = self.kept.all().map(|song| song.id.clone()).collect();
-        self.running.retain(|id, _| self.wanted.contains(id));
+        self.remove_unwanted(cx);
         self.failed.retain(|id| self.wanted.contains(id));
         self.lyrics_skipped.clear();
-        if let Some(folder) = self.folder.clone() {
-            let songs = songs_in(&folder);
-            let before = self.saved.len();
-            self.saved.retain(|id, _| {
-                self.wanted.contains(id) || fs::remove_file(file_for(&songs, id)).is_err()
-            });
-            let texts = lyrics_in(&folder);
-            self.lyrics.retain(|id| {
-                self.wanted.contains(id) || fs::remove_file(file_for(&texts, id)).is_err()
-            });
-            if self.saved.len() < before {
-                self.remove_covers(&folder, cx);
-            }
-            if let Err(error) = store::save(&folder, store::DOWNLOADS, &self.kept) {
-                let text = format!("Couldn't save the list of downloads: {error}");
-                cx.emit(DownloadFailed(text.into()));
-            }
+        if let Some(folder) = &self.folder {
+            let saved = store::save_later(folder, store::DOWNLOADS, self.kept.clone());
+            cx.spawn(async move |this, cx| {
+                if let Err(error) = saved.await {
+                    let text = format!("Couldn't save the list of downloads: {error}");
+                    this.update(cx, |_, cx| cx.emit(DownloadFailed(text.into())))
+                        .ok();
+                }
+            })
+            .detach();
         }
         self.start(cx);
         cx.notify();
+    }
+
+    fn remove_unwanted(&mut self, cx: &App) {
+        let Some(folder) = &self.folder else {
+            return;
+        };
+        let wanted = &self.wanted;
+        let (songs, texts) = (songs_in(folder), lyrics_in(folder));
+        let dropped = self.running.extract_if(|id, _| !wanted.contains(id));
+        let mut unwanted: Vec<_> = dropped.map(|(id, _)| file_for(&songs, &id)).collect();
+        let saved = self.saved.extract_if(|id, _| !wanted.contains(id));
+        let before = unwanted.len();
+        unwanted.extend(saved.map(|(id, _)| file_for(&songs, &id)));
+        let removed = unwanted.len() > before;
+        let lyrics = self.lyrics.extract_if(|id| !wanted.contains(id));
+        unwanted.extend(lyrics.map(|id| file_for(&texts, &id)));
+        for file in unwanted {
+            drop(store::remove_later(file));
+        }
+        if removed {
+            self.remove_covers(folder, cx);
+        }
     }
 
     fn covers_of(&self, song: &Song, cx: &App) -> Vec<String> {
@@ -399,17 +428,23 @@ impl Downloads {
             .flat_map(|song| self.covers_of(song, cx))
             .map(|id| file_for(&folder, &id))
             .collect();
-        for file in fs::read_dir(&folder).into_iter().flatten().flatten() {
-            if !used.contains(&file.path()) {
-                fs::remove_file(file.path()).ok();
+        drop(store::run_later(folder, move |folder| {
+            for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+                if !used.contains(&file.path()) {
+                    fs::remove_file(file.path()).ok();
+                }
             }
-        }
+            Ok(())
+        }));
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
         let Some((folder, quality)) = self.folder.clone().zip(self.quality) else {
             return;
         };
+        if !self.ready {
+            return;
+        }
         self.fetch_lyrics(cx);
         while !self.stopped
             && !self.is_full()
@@ -432,21 +467,26 @@ impl Downloads {
             let percent = Arc::new(AtomicU32::new(0));
             let received = percent.clone();
             let task = cx.spawn(async move |this, cx| {
+                store::settled().await.ok();
                 save_covers(&backend, covers).await;
-                let result = backend
+                let mut result = backend
                     .download(&current, quality, &partial, received)
                     .await;
-                this.update(cx, |this, cx| {
-                    let result = result.and_then(|size| {
-                        fs::rename(&partial, &file)?;
-                        Ok(size)
+                if result.is_ok() {
+                    let partial = partial.clone();
+                    let moved = store::run_later(file, move |file| {
+                        fs::rename(partial, file)?;
+                        Ok(())
                     });
-                    if result.is_err() {
-                        fs::remove_file(&partial).ok();
+                    if let Err(error) = moved.await {
+                        result = Err(error);
                     }
-                    this.finished(&song, result, cx);
-                })
-                .ok();
+                }
+                if result.is_err() {
+                    store::remove_later(partial).await.ok();
+                }
+                this.update(cx, |this, cx| this.finished(&song, result, cx))
+                    .ok();
             });
             self.running.insert(id, Download { percent, task });
             self.measure(cx);
@@ -577,6 +617,18 @@ pub fn covers_in(folder: &Path) -> PathBuf {
 
 fn lyrics_in(folder: &Path) -> PathBuf {
     folder.join("lyrics")
+}
+
+fn find_saved(folder: &Path, wanted: HashSet<String>) -> (HashMap<String, u64>, HashSet<String>) {
+    let (songs, texts) = (songs_in(folder), lyrics_in(folder));
+    remove_partial(&songs);
+    let saved = wanted.iter().filter_map(|id| {
+        let details = fs::metadata(file_for(&songs, id)).ok()?;
+        Some((id.clone(), details.len()))
+    });
+    let saved = saved.collect();
+    let written = |id: &String| file_for(&texts, id).exists();
+    (saved, wanted.into_iter().filter(written).collect())
 }
 
 fn remove_partial(folder: &Path) {

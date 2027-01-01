@@ -781,14 +781,14 @@ impl Playback {
         if self.saving || !(self.unsaved || moved) {
             return;
         }
-        let Some(folder) = self.folder.clone() else {
+        let Some(folder) = &self.folder else {
             return;
         };
         let queue = self.unsaved.then(|| (self.queue.clone(), self.repeat));
+        let saved = saved::save(folder, queue, place);
         self.saving = true;
         self.unsaved = false;
         self.saved_place = place;
-        let saved = cx.background_spawn(async move { saved::save(&folder, queue, place) });
         cx.spawn(async move |this, cx| {
             let saved = saved.await;
             this.update(cx, |this, _| this.saving = false)?;
@@ -800,7 +800,7 @@ impl Playback {
     fn save_now(&mut self) {
         if let Some(folder) = &self.folder {
             let queue = (self.queue.clone(), self.repeat);
-            saved::save(folder, Some(queue), self.place()).ok();
+            drop(saved::save(folder, Some(queue), self.place()));
         }
     }
 

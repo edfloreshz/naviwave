@@ -64,16 +64,20 @@ impl Playback {
         let Some(song) = song else {
             return;
         };
-        let saved = self.downloads.read(cx).lyrics(&song.id);
-        if self.catalog.read(cx).is_offline()
-            && let Some(saved) = saved
-        {
-            self.lyrics.state = saved.map_or(State::Missing, State::Found);
-            return;
-        }
-        let lyrics = self.backend.lyrics(&song);
+        let saved = cx.background_spawn(self.downloads.read(cx).lyrics(&song.id));
+        let offline = self.catalog.read(cx).is_offline();
+        let backend = self.backend.clone();
         self.lyrics.loading = Some(cx.spawn(async move |this, cx| {
-            let lyrics = lyrics.await;
+            let mut saved = saved.await;
+            if offline && let Some(saved) = saved.take() {
+                this.update(cx, |this, cx| {
+                    this.lyrics.state = saved.map_or(State::Missing, State::Found);
+                    cx.notify();
+                })
+                .ok();
+                return;
+            }
+            let lyrics = backend.lyrics(&song).await;
             this.update(cx, |this, cx| {
                 if let Ok(lyrics) = &lyrics {
                     this.downloads

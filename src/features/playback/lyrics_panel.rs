@@ -15,6 +15,7 @@ use super::{Panel, Playback};
 use crate::{
     server::Lyrics,
     titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
+    ui::{heading, label},
 };
 
 const LEAD: Duration = Duration::from_millis(200);
@@ -104,7 +105,12 @@ impl Playback {
     pub(super) fn lyrics_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.lyrics.glide(window);
         let muted = cx.theme().muted_foreground;
-        let note = |text: SharedString| div().p_4().text_color(muted).child(text);
+        let note = |text: SharedString| {
+            div()
+                .p_4()
+                .text_color(muted)
+                .child(label("lyrics-note", text))
+        };
         match &self.lyrics.state {
             _ if self.lyrics.song.is_none() => note("Play a song to see its lyrics.".into()),
             State::Loading => note("Loading lyrics…".into()),
@@ -144,7 +150,7 @@ impl Playback {
                     .px_4()
                     .h(HEADER_HEIGHT)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Lyrics")
+                    .child(heading("Lyrics"))
                     .child(
                         div()
                             .flex()
@@ -174,6 +180,7 @@ impl Playback {
         let expanded = self.is_expanded();
         let lines = lyrics.lines.iter().enumerate().map(|(index, line)| {
             let active = self.lyrics.line == Some(index);
+            let line_start = line.start;
             let text = match line.text.as_str() {
                 "" if lyrics.synced => "♪".into(),
                 "" => " ".into(),
@@ -185,7 +192,12 @@ impl Playback {
                 .mx_2()
                 .px_2()
                 .rounded(px(6.))
-                .child(text)
+                .aria_selected(active)
+                .when(!line.text.is_empty(), |line| match line_start {
+                    Some(_) => line.role(Role::Button).aria_label(text.clone()),
+                    None => line.role(Role::Label).aria_value(text.clone()),
+                })
+                .child(text.clone())
                 .when(lyrics.synced, |line| {
                     line.map(|line| match expanded {
                         true => line.py_3().text_3xl(),

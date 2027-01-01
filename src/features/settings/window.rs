@@ -29,6 +29,7 @@ use crate::{
         self, CONTROLS_INSET, HEADER_HEIGHT, REPLACES_TITLEBAR, Side, window_controls,
         window_handle,
     },
+    ui::heading,
 };
 
 const SIZE: Size<Pixels> = size(px(700.), px(500.));
@@ -462,7 +463,7 @@ impl Render for SettingsView {
             .pr(CONTROLS_INSET)
             .text_base()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(title)
+            .child(heading(title))
             .children(window_controls(Side::Right, window, cx));
         div()
             .key_context(menu::SETTINGS)

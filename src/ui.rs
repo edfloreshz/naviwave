@@ -91,23 +91,40 @@ impl MenuButton for Button {
     }
 }
 
-pub fn message(text: impl IntoElement) -> Div {
+pub fn heading(title: impl Into<SharedString>) -> Stateful<Div> {
+    let title = title.into();
+    div()
+        .id(title.clone())
+        .role(Role::Heading)
+        .aria_label(title.clone())
+        .child(title)
+}
+
+pub fn label(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_value(text.clone())
+        .child(text)
+}
+
+pub fn message(text: impl Into<SharedString>) -> Div {
     div()
         .flex()
         .flex_1()
         .items_center()
         .justify_center()
         .gap_3()
-        .child(text)
+        .child(label("message", text))
 }
 
 pub fn section(title: &'static str) -> Div {
-    div().flex().flex_col().gap_3().child(
-        div()
-            .px(MARGIN)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(title),
-    )
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(heading(title).px(MARGIN).font_weight(FontWeight::SEMIBOLD))
 }
 
 static LIGHT_ICON: LazyLock<Arc<Image>> =

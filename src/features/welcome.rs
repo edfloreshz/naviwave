@@ -4,6 +4,7 @@ use gpui_kit::{
         ActiveTheme as _, Icon,
         button::{Button, ButtonVariants as _},
         input::{Input, InputEvent, InputState},
+        live_region::LiveRegion,
     },
     prelude::FluentBuilder as _,
     *,
@@ -12,7 +13,7 @@ use gpui_kit::{
 use crate::{
     config::Account,
     server::{Backend, Server, find_server},
-    ui::app_icon,
+    ui::{app_icon, heading, label},
 };
 
 pub struct Connected {
@@ -216,14 +217,14 @@ impl Welcome {
                     self.server.as_ref().is_some_and(Server::is_insecure),
                     |fields| {
                         fields.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(
-                                    "This server doesn't use HTTPS, so others on the network \
+                            label(
+                                "insecure",
+                                "This server doesn't use HTTPS, so others on the network \
                                      could see your activity. Only continue on a network you \
                                      trust.",
-                                ),
+                            )
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
                         )
                     },
                 )
@@ -320,19 +321,19 @@ impl Render for Welcome {
                             .items_center()
                             .gap_2()
                             .text_center()
-                            .child(
-                                div()
-                                    .text_2xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
-                            .child(div().text_color(muted).child(text)),
+                            .child(heading(title).text_2xl().font_weight(FontWeight::SEMIBOLD))
+                            .child(label("step-details", text).text_color(muted)),
                     )
                     .when(self.step != Step::Welcome, |page| {
                         page.child(self.fields(cx))
                     })
                     .when_some(self.error.clone(), |page, error| {
-                        page.child(div().w_full().text_color(cx.theme().danger).child(error))
+                        page.child(
+                            LiveRegion::new("error", error)
+                                .assertive()
+                                .w_full()
+                                .text_color(cx.theme().danger),
+                        )
                     })
                     .child(
                         div()

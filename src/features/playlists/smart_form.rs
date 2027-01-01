@@ -6,6 +6,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dialog::{Confirm, DialogFooter},
         input::{Input, InputState},
+        live_region::LiveRegion,
         menu::{DropdownMenu as _, PopupMenuItem},
         switch::Switch,
     },
@@ -297,7 +298,7 @@ impl Render for SmartForm {
                 div()
                     .pt_1()
                     .text_color(cx.theme().muted_foreground)
-                    .child(found),
+                    .child(LiveRegion::new("found", found)),
             )
     }
 }

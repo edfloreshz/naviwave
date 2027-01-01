@@ -22,7 +22,7 @@ use crate::{
         updates::{CURRENT, Check, open_download_page},
     },
     server::Quality,
-    ui::{MenuButton as _, app_icon, count, file_size},
+    ui::{MenuButton as _, app_icon, count, file_size, heading, label},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -360,13 +360,19 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().truncate().child(account.host()))
-                    .child(div().truncate().text_xs().text_color(palette.muted).child(
-                        match current {
-                            true => format!("{} · In use", account.username),
-                            false => account.username.clone(),
-                        },
-                    )),
+                    .child(label(("host", index), account.host()).truncate())
+                    .child(
+                        label(
+                            ("username", index),
+                            match current {
+                                true => format!("{} · In use", account.username),
+                                false => account.username.clone(),
+                            },
+                        )
+                        .truncate()
+                        .text_xs()
+                        .text_color(palette.muted),
+                    ),
             )
             .child(
                 div()
@@ -640,23 +646,20 @@ impl SettingsView {
                     .pt_4()
                     .child(app_icon(px(80.), cx))
                     .child(
-                        div()
+                        heading("Naviwave")
                             .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Naviwave"),
+                            .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
-                        div()
-                            .text_color(muted)
-                            .child("A music player for Navidrome, Subsonic and Jellyfin servers"),
+                        label("about", "A music player for Navidrome, Subsonic and Jellyfin servers")
+                            .text_color(muted),
                     )
                     .child(
-                        div()
+                        label("independence", "An independent app, not affiliated with or endorsed by the Navidrome or Jellyfin projects.")
                             .max_w(px(340.))
                             .text_xs()
                             .text_center()
-                            .text_color(muted)
-                            .child("An independent app, not affiliated with or endorsed by the Navidrome or Jellyfin projects."),
+                            .text_color(muted),
                     ),
             )
             .child(group(None, [version, check], cx))

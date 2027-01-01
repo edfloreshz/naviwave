@@ -30,7 +30,7 @@ use crate::{
         sorting::{Order, OrderChanged, sort_button},
     },
     server::{Album, Artist, ArtistInfo, Backend, Favorite, Problem, Song},
-    ui::{MARGIN, SMALL_COVER, count, message, section},
+    ui::{MARGIN, SMALL_COVER, count, label, message, section},
 };
 
 const OVERDRAW: Pixels = px(200.);
@@ -486,7 +486,7 @@ impl ArtistPage {
                         .px(MARGIN)
                         .max_w(BIOGRAPHY_WIDTH + MARGIN * 2.)
                         .text_color(cx.theme().muted_foreground)
-                        .child(text.clone())
+                        .child(label("biography", text.clone()))
                 }))
                 .into_any_element(),
         }

@@ -27,7 +27,7 @@ use crate::{
     },
     server::{Song, relocate},
     titlebar::{HEADER_HEIGHT, Side, window_controls, window_handle},
-    ui::{SMALL_COVER, clock},
+    ui::{self, SMALL_COVER, clock},
 };
 
 #[derive(Clone)]
@@ -228,7 +228,7 @@ impl Playback {
                     .justify_between()
                     .px_4()
                     .h(HEADER_HEIGHT)
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Queue"))
+                    .child(ui::heading("Queue").font_weight(FontWeight::SEMIBOLD))
                     .child(
                         div()
                             .flex()
@@ -269,7 +269,10 @@ impl Playback {
                 div()
                     .p_4()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Songs you play or add will show up here.")
+                    .child(ui::label(
+                        "empty-queue",
+                        "Songs you play or add will show up here.",
+                    ))
             } else {
                 div()
                     .flex_1()
@@ -653,7 +656,7 @@ fn heading(title: &'static str, color: Hsla) -> Div {
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color)
-        .child(title)
+        .child(ui::heading(title))
 }
 
 impl SongList for Playback {

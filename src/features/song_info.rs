@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     server::{Song, SongFile},
-    ui::{clock, day, file_size, grouped},
+    ui::{clock, day, file_size, grouped, heading, label as text},
 };
 
 const WIDTH: Pixels = px(440.);
@@ -100,6 +100,9 @@ impl Render for SongInfo {
         let list = |rows: Vec<(&'static str, String)>| {
             let rows = rows.into_iter().map(|(label, value)| {
                 div()
+                    .id(label)
+                    .role(Role::Label)
+                    .aria_value(format!("{label}: {value}"))
                     .flex()
                     .gap_3()
                     .child(
@@ -115,8 +118,12 @@ impl Render for SongInfo {
         };
         let file = match &self.file {
             Some(Ok(file)) => list(self.details(file)),
-            Some(Err(error)) => div().text_color(muted).child(error.clone()),
-            None => div().text_color(muted).child("Loading file details…"),
+            Some(Err(error)) => div()
+                .text_color(muted)
+                .child(text("file-error", error.clone())),
+            None => div()
+                .text_color(muted)
+                .child(text("file-loading", "Loading file details…")),
         };
         let heading = div()
             .flex()
@@ -127,12 +134,12 @@ impl Render for SongInfo {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .child(heading(self.song.title.clone()).font_weight(FontWeight::SEMIBOLD))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.song.title.clone()),
-                    )
-                    .child(div().text_color(muted).child(self.song.artist.clone())),
+                            .text_color(muted)
+                            .child(text("artist", self.song.artist.clone())),
+                    ),
             );
         div()
             .flex()

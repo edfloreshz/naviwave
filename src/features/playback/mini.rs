@@ -23,7 +23,7 @@ use crate::{
     menu::{self, ToggleMiniPlayer},
     server::Favorite,
     titlebar::{self, REPLACES_TITLEBAR, window_handle},
-    ui::{clock, seek_label},
+    ui::{self, clock, seek_label},
 };
 
 const SIZE: Size<Pixels> = size(px(340.), px(132.));
@@ -237,12 +237,16 @@ impl Render for MiniPlayer {
             .flex_1()
             .min_w_0()
             .child(
-                div()
+                ui::label("song-title", title)
                     .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(title),
+                    .font_weight(FontWeight::MEDIUM),
             )
-            .child(div().truncate().text_xs().text_color(muted).child(artist));
+            .child(
+                ui::label("song-artist", artist)
+                    .truncate()
+                    .text_xs()
+                    .text_color(muted),
+            );
         let back = Button::new("close-mini-player")
             .icon(IconName::Maximize2)
             .ghost()

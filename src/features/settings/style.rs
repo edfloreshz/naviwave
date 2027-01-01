@@ -6,7 +6,10 @@ use gpui_kit::{
     *,
 };
 
-use crate::accent;
+use crate::{
+    accent,
+    ui::{heading, label},
+};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -63,12 +66,7 @@ pub fn group(title: Option<&'static str>, rows: impl IntoIterator<Item = Div>, c
             row.border_t_1().border_color(palette.line)
         }
     });
-    let title = title.map(|title| {
-        div()
-            .px(px(2.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(title)
-    });
+    let title = title.map(|title| heading(title).px(px(2.)).font_weight(FontWeight::SEMIBOLD));
     div().flex().flex_col().gap_2().children(title).child(
         div()
             .px_3()
@@ -84,6 +82,8 @@ pub fn row(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    let title = title.into();
+    let detail_id = SharedString::from(format!("{title}-detail"));
     let detail = Some(detail.into()).filter(|detail| !detail.is_empty());
     div()
         .flex()
@@ -95,11 +95,12 @@ pub fn row(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().truncate().child(title.into()))
-                .children(
-                    detail
-                        .map(|detail| div().text_xs().text_color(palette(cx).muted).child(detail)),
-                ),
+                .child(label(title.clone(), title).truncate())
+                .children(detail.map(|detail| {
+                    label(detail_id, detail)
+                        .text_xs()
+                        .text_color(palette(cx).muted)
+                })),
         )
         .child(div().flex_none().child(control))
 }

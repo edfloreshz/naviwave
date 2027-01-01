@@ -16,7 +16,7 @@ use crate::{
         CONTROLS_INSET, HEADER_HEIGHT, Side, WindowHandle, controls_width, window_controls,
         window_handle,
     },
-    ui::MARGIN,
+    ui::{MARGIN, label},
 };
 
 const THUMBNAIL: Pixels = px(40.);
@@ -141,6 +141,9 @@ fn title(page: &Page, cx: &App) -> Stateful<Div> {
     let full_title = title.clone();
     div()
         .id("page-title")
+        .role(Role::Heading)
+        .aria_level(1)
+        .aria_label(title.clone())
         .max_w_full()
         .self_start()
         .truncate()
@@ -154,7 +157,7 @@ fn caption(page: &Page, cx: &mut App) -> Div {
         credits.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
     });
     let details = page.details(cx).map(|details| {
-        let mut details = div().min_w_0().truncate().child(details);
+        let mut details = label("page-details", details).min_w_0().truncate();
         details.style().flex_shrink = Some(SHRINKS_FIRST);
         details
     });

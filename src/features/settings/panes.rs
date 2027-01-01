@@ -389,7 +389,7 @@ impl SettingsView {
             .on_click(cx.listener(|this, checked, _, cx| {
                 this.change(|settings| settings.adaptive_accent = *checked, cx);
             }));
-        let detail = "Takes the color of the gradient at the top of the page.";
+        let detail = "Follows the page you're on. The player follows the playing song.";
         row("Match accent to artwork", detail, adapt, cx)
     }
 

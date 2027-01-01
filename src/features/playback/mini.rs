@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use super::{Playback, shortcuts::playback_shortcuts};
 use crate::{
+    accent::Accent,
     dock,
     features::{
         covers::{RADIUS, tile},
@@ -217,6 +218,7 @@ impl Render for MiniPlayer {
             (IconName::Play, "Play")
         };
         let (position, duration) = (playback.position(), playback.duration());
+        let accent = Accent::of(playback.tint(cx), cx);
         let covers = playback.covers.clone();
         let favorites = playback.favorites.clone();
         let muted = cx.theme().muted_foreground;
@@ -264,10 +266,10 @@ impl Render for MiniPlayer {
                     })),
             )
             .child(
-                Button::new("toggle")
+                accent
+                    .button(Button::new("toggle"), cx)
                     .icon(icon)
                     .accessibility_label(label)
-                    .primary()
                     .small()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.playback.update(cx, |playback, cx| playback.toggle(cx));
@@ -298,7 +300,7 @@ impl Render for MiniPlayer {
                 div()
                     .flex_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(Slider::new(&self.progress).disabled(idle)),
+                    .child(accent.slider(Slider::new(&self.progress)).disabled(idle)),
             )
             .child(div().flex_none().child(clock(duration)));
         let content = div()

@@ -105,6 +105,7 @@ pub struct Playback {
     panel_width: Pixels,
     expanded: bool,
     large_cover: Option<LargeCover>,
+    tint: Option<Hsla>,
     lyrics: ShownLyrics,
     queue_scroll: UniformListScrollHandle,
     queue_focus: FocusHandle,
@@ -284,6 +285,7 @@ impl Playback {
             panel_width: Pixels::ZERO,
             expanded: false,
             large_cover: None,
+            tint: None,
             lyrics: ShownLyrics::default(),
             queue_scroll: UniformListScrollHandle::new(),
             queue_focus: cx.focus_handle(),
@@ -832,6 +834,23 @@ impl Playback {
         }
     }
 
+    fn follow_artwork(&mut self, cx: &mut Context<Self>) {
+        let song = self.queue.current().map(|entry| entry.song.clone());
+        let cover = song.and_then(|song| song.cover.clone());
+        let tint = cover.and_then(|id| {
+            let found = self.covers.update(cx, |covers, cx| covers.tint(&id, cx));
+            found.unwrap_or(self.tint)
+        });
+        if self.tint != tint {
+            self.tint = tint;
+            cx.notify();
+        }
+    }
+
+    fn tint(&self, cx: &App) -> Option<Hsla> {
+        self.tint.filter(|_| self.settings.read(cx).adaptive_accent)
+    }
+
     fn configure(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx).clone();
         self.quality = settings.streaming_quality;
@@ -954,6 +973,7 @@ impl Playback {
         self.fill_queue(cx);
         self.follow_lyrics(cx);
         self.follow_large_cover(cx);
+        self.follow_artwork(cx);
         self.update_controls(cx);
         self.send_queue(cx);
         self.save(cx);

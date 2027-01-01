@@ -1,4 +1,11 @@
-use gpui_kit::{component::Theme, *};
+use gpui_kit::{
+    component::{
+        ActiveTheme as _, Theme,
+        button::{Button, ButtonCustomVariant, ButtonVariants as _},
+        slider::Slider,
+    },
+    *,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 const HIGHLIGHT: f32 = 0.2;
@@ -9,6 +16,51 @@ const BRIGHT: f32 = 0.45;
 pub struct Artwork(Option<Hsla>);
 
 impl Global for Artwork {}
+
+#[derive(Clone, Copy)]
+pub struct Accent {
+    color: Hsla,
+    hover: Hsla,
+    active: Hsla,
+    text: Hsla,
+}
+
+impl Accent {
+    pub fn of(tint: Option<Hsla>, cx: &App) -> Self {
+        let theme = cx.theme();
+        match tint {
+            Some(tint) => Self::new(readable(tint, theme.is_dark()), theme.is_dark()),
+            None => Self {
+                color: theme.primary,
+                hover: theme.primary_hover,
+                active: theme.primary_active,
+                text: theme.primary_foreground,
+            },
+        }
+    }
+
+    fn new(color: Hsla, dark: bool) -> Self {
+        let shade = if dark { white() } else { black() };
+        Self {
+            color,
+            hover: color.blend(shade.opacity(0.1)),
+            active: color.blend(black().opacity(0.2)),
+            text: text_on(color),
+        }
+    }
+
+    pub fn button(self, button: Button, cx: &App) -> Button {
+        let variant = ButtonCustomVariant::new(cx)
+            .foreground(self.text)
+            .hover(self.hover)
+            .active(self.active);
+        button.custom(variant).bg(self.color)
+    }
+
+    pub fn slider(self, slider: Slider) -> Slider {
+        slider.bg(self.color)
+    }
+}
 
 pub fn follow(tint: Option<Hsla>, cx: &mut App) {
     if artwork(cx) != tint {
@@ -50,11 +102,13 @@ pub fn apply(cx: &mut App) {
     let Some(accent) = chosen.or_else(|| system(dark)) else {
         return;
     };
-    let text = text_on(accent);
+    let Accent {
+        hover,
+        active,
+        text,
+        ..
+    } = Accent::new(accent, dark);
     Theme::update(cx, |theme| {
-        let shade = if theme.is_dark() { white() } else { black() };
-        let hover = accent.blend(shade.opacity(0.1));
-        let active = accent.blend(black().opacity(0.2));
         let colors = &mut theme.colors;
         colors.primary = accent;
         colors.primary_hover = hover;

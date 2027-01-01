@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use super::{GoToAlbum, Panel, Playback, queue::Repeat};
 use crate::{
+    accent::Accent,
     features::{
         artists::{artist_handler, artist_links},
         covers::{RADIUS, tile},
@@ -69,6 +70,7 @@ impl Playback {
         let time_width = px(if duration < HOUR { 36. } else { 52. });
         let time = |time: Duration| div().flex_none().w(time_width).child(clock(time));
         let muted = cx.theme().muted_foreground;
+        let accent = Accent::of(self.tint(cx), cx);
         let (volume_icon, volume_label) = if self.is_muted(cx) {
             (IconName::VolumeX, "Unmute")
         } else {
@@ -162,10 +164,10 @@ impl Playback {
                     .on_click(cx.listener(|this, _, _, cx| this.previous(cx))),
             )
             .child(
-                Button::new("toggle")
+                accent
+                    .button(Button::new("toggle"), cx)
                     .icon(icon)
                     .accessibility_label(label)
-                    .primary()
                     .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
             )
             .child(
@@ -199,7 +201,7 @@ impl Playback {
             .child(
                 div()
                     .flex_1()
-                    .child(Slider::new(&self.progress).disabled(idle)),
+                    .child(accent.slider(Slider::new(&self.progress)).disabled(idle)),
             )
             .child(time(duration));
         let volume = div()
@@ -216,7 +218,12 @@ impl Playback {
                         this.toggle_mute(window, cx);
                     })),
             )
-            .child(div().w(px(90.)).mr_2().child(Slider::new(&self.volume)))
+            .child(
+                div()
+                    .w(px(90.))
+                    .mr_2()
+                    .child(accent.slider(Slider::new(&self.volume))),
+            )
             .child(self.sleep_button(cx))
             .child(
                 Button::new("lyrics")

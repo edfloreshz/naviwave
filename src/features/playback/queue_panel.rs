@@ -677,9 +677,13 @@ impl SongList for Playback {
     }
 
     fn play_row(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(mut id) = self.queue.entries().get(row).map(|entry| entry.id) else {
+        let Some(entry) = self.queue.entries().get(row) else {
             return;
         };
+        let (mut id, song) = (entry.id, entry.song.clone());
+        if !self.can_play(&[song], cx) {
+            return;
+        }
         if row < self.queue.history_len() {
             let mut copy = None;
             self.edit_queue(cx, |queue| copy = queue.replay(id));

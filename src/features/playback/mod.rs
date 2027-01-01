@@ -378,7 +378,7 @@ impl Playback {
         })
     }
 
-    pub fn show_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn show_error(&self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
         let window = self.window;
         let error = error.into();
         cx.defer(move |cx| {
@@ -397,7 +397,19 @@ impl Playback {
             .is_some_and(|entry| entry.song.id == song.id)
     }
 
+    fn can_play(&self, songs: &[Arc<Song>], cx: &mut Context<Self>) -> bool {
+        let playable = songs.is_empty() || songs.iter().any(|song| self.is_available(song, cx));
+        if !playable {
+            self.show_error("You're offline and this isn't downloaded.", cx);
+        }
+        playable
+    }
+
     pub fn play_all(&mut self, songs: &[Arc<Song>], start: Option<usize>, cx: &mut Context<Self>) {
+        let wanted = start.and_then(|start| songs.get(start));
+        if !self.can_play(wanted.map_or(songs, std::slice::from_ref), cx) {
+            return;
+        }
         self.unsaved = true;
         self.autoplay.reset();
         let Some(first) = self.queue.replace(songs, start, self.wraps()) else {
@@ -438,6 +450,9 @@ impl Playback {
     }
 
     pub fn shuffle_all(&mut self, songs: &[Arc<Song>], cx: &mut Context<Self>) {
+        if !self.can_play(songs, cx) {
+            return;
+        }
         self.queue.set_shuffled(true);
         self.play_all(songs, None, cx);
     }

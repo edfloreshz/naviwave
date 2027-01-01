@@ -29,10 +29,6 @@ impl OutputDevice {
         devices.collect()
     }
 
-    pub fn is_connected(&self) -> bool {
-        self.find().is_some()
-    }
-
     pub(super) fn find(&self) -> Option<Device> {
         let id: DeviceId = self.id.parse().ok()?;
         let device = cpal::default_host().device_by_id(&id)?;

@@ -136,6 +136,7 @@ pub struct Playback {
     crossfade: Crossfade,
     equalizer: Equalizer,
     output: Option<OutputDevice>,
+    reopening: Task<()>,
     folder: Option<PathBuf>,
     unsaved: bool,
     saving: bool,
@@ -163,6 +164,7 @@ impl Playback {
     ) -> Self {
         let folder = account.cache_folder();
         let volume = player.volume();
+        let output = player.wanted().cloned();
         let audible = if volume > SILENT { volume } else { 1. };
         let backend = catalog.read(cx).backend().clone();
         let slider = |value: f32| {
@@ -306,7 +308,8 @@ impl Playback {
             quality: Quality::default(),
             crossfade: Crossfade::default(),
             equalizer: Equalizer::default(),
-            output: None,
+            output,
+            reopening: Task::ready(()),
             folder,
             unsaved: false,
             saving: false,
@@ -644,6 +647,15 @@ impl Playback {
         }
     }
 
+    pub(super) fn pause(&mut self, cx: &mut Context<Self>) {
+        if self.is_opening() {
+            self.hold(true);
+        } else {
+            self.player.set_paused(true);
+        }
+        cx.notify();
+    }
+
     fn hold(&mut self, held: bool) {
         self.held = held;
         if !self.loading {
@@ -835,22 +847,37 @@ impl Playback {
     }
 
     fn set_output(&mut self, output: Option<&OutputDevice>, cx: &mut Context<Self>) {
-        self.output = output.cloned();
-        if self.player.device() != output && output.is_none_or(OutputDevice::is_connected) {
-            self.reopen_output(self.is_playing(), cx);
+        if self.output.as_ref() != output {
+            self.output = output.cloned();
+            self.reopen_output(cx);
         }
     }
 
-    fn reopen_output(&mut self, playing: bool, cx: &mut Context<Self>) {
+    fn reopen_output(&mut self, cx: &mut Context<Self>) {
+        let output = self.output.clone();
+        let opened = cx.background_spawn(async move { Player::open(output.as_ref()) });
+        self.reopening = cx.spawn(async move |this, cx| {
+            let opened = opened.await;
+            this.update(cx, |this, cx| this.use_output(opened, cx)).ok();
+        });
+    }
+
+    fn use_output(&mut self, opened: Result<Player>, cx: &mut Context<Self>) {
+        let playing = self.is_playing();
         let (position, heard) = match self.is_finished() {
             true => Default::default(),
             false => (self.position(), self.heard),
         };
-        if let Err(error) = self.player.reopen(self.output.as_ref()) {
-            self.player.set_paused(true);
-            self.show_error(format!("Couldn't open audio output: {error}"), cx);
-            return;
-        }
+        let player = match opened {
+            Ok(player) => player,
+            Err(error) => {
+                self.player.set_paused(true);
+                self.show_error(format!("Couldn't open audio output: {error}"), cx);
+                return;
+            }
+        };
+        let old = self.player.replace(player);
+        cx.background_spawn(async move { drop(old) }).detach();
         self.player.set_equalizer(&self.equalizer);
         self.request += 1;
         self.next = None;
@@ -890,7 +917,10 @@ impl Playback {
             self.show_error(error, cx);
         }
         if let Some(loss) = self.player.take_loss() {
-            self.reopen_output(loss == Loss::Changed && self.is_playing(), cx);
+            if loss == Loss::Disconnected {
+                self.pause(cx);
+            }
+            self.reopen_output(cx);
         }
         let snapshot = self.player.snapshot();
         if self.starting && (snapshot.track == Some(self.track) || snapshot.finished) {

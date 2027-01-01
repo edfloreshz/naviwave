@@ -1,3 +1,4 @@
+use anyhow::Result;
 use gpui_kit::{
     component::{
         ActiveTheme as _,
@@ -342,11 +343,17 @@ impl Shell {
         self.screen = Screen::Starting;
         self.attempt += 1;
         let attempt = self.attempt;
-        cx.defer_in(window, move |this, window, cx| {
-            if this.attempt == attempt {
-                this.open(account, backend, saved, window, cx);
-            }
-        });
+        let output = self.config.settings.output.clone();
+        let player = cx.background_spawn(async move { Player::open(output.as_ref()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let player = player.await;
+            this.update_in(cx, |this, window, cx| {
+                if this.attempt == attempt {
+                    this.open(account, backend, saved, player, window, cx);
+                }
+            })
+        })
+        .detach_and_log_err(cx);
     }
 
     fn open(
@@ -354,10 +361,11 @@ impl Shell {
         account: Account,
         backend: Backend,
         saved: Option<SavedCatalog>,
+        player: Result<Player>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.screen = match Player::open(self.config.settings.output.as_ref()) {
+        self.screen = match player {
             Ok(player) => {
                 let view = cx.new(|cx| {
                     let account = account.clone();

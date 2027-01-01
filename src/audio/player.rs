@@ -110,21 +110,20 @@ pub struct Player {
     commands: Sender<Command>,
     shared: Arc<Shared>,
     rate: u32,
-    device: Option<OutputDevice>,
+    wanted: Option<OutputDevice>,
     active: Vec<Handle>,
     _stream: Option<cpal::Stream>,
 }
 
 impl Player {
     pub fn open(wanted: Option<&OutputDevice>) -> Result<Self> {
-        if let Some(wanted) = wanted
-            && let Some(device) = wanted.find()
-            && let Ok(mut player) = Self::start(device)
-        {
-            player.device = Some(wanted.clone());
-            return Ok(player);
-        }
-        Self::start(default_device()?)
+        let found = wanted.and_then(OutputDevice::find);
+        let mut player = match found.map(Self::start) {
+            Some(Ok(player)) => player,
+            _ => Self::start(default_device()?)?,
+        };
+        player.wanted = wanted.cloned();
+        Ok(player)
     }
 
     fn start(device: cpal::Device) -> Result<Self> {
@@ -186,25 +185,23 @@ impl Player {
             commands,
             shared,
             rate,
-            device: None,
+            wanted: None,
             active: Vec::new(),
             _stream: None,
         };
         (player, output)
     }
 
-    pub fn device(&self) -> Option<&OutputDevice> {
-        self.device.as_ref()
+    pub fn wanted(&self) -> Option<&OutputDevice> {
+        self.wanted.as_ref()
     }
 
-    pub fn reopen(&mut self, device: Option<&OutputDevice>) -> Result<()> {
-        let player = Self::open(device)?;
+    pub fn replace(&mut self, player: Self) -> Self {
         let (from, to) = (&self.shared, &player.shared);
         let gain = from.gain.load(Ordering::Acquire);
         to.gain.store(gain, Ordering::Release);
         player.set_levelling(*from.levelling.lock().unwrap());
-        *self = player;
-        Ok(())
+        std::mem::replace(self, player)
     }
 
     pub fn load(&mut self, source: Source) {

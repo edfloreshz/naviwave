@@ -162,6 +162,7 @@ impl Library {
                 },
             ),
             cx.subscribe_in(&playback, window, |this, _, GoToAlbum(id), window, cx| {
+                this.collapse_lyrics(cx);
                 if let Some(album) = this.catalog.read(cx).album(id)
                     && !matches!(
                         &this.current().page,
@@ -307,6 +308,11 @@ impl Library {
         cx.notify();
     }
 
+    fn collapse_lyrics(&self, cx: &mut Context<Self>) {
+        self.playback
+            .update(cx, |playback, cx| playback.collapse_lyrics(cx));
+    }
+
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_search(window, cx);
         if self.section != Some(section) || self.stack.is_empty() {
@@ -362,6 +368,7 @@ impl Library {
     }
 
     fn leave_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.collapse_lyrics(cx);
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
         self.focus.focus(window, cx);
@@ -512,6 +519,7 @@ impl Library {
     }
 
     fn open_artist(&mut self, artist: Artist, window: &mut Window, cx: &mut Context<Self>) {
+        self.collapse_lyrics(cx);
         if let Some(Page::Artist(page)) = self.stack.last().map(|open| &open.page)
             && page.read(cx).shows(&artist)
         {
@@ -614,6 +622,9 @@ impl Library {
     }
 
     fn back(&mut self, cx: &mut Context<Self>) {
+        if self.playback.read(cx).is_expanded() {
+            return self.collapse_lyrics(cx);
+        }
         let searching =
             matches!(self.stack.last(), Some(open) if matches!(open.page, Page::Search(_)));
         if !searching {
@@ -690,7 +701,16 @@ impl Library {
 }
 
 impl Render for Library {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.playback.read(cx).is_expanded() {
+            let lyrics = self
+                .playback
+                .update(cx, |playback, cx| playback.lyrics_view(window, cx));
+            return self
+                .with_shortcuts(div(), cx)
+                .size_full()
+                .child(lyrics.bg(glass::tint(cx.theme().sidebar, window)));
+        }
         let artwork = self.artwork_size();
         let bar = self
             .playback

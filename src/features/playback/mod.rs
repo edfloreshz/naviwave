@@ -3,6 +3,7 @@ mod bar;
 mod commands;
 mod controls;
 mod lyrics_panel;
+mod lyrics_view;
 mod mini;
 mod plays;
 mod queue;
@@ -47,6 +48,7 @@ use crate::{
 use autoplay::Autoplay;
 use controls::Controls;
 use lyrics_panel::ShownLyrics;
+use lyrics_view::LargeCover;
 use plays::{Plays, counts_after};
 use queue::{Entry, Queue};
 use queue_panel::Reorder;
@@ -101,6 +103,8 @@ pub struct Playback {
     queue: Queue,
     panel: Option<Panel>,
     panel_width: Pixels,
+    expanded: bool,
+    large_cover: Option<LargeCover>,
     lyrics: ShownLyrics,
     queue_scroll: UniformListScrollHandle,
     queue_focus: FocusHandle,
@@ -229,7 +233,10 @@ impl Playback {
                     this.check_queue(cx);
                 }
             }),
-            cx.on_release(|this, _| this.save_now()),
+            cx.on_release(|this, cx| {
+                this.save_now();
+                this.drop_large_cover(cx);
+            }),
             cx.on_app_quit(|this, _| {
                 this.save_now();
                 async {}
@@ -275,6 +282,8 @@ impl Playback {
             queue,
             panel: None,
             panel_width: Pixels::ZERO,
+            expanded: false,
+            large_cover: None,
             lyrics: ShownLyrics::default(),
             queue_scroll: UniformListScrollHandle::new(),
             queue_focus: cx.focus_handle(),
@@ -944,6 +953,7 @@ impl Playback {
         self.advance(cx);
         self.fill_queue(cx);
         self.follow_lyrics(cx);
+        self.follow_large_cover(cx);
         self.update_controls(cx);
         self.send_queue(cx);
         self.save(cx);

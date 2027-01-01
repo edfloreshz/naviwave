@@ -27,14 +27,28 @@ use crate::{
 pub const ARTWORK_MIN: Pixels = px(48.);
 pub const ARTWORK_MAX: Pixels = px(200.);
 const BAR_PADDING: Pixels = px(12.);
-const PROGRESS_MAX: Pixels = px(720.);
+pub(super) const PROGRESS_MAX: Pixels = px(720.);
 const INFO_WIDTH: Pixels = px(212.);
 const RATING_STAR: Pixels = px(10.);
 const RATING_STAR_LARGE: Pixels = px(16.);
 const HOUR: Duration = Duration::from_secs(3600);
 
+pub(super) struct Parts {
+    pub cover: Option<Stateful<Div>>,
+    pub names: Option<(Stateful<Div>, Div)>,
+    pub actions: Option<Div>,
+    pub transport: Div,
+    pub progress: Div,
+    pub volume: Div,
+}
+
 impl Playback {
-    pub fn bar(&mut self, size: Pixels, cx: &mut Context<Self>) -> Div {
+    pub(super) fn parts(
+        &mut self,
+        size: Pixels,
+        large: Option<Arc<RenderImage>>,
+        cx: &mut Context<Self>,
+    ) -> Parts {
         self.clock.read(cx);
         let song = self.queue.current().map(|entry| entry.song.clone());
         let duration = song.as_ref().map_or(Duration::ZERO, |song| song.duration);
@@ -75,6 +89,7 @@ impl Playback {
         let cover_id = song.as_ref().and_then(|song| song.cover.as_deref());
         let picture =
             cover_id.and_then(|id| self.covers.update(cx, |covers, cx| covers.get(id, cx)));
+        let picture = large.or(picture);
         let expanded = size >= ARTWORK_MAX;
         let cover =
             (!idle || size > ARTWORK_MIN).then(|| tile(picture, size, Corners::all(RADIUS), cx));
@@ -232,6 +247,25 @@ impl Playback {
                     .tooltip("Mini player")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_mini_player(cx))),
             );
+        Parts {
+            cover,
+            names,
+            actions,
+            transport,
+            progress,
+            volume,
+        }
+    }
+
+    pub fn bar(&mut self, size: Pixels, cx: &mut Context<Self>) -> Div {
+        let Parts {
+            cover,
+            names,
+            actions,
+            transport,
+            progress,
+            volume,
+        } = self.parts(size, None, cx);
         let content = div()
             .flex()
             .items_center()
@@ -239,7 +273,7 @@ impl Playback {
             .px_4()
             .py(BAR_PADDING)
             .min_h(size + BAR_PADDING * 2.);
-        let content = if expanded {
+        let content = if size >= ARTWORK_MAX {
             let names = names.map(|(title, artist)| {
                 div()
                     .flex()

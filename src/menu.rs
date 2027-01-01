@@ -37,6 +37,8 @@ actions!(
         ToggleQueue,
         ToggleLyrics,
         ToggleMiniPlayer,
+        ExpandLyrics,
+        CollapseLyrics,
         TogglePlayback,
         NextSong,
         PreviousSong,
@@ -83,6 +85,8 @@ pub fn init(cx: &mut App) {
     bind("alt-secondary-u", ToggleQueue, library, cx);
     bind("alt-secondary-l", ToggleLyrics, library, cx);
     bind("shift-secondary-m", ToggleMiniPlayer, library, cx);
+    bind("alt-shift-secondary-l", ExpandLyrics, library, cx);
+    bind("escape", CollapseLyrics, library, cx);
     bind("space", TogglePlayback, Some(LIBRARY_NOT_TYPING), cx);
     for (key, down) in [("up", false), ("down", true)] {
         for (keys, extend) in [(key.to_owned(), false), (format!("shift-{key}"), true)] {
@@ -190,6 +194,7 @@ pub fn show(status: Status, cx: &App) {
             MenuItem::action("Back", Back),
             MenuItem::action("Queue", ToggleQueue).checked(status.panel == Some(Panel::Queue)),
             MenuItem::action("Lyrics", ToggleLyrics).checked(status.panel == Some(Panel::Lyrics)),
+            MenuItem::action("Expand Lyrics", ExpandLyrics).checked(status.expanded),
             MenuItem::separator(),
             MenuItem::action("Full Screen", FullScreen),
         ])),

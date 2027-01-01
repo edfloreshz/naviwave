@@ -1,7 +1,12 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    component::{ActiveTheme as _, Sizable as _, button::Button, scroll::ScrollableElement as _},
+    assets::IconName,
+    component::{
+        ActiveTheme as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        scroll::ScrollableElement as _,
+    },
     prelude::FluentBuilder as _,
     *,
 };
@@ -96,11 +101,11 @@ impl Playback {
         }));
     }
 
-    pub fn lyrics_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn lyrics_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.lyrics.glide(window);
         let muted = cx.theme().muted_foreground;
         let note = |text: SharedString| div().p_4().text_color(muted).child(text);
-        let content = match &self.lyrics.state {
+        match &self.lyrics.state {
             _ if self.lyrics.song.is_none() => note("Play a song to see its lyrics.".into()),
             State::Loading => note("Loading lyrics…".into()),
             State::Missing => note("There are no lyrics for this song.".into()),
@@ -116,7 +121,11 @@ impl Playback {
                         .on_click(cx.listener(|this, _, _, cx| this.load_lyrics(cx))),
                 ),
             State::Found(lyrics) => self.lyric_lines(lyrics, cx),
-        };
+        }
+    }
+
+    pub fn lyrics_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let content = self.lyrics_content(window, cx);
         div()
             .flex()
             .flex_col()
@@ -136,9 +145,24 @@ impl Playback {
                     .h(HEADER_HEIGHT)
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Lyrics")
-                    .children(
-                        window_controls(Side::Right, window, cx)
-                            .map(|controls| controls.mr_neg_2()),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                Button::new("expand-lyrics")
+                                    .icon(IconName::Maximize2)
+                                    .ghost()
+                                    .small()
+                                    .accessibility_label("Expand lyrics")
+                                    .tooltip("Expand lyrics")
+                                    .on_click(cx.listener(|this, _, _, cx| this.expand_lyrics(cx))),
+                            )
+                            .children(
+                                window_controls(Side::Right, window, cx)
+                                    .map(|controls| controls.mr_neg_2()),
+                            ),
                     ),
             ))
             .child(content)
@@ -147,6 +171,7 @@ impl Playback {
     fn lyric_lines(&self, lyrics: &Lyrics, cx: &mut Context<Self>) -> Div {
         let (foreground, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
         let hover = cx.theme().list_hover;
+        let expanded = self.is_expanded();
         let lines = lyrics.lines.iter().enumerate().map(|(index, line)| {
             let active = self.lyrics.line == Some(index);
             let text = match line.text.as_str() {
@@ -162,12 +187,16 @@ impl Playback {
                 .rounded(px(6.))
                 .child(text)
                 .when(lyrics.synced, |line| {
-                    line.py_2()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if active { foreground } else { muted })
+                    line.map(|line| match expanded {
+                        true => line.py_3().text_3xl(),
+                        false => line.py_2().text_lg(),
+                    })
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if active { foreground } else { muted })
                 })
-                .when(!lyrics.synced, |line| line.py_1())
+                .when(!lyrics.synced, |line| {
+                    line.py_1().when(expanded, |line| line.text_xl())
+                })
                 .when_some(line.start, |line, start| {
                     line.cursor_pointer()
                         .hover(move |line| line.bg(hover))

@@ -13,6 +13,7 @@ pub struct Status {
     pub shuffled: bool,
     pub repeat: Repeat,
     pub panel: Option<Panel>,
+    pub expanded: bool,
     pub starred: bool,
     pub muted: bool,
     pub sleep: Option<Sleep>,
@@ -28,6 +29,7 @@ impl Playback {
             shuffled: self.queue.is_shuffled(),
             repeat: self.repeat,
             panel: self.panel,
+            expanded: self.is_expanded(),
             starred,
             muted: self.is_muted(cx),
             sleep: self.sleep(),
@@ -36,12 +38,31 @@ impl Playback {
 
     pub fn toggle_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
         self.panel = (self.panel != Some(panel)).then_some(panel);
+        self.expanded = false;
         match self.panel {
             Some(Panel::Queue) => self.scroll_to_current(),
             Some(Panel::Lyrics) => self.follow_lyrics(cx),
             None => {}
         }
         cx.notify();
+    }
+
+    pub fn is_expanded(&self) -> bool {
+        self.expanded && self.panel == Some(Panel::Lyrics)
+    }
+
+    pub fn expand_lyrics(&mut self, cx: &mut Context<Self>) {
+        self.panel = Some(Panel::Lyrics);
+        self.expanded = true;
+        self.follow_lyrics(cx);
+        cx.notify();
+    }
+
+    pub fn collapse_lyrics(&mut self, cx: &mut Context<Self>) {
+        if self.is_expanded() {
+            self.expanded = false;
+            cx.notify();
+        }
     }
 
     pub fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {

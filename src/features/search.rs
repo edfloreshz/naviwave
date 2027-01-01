@@ -1,7 +1,6 @@
 use std::{rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    assets::IconName,
     component::{
         ActiveTheme as _, button::Button, menu::ContextMenuExt as _, scroll::ScrollableElement as _,
     },
@@ -10,7 +9,7 @@ use gpui_kit::{
 
 use super::{
     albums::{GAP, album_card, columns},
-    artists::{ArtistHandler, song_credits},
+    artists::{ArtistHandler, artist_card, song_credits},
     artwork::play_cover,
     catalog::{Catalog, Filter, SearchResults, best_named},
     covers::{Covers, cover},
@@ -116,7 +115,9 @@ impl SearchPage {
         self.rows.clear();
         if let Some(results) = &mut self.results {
             results.more = (results.more || more) && self.filter.is_empty();
-            results.artists.retain(|artist| self.filter.artist(artist));
+            results
+                .artists
+                .retain(|summary| self.filter.artist(&summary.artist));
             results.albums.retain(|album| self.filter.album(album));
             results.songs.retain(|song| self.filter.song(song));
             if !results.artists.is_empty() {
@@ -207,24 +208,22 @@ impl SearchPage {
         }));
         match *row {
             Row::Artists => {
-                let artists = results.artists.iter().enumerate().map(|(index, artist)| {
-                    let artist = artist.clone();
-                    let dragged = Music::Artist(artist.clone());
-                    let button = Button::new(("artist", index))
-                        .icon(IconName::User)
-                        .label(artist.name.clone())
-                        .on_click(cx.listener(move |_, _, _, cx| {
+                let (_, cell) = columns(self.width);
+                let artists = results.artists.iter().enumerate();
+                let artists = artists.map(|(index, summary)| {
+                    let artist = summary.artist.clone();
+                    artist_card(index, summary, cell, &self.covers, &self.playback, cx).on_click(
+                        cx.listener(move |_, _, _, cx| {
                             cx.emit(SearchEvent::Artist(artist.clone()));
-                        }));
-                    let holder = div().id(("artist-holder", index)).child(button);
-                    draggable(holder, dragged, &self.playback)
+                        }),
+                    )
                 });
                 section("Artists")
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
-                            .gap_2()
+                            .gap(GAP)
                             .px(MARGIN)
                             .pb_6()
                             .children(artists),

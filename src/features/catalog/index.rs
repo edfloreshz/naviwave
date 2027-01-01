@@ -20,7 +20,7 @@ const SONGS: usize = 50;
 
 #[derive(Default)]
 pub struct SearchResults {
-    pub artists: Vec<Artist>,
+    pub artists: Vec<ArtistSummary>,
     pub albums: Vec<Album>,
     pub songs: Vec<Arc<Song>>,
     pub more: bool,
@@ -154,7 +154,7 @@ impl Index {
         albums.truncate(ALBUMS);
         songs.truncate(SONGS);
         SearchResults {
-            artists,
+            artists: self.summaries(&artists),
             albums,
             songs,
             more,
@@ -335,27 +335,34 @@ impl Index {
     }
 
     pub fn artists(&self) -> Vec<ArtistSummary> {
+        let mut summaries = self.summaries(&self.contents.artists);
+        summaries.retain(|summary| summary.albums > 0);
+        summaries
+    }
+
+    pub fn summaries(&self, artists: &[Artist]) -> Vec<ArtistSummary> {
         let mut albums: HashMap<&str, Vec<&Album>> = HashMap::new();
         for album in &self.contents.albums {
             for artist in &album.artists {
                 albums.entry(&artist.id).or_default().push(album);
             }
         }
-        self.contents
-            .artists
+        artists
             .iter()
-            .filter_map(|artist| {
-                let albums = albums.get(artist.id.as_str())?;
+            .map(|artist| {
+                let albums = albums
+                    .get(artist.id.as_str())
+                    .map_or(&[][..], Vec::as_slice);
                 let latest = albums
                     .iter()
                     .filter(|album| album.cover.is_some())
                     .max_by_key(|album| album.year);
-                Some(ArtistSummary {
+                ArtistSummary {
                     artist: artist.clone(),
                     albums: albums.len(),
                     picture: self.picture(artist).cloned(),
                     cover: latest.and_then(|album| album.cover.clone()),
-                })
+                }
             })
             .collect()
     }

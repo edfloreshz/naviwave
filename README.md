@@ -8,8 +8,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dark.webp">
-    <img src="assets/screenshots/light.webp" alt="An album in Naviwave">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dark.png">
+    <img src="assets/screenshots/light.png" alt="An album in Naviwave">
   </picture>
 </p>
 

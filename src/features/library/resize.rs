@@ -133,7 +133,7 @@ impl Library {
     }
 
     pub fn finish_resize(&mut self, cx: &mut Context<Self>) {
-        if !cx.has_active_drag() && self.resizing.take().is_some() {
+        if self.resizing.take().is_some() {
             cx.emit(LibraryEvent::Panes(self.panes));
         }
     }

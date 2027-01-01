@@ -80,6 +80,9 @@ impl Library {
     }
 
     pub fn update_menu(&mut self, cx: &mut Context<Self>) {
+        if self.hidden {
+            return;
+        }
         let status = self.playback.read(cx).status(cx);
         if self.menu != Some(status) {
             self.menu = Some(status);

@@ -81,7 +81,7 @@ pub struct Library {
     tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
-    _subscriptions: [Subscription; 14],
+    _subscriptions: [Subscription; 17],
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -183,10 +183,12 @@ impl Library {
                 cx.notify();
             }),
             cx.observe(&updates, |_, _, cx| cx.notify()),
-            cx.observe(&playback, |this, _, cx| {
-                if !this.hidden {
-                    this.update_menu(cx);
-                }
+            cx.observe(&playback, |_, _, cx| cx.notify()),
+            cx.observe(&favorites, |_, _, cx| cx.notify()),
+            cx.observe(&covers, |this, _, cx| this.follow_artwork(cx)),
+            cx.observe_self(|this, cx| {
+                this.update_menu(cx);
+                this.follow_artwork(cx);
             }),
             cx.on_release(|this, cx| {
                 this.settings_window.close(cx);
@@ -238,6 +240,8 @@ impl Library {
         if this.section != Some(start) {
             this.show(start, window, cx);
         }
+        this.update_menu(cx);
+        this.follow_artwork(cx);
         this
     }
 
@@ -599,17 +603,22 @@ impl Library {
         }
     }
 
-    fn update_tint(&mut self, cx: &mut Context<Self>) {
-        let Some(artwork) = self.current().page.artwork(cx) else {
-            self.tint = None;
+    fn follow_artwork(&mut self, cx: &mut Context<Self>) {
+        if self.hidden {
             return;
-        };
-        let tint = self
-            .covers
-            .update(cx, |covers, cx| covers.tint(&artwork, cx));
-        if let Some(tint) = tint {
-            self.tint = tint;
         }
+        let tint = self.current().page.artwork(cx).and_then(|artwork| {
+            let found = self
+                .covers
+                .update(cx, |covers, cx| covers.tint(&artwork, cx));
+            found.unwrap_or(self.tint)
+        });
+        if self.tint != tint {
+            self.tint = tint;
+            cx.notify();
+        }
+        let adapts = self.settings.read(cx).adaptive_accent;
+        accent::follow(tint.filter(|_| adapts), cx);
     }
 
     fn current(&self) -> &OpenPage {
@@ -619,8 +628,6 @@ impl Library {
 
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.update_menu(cx);
-        self.finish_resize(cx);
         let frame = window_paddings(window);
         let sidebar_width = self.sidebar_width(window, cx);
         let artwork = self.artwork_size();
@@ -638,9 +645,6 @@ impl Render for Library {
         let bar = self
             .playback
             .update(cx, |playback, cx| playback.bar(artwork, cx));
-        self.update_tint(cx);
-        let adapts = self.settings.read(cx).adaptive_accent;
-        accent::follow(self.tint.filter(|_| adapts), cx);
         let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;
         let glass = glass::tint(cx.theme().sidebar, window);
@@ -649,6 +653,11 @@ impl Render for Library {
             .flex_col()
             .size_full()
             .on_drag_move(cx.listener(Self::resize))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.finish_resize(cx)))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.finish_resize(cx)),
+            )
             .child(
                 div()
                     .flex()

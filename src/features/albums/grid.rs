@@ -398,10 +398,16 @@ impl AlbumGrid {
         let (columns, cell) = (self.columns, self.cell);
         let start = rows.start * columns;
         let end = (rows.end * columns).min(self.shown.len());
-        let more = (rows.end + 4) * columns >= self.shown.len() && self.error.is_none();
+        let more = (rows.end + 4) * columns >= self.shown.len()
+            && self.error.is_none()
+            && !self.loading
+            && !self.complete;
         let albums = self.shown[start..end].to_vec();
         if more {
-            self.load(cx);
+            let grid = cx.weak_entity();
+            cx.defer(move |cx| {
+                grid.update(cx, |grid, cx| grid.load(cx)).ok();
+            });
         }
         let open_artist = artist_handler(cx);
         albums

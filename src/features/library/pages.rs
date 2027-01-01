@@ -97,6 +97,7 @@ impl OpenPage {
                 _ => {}
             },
         ));
+        subscriptions.push(page.observe(cx));
         Self {
             page,
             filter,
@@ -106,6 +107,21 @@ impl OpenPage {
 }
 
 impl Page {
+    fn observe(&self, cx: &mut Context<Library>) -> Subscription {
+        match self {
+            Self::Artists(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Artist(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Albums(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Album(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Search(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Songs(page, _) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Genres(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Years(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Favorites(page) => cx.observe(page, |_, _, cx| cx.notify()),
+            Self::Playlist(page) => cx.observe(page, |_, _, cx| cx.notify()),
+        }
+    }
+
     pub fn id(&self) -> EntityId {
         match self {
             Self::Artists(page) => page.entity_id(),

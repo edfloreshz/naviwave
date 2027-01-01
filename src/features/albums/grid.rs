@@ -17,7 +17,7 @@ use super::{GAP, album_card, columns};
 use crate::{
     features::{
         artists::{OpenArtist, artist_handler},
-        catalog::{Catalog, Filter, PlaysChanged},
+        catalog::{Catalog, Filter, PlaysChanged, StartsChanged},
         covers::Covers,
         dragging::Music,
         menus::album_menu,
@@ -67,7 +67,7 @@ pub struct AlbumGrid {
     columns: usize,
     cell: Pixels,
     scroll: UniformListScrollHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<OpenAlbum> for AlbumGrid {}
@@ -93,6 +93,10 @@ impl AlbumGrid {
                 cx.notify();
             }),
             cx.subscribe(&catalog, |this, _, _: &PlaysChanged, cx| this.refresh(cx)),
+            cx.subscribe(&catalog, |this, _, _: &StartsChanged, cx| {
+                this.arrange(cx);
+                cx.notify();
+            }),
         ];
         let mut this = Self {
             backend,

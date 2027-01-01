@@ -5,11 +5,19 @@ mod page;
 mod smart;
 mod smart_form;
 
-use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::{HashSet, VecDeque},
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 
 use gpui_kit::*;
 
-use super::{catalog::Catalog, favorites::Favorites};
+use super::{
+    catalog::{Catalog, Filter},
+    favorites::Favorites,
+};
 use crate::{
     config,
     server::{Backend, Playlist, PlaylistChange, Problem, Song},
@@ -50,6 +58,7 @@ pub struct Playlists {
     loaded: bool,
     error: Option<SharedString>,
     sending: Option<Task<()>>,
+    filling: Task<()>,
     _refreshing: Task<()>,
     _subscriptions: [Subscription; 2],
 }
@@ -85,6 +94,7 @@ impl Playlists {
             loaded: false,
             error: None,
             sending: None,
+            filling: Task::ready(()),
             _refreshing: Task::ready(()),
             _subscriptions: subscriptions,
         };
@@ -110,7 +120,14 @@ impl Playlists {
     }
 
     pub fn matching(&self, rules: &Rules, cx: &App) -> Option<Vec<Arc<Song>>> {
-        rules.songs(self.catalog.read(cx), self.favorites.read(cx))
+        let songs = self.catalog.read(cx).songs(&Filter::default())?;
+        Some(rules.choose(songs, &self.starred_songs(cx)))
+    }
+
+    fn starred_songs(&self, cx: &App) -> HashSet<String> {
+        let starred = self.favorites.read(cx).starred();
+        let songs = starred.into_iter().flat_map(|starred| &starred.songs);
+        songs.map(|song| song.id.clone()).collect()
     }
 
     pub fn save_smart(&mut self, playlist: SmartPlaylist, cx: &mut Context<Self>) {
@@ -144,14 +161,41 @@ impl Playlists {
     }
 
     fn fill_smart(&mut self, cx: &mut Context<Self>) {
-        self.playlists.retain(|playlist| !playlist.is_smart());
-        if !self.smart.is_empty() {
-            let (catalog, favorites) = (self.catalog.read(cx), self.favorites.read(cx));
-            let filled = self.smart.iter().map(|it| it.fill(catalog, favorites));
-            self.playlists.extend(filled);
-            self.sort();
-        }
         cx.notify();
+        let known = std::mem::take(&mut self.playlists);
+        let (mut smart, playlists): (Vec<_>, Vec<_>) =
+            known.into_iter().partition(Playlist::is_smart);
+        self.playlists = playlists;
+        self.playlists.extend(self.smart.iter().map(|it| {
+            let known = smart.iter_mut().find(|known| known.id == it.id);
+            it.playlist(known.and_then(|known| known.songs.take()))
+        }));
+        self.sort();
+        self.filling = Task::ready(());
+        if self.smart.is_empty() {
+            return;
+        }
+        let Some(songs) = self.catalog.read(cx).songs(&Filter::default()) else {
+            return;
+        };
+        let (smart, starred) = (self.smart.clone(), self.starred_songs(cx));
+        let filled = cx.background_spawn(async move {
+            let fill = |it: &SmartPlaylist| {
+                let songs = it.rules.choose(songs.clone(), &starred);
+                it.playlist(Some(songs))
+            };
+            smart.iter().map(fill).collect::<Vec<_>>()
+        });
+        self.filling = cx.spawn(async move |this, cx| {
+            let filled = filled.await;
+            this.update(cx, |this, cx| {
+                this.playlists.retain(|playlist| !playlist.is_smart());
+                this.playlists.extend(filled);
+                this.sort();
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
     pub fn error(&self) -> Option<SharedString> {
@@ -318,6 +362,8 @@ impl Playlists {
                 playlist
             })
             .collect();
+        self.playlists
+            .extend(known.into_iter().filter(Playlist::is_smart));
         self.sort();
         self.save();
         outdated

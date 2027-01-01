@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     features::{
-        catalog::{Catalog, Filter, normalize},
-        favorites::Favorites,
+        catalog::normalize,
         sorting::{Order, SortBy},
     },
     server::{Period, Playlist, Song},
@@ -213,15 +212,9 @@ impl Pick {
 impl Rules {
     pub const LIMITS: [Option<usize>; 5] = [None, Some(25), Some(50), Some(100), Some(250)];
 
-    pub fn songs(&self, catalog: &Catalog, favorites: &Favorites) -> Option<Vec<Arc<Song>>> {
-        let mut songs = catalog.songs(&Filter::default())?;
+    pub fn choose(&self, mut songs: Vec<Arc<Song>>, starred: &HashSet<String>) -> Vec<Arc<Song>> {
         let since = self.added.since();
         let genre = self.genre.as_deref().map(normalize);
-        let starred = self.favorites.then(|| {
-            let starred = favorites.starred().map(|starred| starred.songs.as_slice());
-            let starred = starred.unwrap_or_default().iter();
-            starred.map(|song| song.id.as_str()).collect::<HashSet<_>>()
-        });
         songs.retain(|song| {
             let added = song.added.get(..DATE_LENGTH);
             since
@@ -235,13 +228,11 @@ impl Rules {
                 && self
                     .decade
                     .is_none_or(|decade| Period::Decade(decade).contains(song.year))
-                && starred
-                    .as_ref()
-                    .is_none_or(|starred| starred.contains(song.id.as_str()))
+                && (!self.favorites || starred.contains(&song.id))
         });
         let mut songs = self.pick.sort(songs);
         songs.truncate(self.limit.unwrap_or(usize::MAX));
-        Some(songs)
+        songs
     }
 
     pub fn describe(&self) -> String {
@@ -283,8 +274,7 @@ impl SmartPlaylist {
         Self { id, name, rules }
     }
 
-    pub fn fill(&self, catalog: &Catalog, favorites: &Favorites) -> Playlist {
-        let songs = self.rules.songs(catalog, favorites);
+    pub fn playlist(&self, songs: Option<Vec<Arc<Song>>>) -> Playlist {
         Playlist {
             id: self.id.clone(),
             name: self.name.clone(),

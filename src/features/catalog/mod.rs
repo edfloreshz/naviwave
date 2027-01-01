@@ -72,6 +72,7 @@ impl SavedCatalog {
 pub struct Rejected(pub SharedString);
 pub struct PlaysChanged;
 pub struct Synced;
+pub struct StartsChanged;
 
 pub struct Catalog {
     backend: Backend,
@@ -89,6 +90,7 @@ pub struct Catalog {
 impl EventEmitter<Rejected> for Catalog {}
 impl EventEmitter<PlaysChanged> for Catalog {}
 impl EventEmitter<Synced> for Catalog {}
+impl EventEmitter<StartsChanged> for Catalog {}
 
 impl Catalog {
     pub fn new(
@@ -289,7 +291,7 @@ impl Catalog {
         started.insert(0, Started { album, time });
         started.truncate(REMEMBERED_STARTS);
         self.save_plays(cx);
-        cx.notify();
+        cx.emit(StartsChanged);
     }
 
     pub fn with_started(&self, albums: &[Album]) -> Vec<Album> {

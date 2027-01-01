@@ -25,7 +25,7 @@ use crate::{
     server::Backend,
     store,
     titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
-    ui::MARGIN,
+    ui::{MARGIN, MenuButton as _},
 };
 
 enum Screen {
@@ -474,6 +474,7 @@ impl Shell {
             .label("Use another server")
             .ghost()
             .dropdown_caret(true)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::BottomCenter, move |menu, _, _| {
                 let shell = shell.clone();
                 server_items(menu, &others, None, move |account, window, cx| {

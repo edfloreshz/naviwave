@@ -3,7 +3,10 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{component::ActiveTheme as _, *};
+use gpui_kit::{
+    component::{ActiveTheme as _, button::Button},
+    *,
+};
 
 pub const MARGIN: Pixels = px(24.);
 pub const SMALL_COVER: Pixels = px(32.);
@@ -70,6 +73,17 @@ pub fn file_size(bytes: u64) -> String {
         format!("{:.1} GB", megabytes / 1000.)
     } else {
         format!("{megabytes:.1} MB")
+    }
+}
+
+pub trait MenuButton {
+    fn opens_menu(self) -> Self;
+}
+
+impl MenuButton for Button {
+    // Screen readers can only press a button that handles clicks. The press then opens the menu.
+    fn opens_menu(self) -> Self {
+        self.on_click(|_, _, _| {})
     }
 }
 

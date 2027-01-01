@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::{Order, SortBy};
+use crate::ui::MenuButton as _;
 
 pub type SortOption = (SortBy, &'static str);
 
@@ -20,6 +21,7 @@ pub fn sort_button(
         .icon(IconName::ArrowUpDown)
         .ghost()
         .tooltip("Sort")
+        .opens_menu()
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             let item = |label, chosen: Order| {
                 let choose = choose.clone();

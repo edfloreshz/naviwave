@@ -28,6 +28,7 @@ use crate::{
     glass,
     server::AlbumOrder,
     titlebar::{CONTROLS_INSET, HEADER_HEIGHT, Side, window_controls, window_handle},
+    ui::MenuButton as _,
 };
 
 const SEARCH_GAP: Pixels = px(12.);
@@ -113,6 +114,7 @@ impl Library {
                     .ghost()
                     .xsmall()
                     .tooltip("New playlist")
+                    .opens_menu()
                     .dropdown_menu(move |menu, _, _| {
                         let (plain, smart) = (playlists.clone(), playlists.clone());
                         menu.item(
@@ -206,6 +208,7 @@ impl Library {
             .ghost()
             .small()
             .tooltip(title.clone())
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
                 let updates = updates.clone();
                 menu.label(title.clone())
@@ -262,6 +265,7 @@ impl Library {
             .p_2()
             .accessibility_label(label)
             .child(content)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
                 let (switch, add, leave) = (library.clone(), library.clone(), library.clone());
                 let this = library.read(cx);

@@ -26,7 +26,7 @@ use crate::{
         sorting::{Order, SortBy, SortOption, sort_button},
     },
     server::{PlaylistChange, Song},
-    ui::{SMALL_COVER, clock, count, message},
+    ui::{MenuButton as _, SMALL_COVER, clock, count, message},
 };
 
 const SORTS: &[SortOption] = &[
@@ -243,6 +243,7 @@ impl PlaylistPage {
                 .icon(IconName::Ellipsis)
                 .ghost()
                 .accessibility_label("More")
+                .opens_menu()
                 .dropdown_menu(move |menu, _, _| {
                     let (renamed, deleted) = (playlist.clone(), playlist.clone());
                     let (names, deletes) = (playlists.clone(), playlists.clone());

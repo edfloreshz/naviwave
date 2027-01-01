@@ -19,7 +19,7 @@ use super::{
 use crate::{
     features::catalog::Filter,
     server::decade_of,
-    ui::{clock, count},
+    ui::{MenuButton as _, clock, count},
 };
 
 const WIDTH: Pixels = px(440.);
@@ -186,6 +186,7 @@ impl SmartForm {
             .accessibility_label(format!("{label}: {}", name(chosen)))
             .outline()
             .dropdown_caret(true)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 let menu = menu.max_h(MENU_HEIGHT).scrollable(true);
                 choices.iter().fold(menu, |menu, choice| {

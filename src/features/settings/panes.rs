@@ -22,7 +22,7 @@ use crate::{
         updates::{CURRENT, Check, open_download_page},
     },
     server::Quality,
-    ui::{app_icon, count, file_size},
+    ui::{MenuButton as _, app_icon, count, file_size},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -415,6 +415,7 @@ impl SettingsView {
         let button = button("output", name(&chosen), cx)
             .max_w(OUTPUT_WIDTH)
             .dropdown_caret(true)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 choices.iter().fold(menu, |menu, choice| {
                     let (view, picked) = (view.clone(), choice.clone());
@@ -437,6 +438,7 @@ impl SettingsView {
         let view = cx.entity();
         let preset = button("equalizer", equalizer.preset.name(), cx)
             .dropdown_caret(true)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 Preset::ALL.into_iter().fold(menu, |menu, preset| {
                     let view = view.clone();
@@ -666,6 +668,7 @@ impl SettingsView {
         let view = cx.entity();
         button(id, name(chosen), cx)
             .dropdown_caret(true)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 choices.iter().fold(menu, |menu, choice| {
                     let (view, choice) = (view.clone(), *choice);

@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::Playback;
-use crate::ui::count;
+use crate::ui::{MenuButton as _, count};
 
 const FADE: Duration = Duration::from_secs(10);
 const MINUTE: u64 = 60;
@@ -132,6 +132,7 @@ impl Playback {
             .selected(self.sleep.is_some())
             .accessibility_label("Sleep timer")
             .tooltip(tooltip)
+            .opens_menu()
             .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, cx| {
                 let timer = &playback.read(cx).sleep;
                 let current = timer.as_ref().map(|timer| timer.sleep);

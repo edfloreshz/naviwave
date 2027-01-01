@@ -12,7 +12,10 @@ use gpui_kit::{
 };
 
 use super::{Playlists, name_new};
-use crate::server::{PlaylistChange, Song};
+use crate::{
+    server::{PlaylistChange, Song},
+    ui::MenuButton as _,
+};
 
 pub fn add_button(
     button: Button,
@@ -24,6 +27,7 @@ pub fn add_button(
     button
         .icon(IconName::ListMusic)
         .tooltip("Add to playlist")
+        .opens_menu()
         .dropdown_menu_with_anchor(anchor, move |menu, _, cx| {
             add_items(menu, &songs, &playlists, cx)
         })

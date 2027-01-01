@@ -7,7 +7,7 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    server::{Backend, Favorite, Problem, Starred},
+    server::{Backend, Favorite, Problem, Starred, Tries},
     store,
 };
 
@@ -149,6 +149,7 @@ impl Favorites {
         }
         let backend = self.backend.clone();
         self.sending = Some(cx.spawn(async move |this, cx| {
+            let mut tries = Tries::default();
             loop {
                 let next = this.update(cx, |this, cx| {
                     let next = this.waiting.first().cloned();
@@ -162,7 +163,12 @@ impl Favorites {
                     return;
                 };
                 match backend.set_starred(&change.item, change.starred).await {
-                    Ok(()) => {
+                    Err(error) if Problem::is_rejected(&error) => return,
+                    Err(error) if tries.may_retry(&error) => {
+                        cx.background_executor().timer(RETRY_AFTER).await;
+                    }
+                    _ => {
+                        tries = Tries::default();
                         let removed = this.update(cx, |this, _| {
                             this.waiting.remove(0);
                             this.save();
@@ -171,8 +177,6 @@ impl Favorites {
                             return;
                         }
                     }
-                    Err(error) if Problem::is_rejected(&error) => return,
-                    Err(_) => cx.background_executor().timer(RETRY_AFTER).await,
                 }
             }
         }));

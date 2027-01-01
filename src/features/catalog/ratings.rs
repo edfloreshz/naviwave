@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Catalog;
 use crate::{
-    server::{Problem, Rated},
+    server::{Problem, Rated, Tries},
     store,
 };
 
@@ -87,6 +87,7 @@ impl Catalog {
         }
         let backend = self.backend.clone();
         self.sending_ratings = Some(cx.spawn(async move |this, cx| {
+            let mut tries = Tries::default();
             loop {
                 let next = this.update(cx, |this, _| {
                     let next = this.ratings.unsent();
@@ -99,7 +100,12 @@ impl Catalog {
                     return;
                 };
                 match backend.set_rating(&id, rating).await {
-                    Ok(()) => {
+                    Err(error) if Problem::is_rejected(&error) => return,
+                    Err(error) if tries.may_retry(&error) => {
+                        cx.background_executor().timer(RETRY_AFTER).await;
+                    }
+                    _ => {
+                        tries = Tries::default();
                         let sent = this.update(cx, |this, _| {
                             if let Some(recent) = this.ratings.recent.get_mut(&id)
                                 && recent.rating == rating
@@ -113,8 +119,6 @@ impl Catalog {
                             return;
                         }
                     }
-                    Err(error) if Problem::is_rejected(&error) => return,
-                    Err(_) => cx.background_executor().timer(RETRY_AFTER).await,
                 }
             }
         }));

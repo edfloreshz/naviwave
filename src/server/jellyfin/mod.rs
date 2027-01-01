@@ -36,22 +36,11 @@ struct Session {
     user: String,
 }
 
-#[derive(Debug)]
-struct Refused(StatusCode);
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self.0 {
-            StatusCode::FORBIDDEN => formatter.write_str("your account isn't allowed to do that"),
-            status => write!(formatter, "the server answered with {status}"),
-        }
-    }
-}
-
-impl std::error::Error for Refused {}
-
 fn is_missing(error: &anyhow::Error) -> bool {
-    matches!(error.downcast_ref(), Some(Refused(StatusCode::NOT_FOUND)))
+    matches!(
+        error.downcast_ref(),
+        Some(Problem::Refused(StatusCode::NOT_FOUND))
+    )
 }
 
 type Query<'a> = [(&'a str, &'a str)];
@@ -179,7 +168,7 @@ impl Jellyfin {
         let reply = send(Method::POST, url, self.identity(), Some(&body))
             .await
             .map_err(|error| match error.downcast_ref() {
-                Some(Refused(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)) => {
+                Some(Problem::Refused(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)) => {
                     Problem::Rejected("Wrong username or password.").into()
                 }
                 _ => error,
@@ -210,7 +199,7 @@ impl Jellyfin {
                 Err(error)
                     if matches!(
                         error.downcast_ref(),
-                        Some(Refused(StatusCode::UNAUTHORIZED))
+                        Some(Problem::Refused(StatusCode::UNAUTHORIZED))
                     ) =>
                 {
                     if renewed {
@@ -256,7 +245,7 @@ async fn send(method: Method, url: Url, identity: String, body: Option<&Value>) 
         return Err(Problem::Unreachable("Couldn't reach the server.").into());
     }
     if !status.is_success() {
-        return Err(Refused(status).into());
+        return Err(Problem::Refused(status).into());
     }
     Ok(response.bytes().await.map_err(unreachable)?.to_vec())
 }

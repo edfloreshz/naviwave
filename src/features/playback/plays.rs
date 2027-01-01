@@ -7,7 +7,7 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    server::{Backend, Problem, Song},
+    server::{Backend, Problem, Song, Tries},
     store,
 };
 
@@ -95,6 +95,7 @@ impl Plays {
         let backend = self.backend.clone();
         self.sending = Some(cx.spawn(async move |this, cx| {
             let mut reported = false;
+            let mut tries = Tries::default();
             loop {
                 let next = this.update(cx, |this, cx| {
                     let next = this.waiting.first().cloned();
@@ -109,9 +110,20 @@ impl Plays {
                 let Ok(Some(play)) = next else {
                     return;
                 };
-                match backend.report_play(&play.song, play.time).await {
-                    Ok(()) => {
-                        reported = true;
+                let result = backend.report_play(&play.song, play.time).await;
+                reported |= result.is_ok();
+                match result {
+                    Err(error) if Problem::is_rejected(&error) => return,
+                    Err(error) if tries.may_retry(&error) => {
+                        if std::mem::take(&mut reported)
+                            && this.update(cx, |_, cx| cx.emit(PlaysReported)).is_err()
+                        {
+                            return;
+                        }
+                        cx.background_executor().timer(RETRY_AFTER).await;
+                    }
+                    _ => {
+                        tries = Tries::default();
                         let removed = this.update(cx, |this, _| {
                             this.waiting.remove(0);
                             this.save();
@@ -119,15 +131,6 @@ impl Plays {
                         if removed.is_err() {
                             return;
                         }
-                    }
-                    Err(error) if Problem::is_rejected(&error) => return,
-                    Err(_) => {
-                        if std::mem::take(&mut reported)
-                            && this.update(cx, |_, cx| cx.emit(PlaysReported)).is_err()
-                        {
-                            return;
-                        }
-                        cx.background_executor().timer(RETRY_AFTER).await;
                     }
                 }
             }

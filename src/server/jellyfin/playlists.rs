@@ -8,7 +8,7 @@ use super::{
     Jellyfin,
     wire::{Item, Page},
 };
-use crate::server::{Pending, Playlist, PlaylistChange, Song, relocate, spawn};
+use crate::server::{Pending, Playlist, PlaylistChange, Problem, Song, relocate, spawn};
 
 const SONGS_PER_REQUEST: usize = 100;
 
@@ -130,7 +130,7 @@ impl Jellyfin {
         let path = format!("Playlists/{id}/Users/{user}");
         match self.get::<Value>(&path, &[]).await {
             Ok(found) => Ok(found["CanEdit"].as_bool().unwrap_or_default()),
-            Err(error) if error.is::<super::Refused>() => Ok(false),
+            Err(error) if Problem::is_refused(&error) => Ok(false),
             Err(error) => Err(error),
         }
     }

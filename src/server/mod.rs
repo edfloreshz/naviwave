@@ -36,7 +36,7 @@ pub use models::{
     Period, PlayQueue, Playlist, PlaylistChange, Rated, Song, SongFile, Starred, decade_of,
     relocate,
 };
-pub use problem::Problem;
+pub use problem::{Problem, Tries};
 pub use quality::Quality;
 pub use release::{latest_version, numbers};
 

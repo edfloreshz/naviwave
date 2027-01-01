@@ -1,3 +1,4 @@
+mod content;
 mod drop_menu;
 mod header;
 mod pages;
@@ -40,6 +41,7 @@ use crate::{
     glass,
     server::{Album, AlbumOrder, AlbumSource, Artist, Backend},
 };
+use content::{Content, follow};
 use pages::{OpenPage, Page};
 use resize::{Edge, Resize};
 
@@ -81,6 +83,7 @@ pub struct Library {
     tint: Option<Hsla>,
     focus: FocusHandle,
     menu: Option<Status>,
+    content: Entity<Content>,
     _subscriptions: [Subscription; 17],
 }
 
@@ -209,6 +212,21 @@ impl Library {
             cx,
         );
 
+        let library = cx.entity();
+        let downloads = playback.read(cx).downloads().clone();
+        let percents = downloads.read(cx).percents().clone();
+        let content = cx.new(|cx| {
+            let followed = vec![
+                follow(&catalog, cx),
+                follow(&covers, cx),
+                follow(&playlists, cx),
+                follow(&downloads, cx),
+                follow(&percents, cx),
+                follow(&search, cx),
+            ];
+            Content::new(&library, followed, cx)
+        });
+
         let mut this = Self {
             backend,
             account,
@@ -233,6 +251,7 @@ impl Library {
             tint: None,
             focus,
             menu: None,
+            content,
             _subscriptions: subscriptions,
         };
         this.prefetch_covers(cx);
@@ -624,13 +643,10 @@ impl Library {
     fn current(&self) -> &OpenPage {
         self.stack.last().unwrap_or(&self.root)
     }
-}
 
-impl Render for Library {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let frame = window_paddings(window);
         let sidebar_width = self.sidebar_width(window, cx);
-        let artwork = self.artwork_size();
         let panel_width = self.panel_width(window);
         let mut width = window.viewport_size().width - frame.left - frame.right - sidebar_width;
         if self.playback.read(cx).shows_panel() {
@@ -642,12 +658,44 @@ impl Render for Library {
         let panel = self.playback.update(cx, |playback, cx| {
             playback.side_panel(panel_width, window, cx)
         });
-        let bar = self
-            .playback
-            .update(cx, |playback, cx| playback.bar(artwork, cx));
         let glow = self.tint.map(|tint| glow(tint, cx));
         let background = cx.theme().background;
         let glass = glass::tint(cx.theme().sidebar, window);
+        div()
+            .flex()
+            .size_full()
+            .child(self.sidebar(sidebar_width, window, cx))
+            .child(
+                div()
+                    .id(("page", page_id))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .relative()
+                    .bg(background)
+                    .children(glow)
+                    .child(self.header(width, window, cx))
+                    .children(self.banner(cx))
+                    .child(div().flex_1().min_h_0().child(page)),
+            )
+            .children(panel.map(|panel| {
+                panel
+                    .bg(glass)
+                    .relative()
+                    .child(self.grip(Edge::Panel, panel_width, cx))
+            }))
+    }
+}
+
+impl Render for Library {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let artwork = self.artwork_size();
+        let bar = self
+            .playback
+            .update(cx, |playback, cx| playback.bar(artwork, cx));
+        let room = StyleRefinement::default().flex_1().w_full().min_h_0();
         self.with_shortcuts(div(), cx)
             .flex()
             .flex_col()
@@ -658,39 +706,12 @@ impl Render for Library {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.finish_resize(cx)),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.sidebar(sidebar_width, window, cx))
-                    .child(
-                        div()
-                            .id(("page", page_id))
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .relative()
-                            .bg(background)
-                            .children(glow)
-                            .child(self.header(width, window, cx))
-                            .children(self.banner(cx))
-                            .child(div().flex_1().min_h_0().child(page)),
-                    )
-                    .children(panel.map(|panel| {
-                        panel
-                            .bg(glass)
-                            .relative()
-                            .child(self.grip(Edge::Panel, panel_width, cx))
-                    })),
-            )
-            .child(
-                bar.bg(background)
-                    .relative()
-                    .child(self.grip(Edge::Player, artwork, cx)),
-            )
+            .child(self.content.clone().cached(room))
+            .child(bar.bg(cx.theme().background).relative().child(self.grip(
+                Edge::Player,
+                artwork,
+                cx,
+            )))
     }
 }
 

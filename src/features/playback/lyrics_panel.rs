@@ -48,7 +48,9 @@ impl Playback {
             State::Found(lyrics) => lyrics.line_at(self.position() + LEAD),
             _ => None,
         };
-        if self.lyrics.line != line {
+        let expired = |at: &mut Instant| at.elapsed() >= HANDS_OFF;
+        let released = self.lyrics.scrolled.take_if(expired).is_some();
+        if self.lyrics.line != line || released {
             self.lyrics.line = line;
             cx.notify();
         }
@@ -198,8 +200,7 @@ impl Playback {
 
 impl ShownLyrics {
     fn glide(&self, window: &Window) {
-        let held = self.scrolled.is_some_and(|at| at.elapsed() < HANDS_OFF);
-        let Some(line) = self.line.filter(|_| !held) else {
+        let Some(line) = self.line.filter(|_| self.scrolled.is_none()) else {
             return;
         };
         let Some(bounds) = self.scroll.bounds_for_item(line) else {

@@ -88,6 +88,8 @@ struct Next {
     failed: bool,
 }
 
+pub struct Clock;
+
 pub struct Playback {
     backend: Backend,
     catalog: Entity<Catalog>,
@@ -104,6 +106,7 @@ pub struct Playback {
     queue_focus: FocusHandle,
     reorder: Option<Reorder>,
     selection: Selection,
+    clock: Entity<Clock>,
     progress: Entity<SliderState>,
     volume: Entity<SliderState>,
     audible: f32,
@@ -275,6 +278,7 @@ impl Playback {
             queue_focus: cx.focus_handle(),
             reorder: None,
             selection: Selection::default(),
+            clock: cx.new(|_| Clock),
             progress,
             volume,
             audible,
@@ -899,8 +903,12 @@ impl Playback {
         let elapsed = std::mem::replace(&mut self.ticked, Instant::now()).elapsed();
         self.listen(&snapshot, elapsed, cx);
         if snapshot != self.snapshot {
-            self.snapshot = snapshot;
-            cx.notify();
+            let before = std::mem::replace(&mut self.snapshot, snapshot);
+            if (before.track, before.finished) == (snapshot.track, snapshot.finished) {
+                self.clock.update(cx, |_, cx| cx.notify());
+            } else {
+                cx.notify();
+            }
         }
         self.check_sleep(cx);
         self.advance(cx);

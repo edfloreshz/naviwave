@@ -282,6 +282,10 @@ impl Downloads {
         songs.iter().map(percent).sum::<u32>() as f32 / songs.len() as f32
     }
 
+    pub fn percents(&self) -> &Entity<HashMap<String, u32>> {
+        &self.percents
+    }
+
     pub fn is_removable(&self, target: &Target) -> bool {
         match target {
             Target::Playlist(id) => self.kept.playlists.contains_key(id),

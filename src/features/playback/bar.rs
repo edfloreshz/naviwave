@@ -35,6 +35,7 @@ const HOUR: Duration = Duration::from_secs(3600);
 
 impl Playback {
     pub fn bar(&mut self, size: Pixels, cx: &mut Context<Self>) -> Div {
+        self.clock.read(cx);
         let song = self.queue.current().map(|entry| entry.song.clone());
         let duration = song.as_ref().map_or(Duration::ZERO, |song| song.duration);
         let idle = song.is_none();

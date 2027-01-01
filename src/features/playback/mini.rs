@@ -38,7 +38,7 @@ pub struct MiniPlayer {
     progress: Entity<SliderState>,
     scrubbing: bool,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl Playback {
@@ -143,14 +143,13 @@ impl MiniPlayer {
                 .step(0.001)
                 .default_value(value)
         });
+        let clock = playback.read(cx).clock.clone();
         let subscriptions = [
-            cx.observe_in(&playback, window, |this, playback, window, cx| {
-                if !this.scrubbing {
-                    let value = playback.read(cx).progress();
-                    this.progress
-                        .update(cx, |progress, cx| progress.set_value(value, window, cx));
-                }
-                cx.notify();
+            cx.observe_in(&playback, window, |this, _, window, cx| {
+                this.follow(window, cx);
+            }),
+            cx.observe_in(&clock, window, |this, _, window, cx| {
+                this.follow(window, cx);
             }),
             cx.subscribe_in(&playback, window, |_, _, _: &CloseMiniPlayer, window, _| {
                 window.remove_window()
@@ -188,6 +187,15 @@ impl MiniPlayer {
             focus,
             _subscriptions: subscriptions,
         }
+    }
+
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.scrubbing {
+            let value = self.playback.read(cx).progress();
+            self.progress
+                .update(cx, |progress, cx| progress.set_value(value, window, cx));
+        }
+        cx.notify();
     }
 
     fn close(&self, cx: &mut Context<Self>) {

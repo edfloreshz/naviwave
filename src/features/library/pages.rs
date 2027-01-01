@@ -98,6 +98,7 @@ impl OpenPage {
             },
         ));
         subscriptions.push(page.observe(cx));
+        subscriptions.push(cx.observe(&filter, |_, _, cx| cx.notify()));
         Self {
             page,
             filter,

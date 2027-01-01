@@ -30,6 +30,22 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.0" date="2027-01-01">
+      <description>
+        <ul>
+          <li>Lyrics can fill the whole window, next to the artwork and player controls</li>
+          <li>Naviwave is available for Windows, and for Linux on ARM</li>
+          <li>The player's accent color can match the playing song</li>
+          <li>Search shows artist pictures</li>
+          <li>On macOS, VoiceOver can read and control the app</li>
+          <li>Choosing music that isn't downloaded while offline no longer stops the current song</li>
+          <li>Songs can be paused or moved to another position while they are still opening</li>
+          <li>Dragging a song in a playlist shows where it will land</li>
+          <li>The app stays responsive while playing music, saving files and opening audio devices</li>
+          <li>Changes the server refuses no longer block the ones after them</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-31">
       <description>
         <ul>

@@ -716,6 +716,16 @@ impl Render for Library {
             .playback
             .update(cx, |playback, cx| playback.bar(artwork, cx));
         let room = StyleRefinement::default().flex_1().w_full().min_h_0();
+        // GPUI leaves cached views out of the accessibility tree.
+        let content = match window.is_a11y_active() {
+            true => div()
+                .flex_1()
+                .w_full()
+                .min_h_0()
+                .child(self.content.clone())
+                .into_any_element(),
+            false => self.content.clone().cached(room).into_any_element(),
+        };
         self.with_shortcuts(div(), cx)
             .flex()
             .flex_col()
@@ -726,7 +736,7 @@ impl Render for Library {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.finish_resize(cx)),
             )
-            .child(self.content.clone().cached(room))
+            .child(content)
             .child(bar.bg(cx.theme().background).relative().child(self.grip(
                 Edge::Player,
                 artwork,
